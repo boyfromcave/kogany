@@ -582,7 +582,8 @@ impl BlockTemplateResponse {
     /// kogany (Yugen M5, Y10): [`Self::new_internal`] with the Yugen record run `run` at the
     /// coinbase's tail (ycash6 `TemplateRecordRun`), each bundle's proofs and weight, and the
     /// weight limit.
-    #[allow(clippy::too_many_arguments)]
+    // The two `expect`s are `new_internal`'s, which returned `Self`.
+    #[allow(clippy::too_many_arguments, clippy::unwrap_in_result)]
     pub(crate) fn new_internal_with_yugen_run(
         net: &Network,
         precomputed_coinbase: Option<TransactionTemplate<amount::NegativeOrZero>>,

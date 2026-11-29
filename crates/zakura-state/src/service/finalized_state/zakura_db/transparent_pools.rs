@@ -230,6 +230,8 @@ impl DiskWriteBatch {
             return;
         };
         let height = finalized.height;
+        // Without the `yugen` feature the closure below only re-wraps the record.
+        #[allow(clippy::bind_instead_of_map)]
         let record = match zakura_db.parent_transparent_pools(height) {
             None => Err("the index does not cover its parent".to_string()),
             Some(parent) => parent

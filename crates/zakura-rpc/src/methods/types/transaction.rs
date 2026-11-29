@@ -608,12 +608,12 @@ impl TransactionTemplate<NegativeOrZero> {
         let mut appended_run: Vec<(Vec<u8>, u64)> = Vec::new();
         for (script, value) in run {
             let address = match script.as_slice() {
-                [0x76, 0xa9, 0x14, hash @ .., 0x88, 0xac] if hash.len() == 20 => Some(
-                    TransparentAddress::PublicKeyHash(hash.try_into().expect("20 bytes")),
-                ),
-                [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20 => Some(
-                    TransparentAddress::ScriptHash(hash.try_into().expect("20 bytes")),
-                ),
+                [0x76, 0xa9, 0x14, hash @ .., 0x88, 0xac] => <[u8; 20]>::try_from(hash)
+                    .ok()
+                    .map(TransparentAddress::PublicKeyHash),
+                [0xa9, 0x14, hash @ .., 0x87] => <[u8; 20]>::try_from(hash)
+                    .ok()
+                    .map(TransparentAddress::ScriptHash),
                 _ => None,
             };
             match (address, appended_run.is_empty()) {

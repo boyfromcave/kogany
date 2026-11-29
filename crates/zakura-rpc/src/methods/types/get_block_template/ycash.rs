@@ -860,14 +860,14 @@ impl TemplateFilter {
             },
             None => None,
         };
-        if !self.keep_vault_and_yed(tx) {
-            return false;
-        }
+        let keep = self.keep_vault_and_yed(tx);
         #[cfg(feature = "yugen")]
-        if let (Some(filter), Some(counted)) = (self.yugen.as_mut(), yugen) {
-            filter.commit(tx, counted);
+        if keep {
+            if let (Some(filter), Some(counted)) = (self.yugen.as_mut(), yugen) {
+                filter.commit(tx, counted);
+            }
         }
-        true
+        keep
     }
 
     fn keep_vault_and_yed(&mut self, tx: &VerifiedUnminedTx) -> bool {

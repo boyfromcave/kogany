@@ -97,8 +97,10 @@ fn chain_block_index_info(
             .zip(u64::try_from(block.block.transactions.len()).ok())
             .and_then(|(count, transactions)| count.checked_add(transactions));
         parent_pools = pools;
-        pools =
-            pools.and_then(|pools| {
+        // Without the `yugen` feature the inner closure only re-wraps the pools.
+        #[allow(clippy::bind_instead_of_map)]
+        {
+            pools = pools.and_then(|pools| {
                 pools
                     .apply_block(&block.block, |outpoint| {
                         block
@@ -124,6 +126,7 @@ fn chain_block_index_info(
                         Some(pools)
                     })
             });
+        }
     }
 
     Some(BlockIndexInfo {

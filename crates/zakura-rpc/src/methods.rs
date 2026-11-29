@@ -4611,13 +4611,7 @@ where
             Some(block) => block,
             // kogany (Yugen M5, Y10): yolo's `proof_section` after the transactions is the
             // block's sidecar in its network form (ycash6 `submitblock` reads a `CBlock`).
-            None => match {
-                #[cfg(feature = "yugen")]
-                let block = Block::zcash_deserialize_with_sidecar(&mut block_bytes.as_slice());
-                #[cfg(not(feature = "yugen"))]
-                let block = block_bytes.zcash_deserialize_into::<Block>();
-                block
-            } {
+            None => match deserialize_submitted_block(&block_bytes) {
                 Ok(block) => Arc::new(block),
                 Err(error) => {
                     tracing::info!(
@@ -5602,13 +5596,26 @@ pub struct EndOfService {
     estimated_time: i64,
 }
 
+/// kogany (Yugen M5, Y10): a submitted block's bytes, with yolo's `proof_section` after the
+/// transactions read as the block's sidecar on a Yugen build.
+fn deserialize_submitted_block(
+    block_bytes: &[u8],
+) -> std::result::Result<Block, zakura_chain::serialization::SerializationError> {
+    #[cfg(feature = "yugen")]
+    let block = Block::zcash_deserialize_with_sidecar(&mut &block_bytes[..]);
+    #[cfg(not(feature = "yugen"))]
+    let block = block_bytes.zcash_deserialize_into::<Block>();
+    block
+}
+
 /// The `valuePools` array: the six [`GetBlockchainInfoBalance`] entries (transparent, Sprout,
-/// Sapling, Orchard, Lockbox, Ironwood), then, on a Yugen build where Yugen has a height,
+/// Sapling, Orchard, Lockbox, Ironwood) and, on a Yugen build where Yugen has a height,
 /// ycash6's `yugen` entry ([`YugenValuePool`]).
 ///
-/// kogany (Yugen M5, Y11): the Yugen entry goes last, so the six existing indexes stay where they
-/// were; ycash6 writes `yugen` after Orchard, at its index 4, because it has no Lockbox or
-/// Ironwood. Clients key the pools by `id` (mapping M25-4, value-pools note §8).
+/// kogany (Yugen M5, Y11): the Yugen entry goes where ycash6 writes it, after Orchard at index 4,
+/// so indexes 0-4 are ycash6's on every Yugen-built node (the Inzyght explorer reads `valuePools`
+/// by position, mapping §25); kogany's Lockbox and Ironwood, which ycash6 does not have, follow
+/// at 5 and 6. Without a Yugen entry the six pools keep their indexes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockchainValuePoolBalances {
     pools: [GetBlockchainInfoBalance; 6],
@@ -5616,6 +5623,9 @@ pub struct BlockchainValuePoolBalances {
 }
 
 impl BlockchainValuePoolBalances {
+    /// The index of the `yugen` entry in the serialized array: ycash6's, after Orchard.
+    pub const YUGEN_INDEX: usize = 4;
+
     /// The six pools with a Yugen entry.
     pub fn with_yugen(mut self, yugen: Option<YugenValuePool>) -> Self {
         self.yugen = yugen;
@@ -5656,11 +5666,15 @@ impl serde::Serialize for BlockchainValuePoolBalances {
         use serde::ser::SerializeSeq;
 
         let mut seq = serializer.serialize_seq(Some(6 + usize::from(self.yugen.is_some())))?;
-        for pool in &self.pools {
+        // ycash6's order: transparent, Sprout, Sapling, Orchard, then `yugen` (index 4, which the
+        // Inzyght explorer reads by position), then kogany's Lockbox and Ironwood.
+        for (index, pool) in self.pools.iter().enumerate() {
+            if index == Self::YUGEN_INDEX {
+                if let Some(yugen) = &self.yugen {
+                    seq.serialize_element(yugen)?;
+                }
+            }
             seq.serialize_element(pool)?;
-        }
-        if let Some(yugen) = &self.yugen {
-            seq.serialize_element(yugen)?;
         }
         seq.end()
     }
@@ -5693,7 +5707,7 @@ fn blockchain_value_pool_balances_from_vec<E>(
 where
     E: serde::de::Error,
 {
-    // A `yugen` entry, wherever it is (ycash6 writes it after Orchard, kogany last).
+    // A `yugen` entry, wherever it is (ycash6 and kogany write it after Orchard).
     let yugen = match entries
         .iter()
         .position(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(YugenValuePool::ID))

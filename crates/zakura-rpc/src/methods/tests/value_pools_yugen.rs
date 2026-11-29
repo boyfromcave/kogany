@@ -33,7 +33,7 @@ fn six_pools_serialize_unchanged() {
 }
 
 #[test]
-fn yugen_entry_goes_last_in_ycash6_shape() {
+fn yugen_entry_is_at_ycash6_index_in_ycash6_shape() {
     let pools = six().with_yugen(Some(YugenValuePool::from_balances(
         100_000_000,
         250_000_000,
@@ -42,8 +42,24 @@ fn yugen_entry_goes_last_in_ycash6_shape() {
     let v = serde_json::to_value(&pools).unwrap();
     let arr = v.as_array().unwrap();
     assert_eq!(arr.len(), 7);
+    // ycash6's order (src/rpc/blockchain.cpp: transparent, sprout, sapling, orchard, yugen), then
+    // kogany's Lockbox and Ironwood: a client reading by position sees ycash6's indexes 0-4.
+    let ids: Vec<_> = arr.iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        [
+            "transparent",
+            "sprout",
+            "sapling",
+            "orchard",
+            "yugen",
+            "lockbox",
+            "ironwood"
+        ]
+    );
+    assert_eq!(BlockchainValuePoolBalances::YUGEN_INDEX, 4);
     // ycash6 `ValuePoolDesc`: id, monitored, chainValue, chainValueZat, valueDelta, valueDeltaZat.
-    let text = serde_json::to_string(&arr[6]).unwrap();
+    let text = serde_json::to_string(&arr[4]).unwrap();
     assert_eq!(
         text,
         r#"{"id":"yugen","monitored":true,"chainValue":2.5,"chainValueZat":250000000,"valueDelta":1.5,"valueDeltaZat":150000000}"#
@@ -76,15 +92,15 @@ fn deserializes_kogany_and_ycash6_orders() {
     let back = blockchain_value_pool_balances_from_vec::<DeError>(kogany.clone()).unwrap();
     assert_eq!(back, pools);
 
-    // ycash6: transparent, sprout, sapling, orchard, yugen (no Lockbox or Ironwood).
-    let mut ycash6 = kogany[..4].to_vec();
-    ycash6.push(json!({"id": "yugen", "monitored": false}));
-    ycash6.insert(4, kogany[4].clone());
-    let back = blockchain_value_pool_balances_from_vec::<DeError>(ycash6).unwrap();
-    assert_eq!(back.yugen(), Some(&YugenValuePool::unknown()));
+    // The yugen entry last (the earlier kogany order) still reads.
+    let mut last = kogany.clone();
+    let entry = last.remove(4);
+    last.push(entry);
+    let back = blockchain_value_pool_balances_from_vec::<DeError>(last.clone()).unwrap();
+    assert_eq!(back, pools);
     assert_eq!(back[5].id(), "ironwood");
 
     // Without a Yugen entry, the six pools compare equal to the plain array.
-    let plain = blockchain_value_pool_balances_from_vec::<DeError>(kogany[..6].to_vec()).unwrap();
+    let plain = blockchain_value_pool_balances_from_vec::<DeError>(last[..6].to_vec()).unwrap();
     assert!(plain == GetBlockchainInfoBalance::value_pools(ValueBalance::zero(), None));
 }
