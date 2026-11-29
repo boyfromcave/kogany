@@ -1,0 +1,5 @@
+# Byte-identical copies of the shared Yugen vectors ycash6 exports (plan kogany-yugen-m5 package YV,
+# §0.2 rule 4: consumed unmodified, pinned by SHA-256; kogany never generates a vector).
+# Source: ycash6 branch yv/vectors @ 83936376f08e1c9265934495a00020a5cadff1f9, src/gtest/data/yugen-vectors/
+# (written by src/gtest/test_yugen_vectors.cpp, YugenVectors.Export). SHA256SUMS is that directory's own
+# list, copied unchanged. Never edit; a change is a re-copy at a new ycash6 commit.

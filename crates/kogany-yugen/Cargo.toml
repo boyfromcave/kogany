@@ -22,11 +22,15 @@ verifier_e2 = { git = "https://github.com/boyfromcave/yugen-proof-a.git", rev = 
 # System B (yugen-proof-b2 3e7a5d0): the consensus build, category 1 mixed field, BLAKE3 Merkle.
 yugen-proof-b2 = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "3e7a5d061285f56ad5941264741248c4bd7f5325", features = ["cat1t", "blake3"] }
 binius-core = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "3e7a5d061285f56ad5941264741248c4bd7f5325" }
-
-[dev-dependencies]
+# The helper's request and result documents, and the cache keys (Y5).
 hex = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+
+# The root verifier's child-process lifecycle (M5-D2): the test binary is its own child.
+[[test]]
+name = "root_lifecycle"
+harness = false
 
 [lints]
 workspace = true
