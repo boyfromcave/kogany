@@ -147,3 +147,91 @@ impl GetBlockchainInfoBalance {
             .expect("at least one pool")
     }
 }
+
+/// kogany (Yugen M5, Y11): ycash6's `yugen` entry of `valuePools` (`PushYugenPool`,
+/// `src/rpc/blockchain.cpp`), the Yugen pool balance `B` after the block.
+///
+/// ycash6 writes it only where Yugen has an activation height, and leaves out the value (and
+/// sets `monitored` to `false`) for a block below the activation or not on the best chain. Its
+/// fields are in ycash6's order: `id`, `monitored`, then the value and the delta.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YugenValuePool {
+    /// Always `yugen`.
+    id: String,
+    /// Whether the value is known (ycash6 sets it from the value's presence).
+    monitored: bool,
+    /// `B` after the block, in YEC.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    chain_value: Option<Zec<NonNegative>>,
+    /// `B` after the block, in zatoshis.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    chain_value_zat: Option<Amount<NonNegative>>,
+    /// `B` after less `B` before, in YEC (`getblock` only).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    value_delta: Option<Zec<NegativeAllowed>>,
+    /// `B` after less `B` before, in zatoshis (`getblock` only).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    value_delta_zat: Option<Amount>,
+}
+
+impl YugenValuePool {
+    /// The pool's id in `valuePools`.
+    pub const ID: &'static str = "yugen";
+
+    /// The entry for a block whose balance is not known here (below the activation, or not on
+    /// the best chain).
+    pub fn unknown() -> Self {
+        Self {
+            id: Self::ID.to_owned(),
+            monitored: false,
+            chain_value: None,
+            chain_value_zat: None,
+            value_delta: None,
+            value_delta_zat: None,
+        }
+    }
+
+    /// The entry from the block's balances before and after, with the delta if `with_delta`
+    /// (ycash6 writes it in `getblock`, not in `getblockchaininfo`). Out-of-range balances,
+    /// which the consensus rules exclude, give [`YugenValuePool::unknown`].
+    pub fn from_balances(before: i64, after: i64, with_delta: bool) -> Self {
+        let Ok(value) = Amount::<NonNegative>::try_from(after) else {
+            return Self::unknown();
+        };
+        let delta = if with_delta {
+            match after
+                .checked_sub(before)
+                .and_then(|d| Amount::<NegativeAllowed>::try_from(d).ok())
+            {
+                Some(d) => Some(d),
+                None => return Self::unknown(),
+            }
+        } else {
+            None
+        };
+        Self {
+            id: Self::ID.to_owned(),
+            monitored: true,
+            chain_value: Some(Zec::from(value)),
+            chain_value_zat: Some(value),
+            value_delta: delta.map(Zec::from),
+            value_delta_zat: delta,
+        }
+    }
+
+    /// Whether the value is known.
+    pub fn monitored(&self) -> bool {
+        self.monitored
+    }
+
+    /// `B` after the block, in zatoshis, if known.
+    pub fn chain_value_zat(&self) -> Option<Amount<NonNegative>> {
+        self.chain_value_zat
+    }
+
+    /// The block's change to `B`, in zatoshis, if written.
+    pub fn value_delta_zat(&self) -> Option<Amount> {
+        self.value_delta_zat
+    }
+}

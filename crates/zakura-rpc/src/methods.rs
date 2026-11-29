@@ -132,7 +132,7 @@ use types::{
         BlockTemplateResponse, BlockTemplateTimeSource, GetBlockTemplateHandler,
         GetBlockTemplateParameters, GetBlockTemplateResponse,
     },
-    get_blockchain_info::GetBlockchainInfoBalance,
+    get_blockchain_info::{GetBlockchainInfoBalance, YugenValuePool},
     get_mempool_info::GetMempoolInfoResponse,
     get_mining_info::GetMiningInfoResponse,
     get_raw_mempool::{self, GetRawMempoolResponse},
@@ -2514,6 +2514,19 @@ where
         let block_index_info =
             types::ycash::block_index_info(self.read_state.clone(), tip_hash).await;
 
+        // kogany (Yugen M5, Y11): ycash6's `yugen` pool entry for the tip, without a delta.
+        #[cfg(feature = "yugen")]
+        let yugen_pool = types::ycash::yugen_value_pool(
+            self.read_state.clone(),
+            network,
+            tip_height,
+            tip_hash,
+            false,
+        )
+        .await;
+        #[cfg(not(feature = "yugen"))]
+        let yugen_pool = None;
+
         let response = GetBlockchainInfoResponse {
             #[cfg(not(feature = "ycash"))]
             chain: network.bip70_network_name(),
@@ -2525,7 +2538,11 @@ where
             best_block_hash: tip_hash,
             estimated_height,
             chain_supply: GetBlockchainInfoBalance::chain_supply(value_balance),
-            value_pools: GetBlockchainInfoBalance::value_pools(value_balance, None),
+            value_pools: BlockchainValuePoolBalances::from(GetBlockchainInfoBalance::value_pools(
+                value_balance,
+                None,
+            ))
+            .with_yugen(yugen_pool),
             nsm_value_balance_zat,
             upgrades,
             consensus,
@@ -3094,6 +3111,19 @@ where
                 None
             };
 
+            // kogany (Yugen M5, Y11): ycash6's `yugen` pool entry for this block, with its delta.
+            #[cfg(feature = "yugen")]
+            let yugen_pool = types::ycash::yugen_value_pool(
+                self.read_state.clone(),
+                &network,
+                height,
+                hash,
+                true,
+            )
+            .await;
+            #[cfg(not(feature = "yugen"))]
+            let yugen_pool = None;
+
             Ok(GetBlockResponse::Object(Box::new(BlockObject {
                 hash,
                 confirmations,
@@ -3111,8 +3141,13 @@ where
                 chain_supply: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                value_pools: block_info.map(|d| {
+                    BlockchainValuePoolBalances::from(GetBlockchainInfoBalance::value_pools(
+                        *d.value_pools(),
+                        delta,
+                    ))
+                    .with_yugen(yugen_pool)
+                }),
                 #[cfg(feature = "ycash")]
                 block_fee,
                 size: size.map(|size| size as i64),
@@ -5567,8 +5602,69 @@ pub struct EndOfService {
     estimated_time: i64,
 }
 
-/// Type alias for the array of `GetBlockchainInfoBalance` objects
-pub type BlockchainValuePoolBalances = [GetBlockchainInfoBalance; 6];
+/// The `valuePools` array: the six [`GetBlockchainInfoBalance`] entries (transparent, Sprout,
+/// Sapling, Orchard, Lockbox, Ironwood), then, on a Yugen build where Yugen has a height,
+/// ycash6's `yugen` entry ([`YugenValuePool`]).
+///
+/// kogany (Yugen M5, Y11): the Yugen entry goes last, so the six existing indexes stay where they
+/// were; ycash6 writes `yugen` after Orchard, at its index 4, because it has no Lockbox or
+/// Ironwood. Clients key the pools by `id` (mapping M25-4, value-pools note §8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockchainValuePoolBalances {
+    pools: [GetBlockchainInfoBalance; 6],
+    yugen: Option<YugenValuePool>,
+}
+
+impl BlockchainValuePoolBalances {
+    /// The six pools with a Yugen entry.
+    pub fn with_yugen(mut self, yugen: Option<YugenValuePool>) -> Self {
+        self.yugen = yugen;
+        self
+    }
+
+    /// The Yugen entry, if written.
+    pub fn yugen(&self) -> Option<&YugenValuePool> {
+        self.yugen.as_ref()
+    }
+}
+
+impl From<[GetBlockchainInfoBalance; 6]> for BlockchainValuePoolBalances {
+    fn from(pools: [GetBlockchainInfoBalance; 6]) -> Self {
+        Self { pools, yugen: None }
+    }
+}
+
+impl std::ops::Deref for BlockchainValuePoolBalances {
+    type Target = [GetBlockchainInfoBalance; 6];
+
+    fn deref(&self) -> &Self::Target {
+        &self.pools
+    }
+}
+
+impl PartialEq<[GetBlockchainInfoBalance; 6]> for BlockchainValuePoolBalances {
+    fn eq(&self, other: &[GetBlockchainInfoBalance; 6]) -> bool {
+        self.yugen.is_none() && &self.pools == other
+    }
+}
+
+impl serde::Serialize for BlockchainValuePoolBalances {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeSeq;
+
+        let mut seq = serializer.serialize_seq(Some(6 + usize::from(self.yugen.is_some())))?;
+        for pool in &self.pools {
+            seq.serialize_element(pool)?;
+        }
+        if let Some(yugen) = &self.yugen {
+            seq.serialize_element(yugen)?;
+        }
+        seq.end()
+    }
+}
 
 fn deserialize_blockchain_value_pool_balances<'de, D>(
     deserializer: D,
@@ -5576,7 +5672,7 @@ fn deserialize_blockchain_value_pool_balances<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let value_pools = Vec::<GetBlockchainInfoBalance>::deserialize(deserializer)?;
+    let value_pools = Vec::<serde_json::Value>::deserialize(deserializer)?;
     blockchain_value_pool_balances_from_vec(value_pools)
 }
 
@@ -5586,17 +5682,33 @@ fn deserialize_optional_blockchain_value_pool_balances<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    Option::<Vec<GetBlockchainInfoBalance>>::deserialize(deserializer)?
+    Option::<Vec<serde_json::Value>>::deserialize(deserializer)?
         .map(blockchain_value_pool_balances_from_vec)
         .transpose()
 }
 
 fn blockchain_value_pool_balances_from_vec<E>(
-    mut value_pools: Vec<GetBlockchainInfoBalance>,
+    mut entries: Vec<serde_json::Value>,
 ) -> std::result::Result<BlockchainValuePoolBalances, E>
 where
     E: serde::de::Error,
 {
+    // A `yugen` entry, wherever it is (ycash6 writes it after Orchard, kogany last).
+    let yugen = match entries
+        .iter()
+        .position(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(YugenValuePool::ID))
+    {
+        Some(index) => Some(
+            serde_json::from_value::<YugenValuePool>(entries.remove(index)).map_err(E::custom)?,
+        ),
+        None => None,
+    };
+    let mut value_pools = entries
+        .into_iter()
+        .map(serde_json::from_value::<GetBlockchainInfoBalance>)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(E::custom)?;
+
     match value_pools.len() {
         5 => {
             let ironwood_delta = value_pools
@@ -5613,9 +5725,10 @@ where
         len => return Err(E::invalid_length(len, &"five or six value pool balances")),
     }
 
-    value_pools
+    let pools: [GetBlockchainInfoBalance; 6] = value_pools
         .try_into()
-        .map_err(|_| E::custom("invalid value pool balance count"))
+        .map_err(|_| E::custom("invalid value pool balance count"))?;
+    Ok(BlockchainValuePoolBalances { pools, yugen })
 }
 
 /// Response to a `getblockchaininfo` RPC request.
@@ -5920,7 +6033,7 @@ impl Default for GetBlockchainInfoResponse {
             best_block_hash: block::Hash([0; 32]),
             estimated_height: Height(1),
             chain_supply: GetBlockchainInfoBalance::chain_supply(Default::default()),
-            value_pools: GetBlockchainInfoBalance::zero_pools(),
+            value_pools: GetBlockchainInfoBalance::zero_pools().into(),
             nsm_value_balance_zat: None,
             upgrades: IndexMap::new(),
             consensus: TipConsensusBranch {

@@ -733,7 +733,7 @@ async fn rpc_getblock() {
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
                 value_pools: block_info
                     .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into()),
             }))
         );
     }
@@ -812,8 +812,11 @@ async fn rpc_getblock() {
                 chain_supply: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
+                    *d.value_pools(),
+                    delta
+                )
+                .into()),
             }))
         );
     }
@@ -899,7 +902,8 @@ async fn rpc_getblock() {
             );
             assert_eq!(
                 *value_pools,
-                block_info.map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta))
+                block_info
+                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into())
             );
 
             for (actual_tx, expected_tx) in tx.iter().zip(block.transactions.iter()) {
@@ -1004,7 +1008,8 @@ async fn rpc_getblock() {
             );
             assert_eq!(
                 *value_pools,
-                block_info.map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta))
+                block_info
+                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into())
             );
 
             for (actual_tx, expected_tx) in tx.iter().zip(block.transactions.iter()) {
@@ -1102,8 +1107,11 @@ async fn rpc_getblock() {
                 chain_supply: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
+                    *d.value_pools(),
+                    delta
+                )
+                .into()),
             }))
         );
     }
@@ -1182,8 +1190,11 @@ async fn rpc_getblock() {
                 chain_supply: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
+                    *d.value_pools(),
+                    delta
+                )
+                .into()),
             }))
         );
     }

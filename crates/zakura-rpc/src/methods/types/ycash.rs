@@ -577,3 +577,41 @@ where
         _ => None,
     }
 }
+
+/// kogany (Yugen M5, Y11): ycash6's `yugen` entry of `valuePools` for the block `hash` at
+/// `height` (`PushYugenPool`, `src/rpc/blockchain.cpp`).
+///
+/// `None` where Yugen has no height on `network` (ycash6 writes no entry); otherwise the balance
+/// after the block when the block is at or above the activation and is the best chain's block at
+/// its height, else the entry without a value. `with_delta` adds the block's change, as ycash6's
+/// `getblock` does.
+#[cfg(feature = "yugen")]
+pub async fn yugen_value_pool<ReadState>(
+    read_state: ReadState,
+    network: &Network,
+    height: Height,
+    hash: block::Hash,
+    with_delta: bool,
+) -> Option<super::get_blockchain_info::YugenValuePool>
+where
+    ReadState: ReadStateService,
+{
+    use super::get_blockchain_info::YugenValuePool;
+
+    network.yugen_activation_height()?;
+    if !network.is_yugen_active(height) {
+        return Some(YugenValuePool::unknown());
+    }
+    let record = match read_state
+        .oneshot(ReadRequest::YugenBlockRecord(height))
+        .await
+    {
+        Ok(ReadResponse::YugenBlockRecord(Some(record))) if record.hash == hash.0 => record,
+        _ => return Some(YugenValuePool::unknown()),
+    };
+    Some(YugenValuePool::from_balances(
+        record.balance_before,
+        record.balance_after,
+        with_delta,
+    ))
+}
