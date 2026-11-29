@@ -40,6 +40,8 @@ pub(crate) mod add_subtrees;
 pub(crate) mod add_transparent_pools;
 // kogany (W4-c)
 pub(crate) mod add_vault_state;
+#[cfg(feature = "yugen")]
+pub(crate) mod add_yugen_state;
 // kogany (W5-e)
 pub(crate) mod add_yed_state;
 pub(crate) mod block_info_and_address_received;
@@ -180,7 +182,13 @@ fn format_upgrades(
 fn ycash_format_upgrades() -> Vec<Box<dyn DiskFormatUpgrade>> {
     // Ycash (beta3 items 2 and 11): the transparent pools by type and the chain transaction
     // count.
-    #[cfg(feature = "ycash")]
+    // kogany (Yugen M5, Y6): then the Yugen pool state, in the `yugen` build.
+    #[cfg(feature = "yugen")]
+    return vec![
+        Box::new(add_transparent_pools::Upgrade),
+        Box::new(add_yugen_state::Upgrade),
+    ];
+    #[cfg(all(feature = "ycash", not(feature = "yugen")))]
     return vec![Box::new(add_transparent_pools::Upgrade)];
     #[cfg(not(feature = "ycash"))]
     Vec::new()
@@ -1179,9 +1187,15 @@ fn vct_format_changes_include_root_auth_metadata_updates() {
 
     // kogany (W4-c): + 30.1.0, the vault column families; (W5-e) + 30.2.0, the YED index.
     // Ycash (beta3): + 30.3.0 in the `ycash` build, the transparent pools and the count.
-    assert_eq!(upgrades.len(), 11 + usize::from(cfg!(feature = "ycash")));
+    // kogany (Yugen M5, Y6): + 30.4.0 in the `yugen` build, the Yugen pool state.
+    assert_eq!(
+        upgrades.len(),
+        11 + usize::from(cfg!(feature = "ycash")) + usize::from(cfg!(feature = "yugen"))
+    );
     #[cfg(feature = "ycash")]
     assert_eq!(upgrades[11].version(), Version::new(30, 3, 0));
+    #[cfg(feature = "yugen")]
+    assert_eq!(upgrades[12].version(), Version::new(30, 4, 0));
     assert_eq!(upgrades[0].version(), Version::new(28, 0, 0));
     assert_eq!(upgrades[1].version(), Version::new(28, 0, 1));
     assert_eq!(upgrades[2].version(), Version::new(28, 0, 2));

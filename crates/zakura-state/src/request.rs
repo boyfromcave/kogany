@@ -485,6 +485,11 @@ pub struct ContextuallyVerifiedBlock {
     /// before the Vault activation height). Pushed onto and reverted from the chain's overlay.
     pub(crate) vault_delta: Arc<crate::service::non_finalized_state::VaultDelta>,
 
+    /// kogany (Yugen M5, Y6): the block's Yugen pool transition over its parent's state (none
+    /// below the Yugen activation height). Pushed onto and reverted from the chain.
+    #[cfg(feature = "yugen")]
+    pub(crate) yugen_delta: Arc<crate::service::non_finalized_state::YugenDelta>,
+
     /// kogany (W5-e): the block's Yellowback (YED) effect over its parent's index state: its
     /// delta (pushed onto and reverted from the chain's overlay) and the module's verdict (not
     /// yet a rejection: W5-f).
@@ -691,6 +696,8 @@ impl ContextuallyVerifiedBlock {
             receipt_order,
             vault_delta: Default::default(),
             yed_effect: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_delta: Default::default(),
         })
     }
 }
@@ -1757,6 +1764,29 @@ pub enum ReadRequest {
     /// Returns [`ReadResponse::YedMempoolCheck`].
     BestChainYedMempoolCheck(Vec<(kogany_vault::state::VaultTx, u32)>),
 
+    /// kogany (Yugen M5, Y6): the Yugen pool state after the block `hash` (a block of any
+    /// non-finalized chain or the finalized tip), or at the best chain tip when `hash` is
+    /// `None`.
+    ///
+    /// Returns [`ReadResponse::YugenSnapshot`], `None` when the block is neither.
+    #[cfg(feature = "yugen")]
+    YugenSnapshot {
+        /// The block the state is after; `None`: the best chain tip.
+        hash: Option<block::Hash>,
+    },
+
+    /// kogany (Yugen M5, Y6; M5-D4): the anchor at `height` on the chain through `parent_hash`,
+    /// read fork-aware for a block or transaction built on `parent_hash`.
+    ///
+    /// Returns [`ReadResponse::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor {
+        /// The parent of the block or transaction that names the anchor.
+        parent_hash: block::Hash,
+        /// The anchor height.
+        height: block::Height,
+    },
+
     /// kogany (S5, F-S5-19): the block `hash` off the best chain: in a non-finalized side
     /// chain, in an `invalidateblock` record, or (Ycash build) a block contextual validation
     /// rejected recently. ycashd's block index keeps every such block, and `getblock` answers it
@@ -2291,6 +2321,10 @@ impl ReadRequest {
             ReadRequest::VaultSnapshot { .. } => "vault_snapshot",
             ReadRequest::BestChainVaultSnapshot => "best_chain_vault_snapshot",
             ReadRequest::BestChainYedSnapshot => "best_chain_yed_snapshot",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenSnapshot { .. } => "yugen_snapshot",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenAnchor { .. } => "yugen_anchor",
             ReadRequest::YedSnapshot { .. } => "yed_snapshot",
             ReadRequest::BestChainYedMempoolCheck(_) => "best_chain_yed_mempool_check",
             ReadRequest::OffChainBlock(_) => "off_chain_block",

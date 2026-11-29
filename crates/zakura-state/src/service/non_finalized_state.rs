@@ -67,6 +67,9 @@ pub(crate) use chain::{Chain, SpendingTransactionId};
 pub use chain::vault::{ChainVaultOverlay, ChainVaultView, VaultDelta};
 // kogany (W5-e)
 pub use chain::yed::{ChainYedOverlay, ChainYedView};
+// kogany (Yugen M5, Y6)
+#[cfg(feature = "yugen")]
+pub use chain::yugen::{ChainYugenView, YugenDelta};
 pub(crate) use created_utxos::CreatedUtxos;
 pub(crate) use shared_map::SharedMap;
 
@@ -998,6 +1001,18 @@ impl NonFinalizedState {
             finalized_state,
             &contextual,
         )?);
+
+        // kogany (Yugen M5, Y6): the block's Yugen pool transition over the parent fork's state,
+        // pushed onto the chain with the block; a refused transfer rejects the block.
+        #[cfg(feature = "yugen")]
+        {
+            contextual.yugen_delta = Arc::new(check::yugen::block_yugen_delta(
+                &self.network,
+                &new_chain,
+                finalized_state,
+                &contextual,
+            )?);
+        }
 
         // kogany (W5-e, W5-f): the block's YED effect over the parent fork's index state, pushed
         // onto the chain's overlay with the block; stops the node when it cannot be evaluated,

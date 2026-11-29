@@ -536,6 +536,14 @@ pub enum ReadResponse {
     /// [`ReadRequest::YedSnapshot`].
     YedSnapshot(Option<crate::service::yed::YedSnapshot>),
 
+    /// kogany (Yugen M5, Y6): response to [`ReadRequest::YugenSnapshot`].
+    #[cfg(feature = "yugen")]
+    YugenSnapshot(Option<crate::service::yugen::YugenSnapshot>),
+
+    /// kogany (Yugen M5, Y6): response to [`ReadRequest::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor(Option<kogany_yugen::state::AnchorRecord>),
+
     /// kogany (S5, F-S5-19): response to [`ReadRequest::OffChainBlock`]: the block and its
     /// height.
     OffChainBlock(Option<(Arc<Block>, block::Height)>),
@@ -839,6 +847,10 @@ impl TryFrom<ReadResponse> for Response {
             ReadResponse::BlockInfo(block_info) => Ok(Response::BlockInfo(block_info)),
             ReadResponse::VaultSnapshot(snapshot) => Ok(Response::VaultSnapshot(snapshot)),
             ReadResponse::YedSnapshot(_) | ReadResponse::OffChainBlock(_) => {
+                Err("there is no corresponding Response for this ReadResponse")
+            }
+            #[cfg(feature = "yugen")]
+            ReadResponse::YugenSnapshot(_) | ReadResponse::YugenAnchor(_) => {
                 Err("there is no corresponding Response for this ReadResponse")
             }
             ReadResponse::YedMempoolCheck { tip, reasons } => {

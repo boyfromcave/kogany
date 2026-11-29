@@ -91,7 +91,10 @@ pub(crate) mod read;
 // kogany (W4-c): the Vault upgrade's set state across finalized and non-finalized states.
 mod traits;
 pub mod vault;
+// kogany (Yugen M5, Y6): the Yugen pool state's reads.
 mod write;
+#[cfg(feature = "yugen")]
+pub mod yugen;
 // kogany (W5-e): the Yellowback (YED) index across finalized and non-finalized states.
 pub mod yed;
 
@@ -3075,6 +3078,30 @@ impl Service<ReadRequest> for ReadStateService {
             ))),
 
             // kogany (W5-f): the yed_* read RPCs' index snapshot.
+            // kogany (Yugen M5, Y6): the Yugen pool state and its anchors (fork-aware).
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenSnapshot { hash } => Ok(ReadResponse::YugenSnapshot(match hash {
+                None => Some(yugen::tip_yugen_snapshot(
+                    state.latest_best_chain().as_ref(),
+                    &state.db,
+                )),
+                Some(hash) => yugen::yugen_snapshot_by_hash(
+                    state.latest_non_finalized_state().chain_iter(),
+                    &state.db,
+                    hash,
+                ),
+            })),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenAnchor {
+                parent_hash,
+                height,
+            } => Ok(ReadResponse::YugenAnchor(yugen::yugen_anchor_by_parent(
+                state.latest_non_finalized_state().chain_iter(),
+                &state.db,
+                parent_hash,
+                height,
+            ))),
+
             ReadRequest::BestChainYedSnapshot => Ok(ReadResponse::YedSnapshot(Some(
                 yed::tip_yed_snapshot(state.latest_best_chain().as_ref(), &state.db),
             ))),

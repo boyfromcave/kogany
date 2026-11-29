@@ -845,6 +845,15 @@ pub enum ValidateContextError {
         hash: block::Hash,
     },
 
+    // kogany (Yugen M5, Y6): a Yugen pool-state rule (ycash6 DoS 100, `bad-yugen-<reason>`).
+    #[error("Yugen rule violation in block {hash} at {height:?}: {reason}")]
+    #[non_exhaustive]
+    YugenRejected {
+        reason: String,
+        height: block::Height,
+        hash: block::Hash,
+    },
+
     // kogany (W5-f): the YED module's block verdict (ycash6 DoS 100, `bad-yellowback-<verdict>`).
     #[error("YED rule violation in block {hash} at {height:?}: {reason} ({detail})")]
     #[non_exhaustive]
@@ -1154,6 +1163,7 @@ impl ValidateContextError {
             Self::UnsatisfiedSequenceLock { .. } => consensus("context.unsatisfied_sequence_lock"),
             Self::VaultRejected { .. } => consensus("context.vault_rejected"),
             Self::YedRejected { .. } => consensus("context.yed_rejected"),
+            Self::YugenRejected { .. } => consensus("context.yugen_rejected"),
             Self::DuplicateSproutNullifier { .. } => {
                 consensus("context.duplicate_sprout_nullifier")
             }
@@ -1206,6 +1216,7 @@ impl ValidateContextError {
             | ValidateContextError::UnsatisfiedSequenceLock { .. }
             | ValidateContextError::VaultRejected { .. }
             | ValidateContextError::YedRejected { .. }
+            | ValidateContextError::YugenRejected { .. }
             | ValidateContextError::DuplicateSproutNullifier { .. }
             | ValidateContextError::DuplicateSaplingNullifier { .. }
             | ValidateContextError::DuplicateOrchardNullifier { .. }
@@ -1676,6 +1687,11 @@ mod tests {
             ValidateContextError::YedRejected {
                 reason: "bad-yellowback-bad-mint-amount".to_owned(),
                 detail: "bad-mint-amount:00".to_owned(),
+                height,
+                hash: block::Hash([0; 32]),
+            },
+            ValidateContextError::YugenRejected {
+                reason: "bad-yugen-nullifier-spent".to_owned(),
                 height,
                 hash: block::Hash([0; 32]),
             },

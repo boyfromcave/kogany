@@ -16,12 +16,16 @@
 //!
 //! [`PoolTip`] and [`BlockRecord`] are stored as tagged fields (`tag || LE32(len) || bytes`,
 //! tags strictly increasing). Tags `0x01`–`0x3f` are this package's. Tags in [`K1_TAGS`] are
-//! reserved for the K-1 parity packages YK1 – YK4 (withdrawal window `G`/`I`/`U(h)`, the
-//! queue's head, the fee outflow, the bounty and reserve balances `Rb`, `Rc`): an absent tag
-//! reads as its default (zero, empty), so those packages add fields to records already on disk
-//! without a format break. A decoder refuses a tag it does not know (a database written by a
-//! newer rule set is never read as if the field were absent). The lock map and the queue
-//! entries are per-outpoint and get column families of their own (YK1).
+//! reserved for the K-1 parity packages YK1 – YK4, after ycash6 `fix/k1-withdrawal-class`
+//! (WP-1 `658b4d050`, under review): on the tip the window `w(h)` and its gross and immediate
+//! outflow `G`, `I`, then the fee outflow and the bounty and reserve balances `Rb`, `Rc`; on a
+//! block record what the block counted to `G` and its fee excess (the maturity trigger reads
+//! the last `OUTFLOW_WINDOW` records). An absent tag reads as its default (zero, empty), so those
+//! packages add fields to records already on disk without a format break; a decoder refuses a
+//! tag it does not know (a database written by a newer rule set is never read as if the field
+//! were absent). The output locks and the withdrawal queue are keyed per outpoint and per
+//! position and get column families of their own (YK1); ycash6's undo-only fields (the locks
+//! before, the entries served) have no counterpart, as the rest of `BlockRecord`'s undo has none.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -644,6 +648,25 @@ mod tests {
             Transition::begin(Some(&first.tip), 12, [0; 32], 10).err(),
             Some(BeginError::ParentHeight { have: 10 })
         );
+    }
+
+    /// ycash6 `Yugen.ResolveAnchor`: activation 4096, the window 96, h - ha >= 1; and the
+    /// anchor heights the state records are exactly the ones a slot can resolve to.
+    #[test]
+    fn resolve_anchor_matches_ycash6() {
+        use crate::envelope::resolve_anchor;
+        let slot = |ha: u32| ((ha / 16) & 0xff) as u8;
+        assert_eq!(resolve_anchor(slot(4096), 4100, 4096), Some(4096));
+        assert_eq!(resolve_anchor(slot(4096), 4096, 4096), None);
+        assert_eq!(resolve_anchor(slot(4112), 4200, 4096), Some(4112));
+        assert_eq!(resolve_anchor(slot(4096), 4096 + 97, 4096), None);
+        for h in 4097..4400 {
+            for s in 0..=255u8 {
+                if let Some(ha) = resolve_anchor(s, h, 4096) {
+                    assert!(is_anchor_height(ha, 4096));
+                }
+            }
+        }
     }
 
     /// The K-1 extension rule: unknown tags (a newer rule set) and disordered tags are refused;

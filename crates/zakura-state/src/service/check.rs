@@ -39,6 +39,9 @@ pub(crate) mod utxo;
 pub mod vault;
 // kogany (W5-f): the YED module's block verdict.
 pub mod yed;
+// kogany (Yugen M5, Y6): the Yugen pool transition.
+#[cfg(feature = "yugen")]
+pub mod yugen;
 
 #[cfg(feature = "internal-bench")]
 #[doc(hidden)]

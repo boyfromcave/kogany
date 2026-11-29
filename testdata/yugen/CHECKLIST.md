@@ -16,7 +16,7 @@ replays the transactions and blocks).
 |---|---|---|---|
 | `Yugen.TransferVectors` | Y3 | `kogany-yugen` `tests/structure.rs` `transfer_vectors_decode_or_refuse_as_the_reference` | done |
 | `Yugen.TransactionRoundTrip` | Y3 | `zakura-chain` `tests/yugen_vectors.rs` `yugen_transactions_replay_byte_for_byte` | done |
-| `Yugen.ResolveAnchor` | Y6 | — | pending |
+| `Yugen.ResolveAnchor` | Y6 | `kogany-yugen` `state::tests::resolve_anchor_matches_ycash6` | done |
 | `Yugen.TxidExcludesProofs` | Y3 | `zakura-chain` `tests/yugen_vectors.rs` `yugen_transactions_replay_byte_for_byte` | done |
 | `Yugen.ValueBalanceRange` | Y3 | `kogany-yugen` `tests/structure.rs` `value_balance_and_fee_stay_within_max_money` (the value contributions to fees: Y7) | partial |
 | `Yugen.PQRecheckAcceptsYugenGroup` | Y3 | — | pending |

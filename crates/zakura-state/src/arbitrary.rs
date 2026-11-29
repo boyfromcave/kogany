@@ -122,6 +122,8 @@ impl ContextuallyVerifiedBlock {
             receipt_order,
             vault_delta: Default::default(),
             yed_effect: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_delta: Default::default(),
         }
     }
 }

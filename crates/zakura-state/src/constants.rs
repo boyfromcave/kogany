@@ -115,8 +115,11 @@ const DATABASE_FORMAT_VERSION: u64 = 30;
 // count, in the `ycash` build only.
 #[cfg(not(feature = "ycash"))]
 const DATABASE_FORMAT_MINOR_VERSION: u64 = 2;
-#[cfg(feature = "ycash")]
+// kogany (Yugen M5, Y6): 4 adds the Yugen pool state column families, in the `yugen` build only.
+#[cfg(all(feature = "ycash", not(feature = "yugen")))]
 const DATABASE_FORMAT_MINOR_VERSION: u64 = 3;
+#[cfg(feature = "yugen")]
+const DATABASE_FORMAT_MINOR_VERSION: u64 = 4;
 
 /// The database format patch version, incremented each time the on-disk database format has a
 /// significant format compatibility fix.

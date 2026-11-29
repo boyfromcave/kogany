@@ -210,10 +210,16 @@ impl ZakuraDb {
             .map(|raw_tx| Arc::<Transaction>::from_bytes(raw_tx.raw_bytes()))
             .collect();
 
+        // kogany (Yugen M5, Y6): a stored block is served with its stored proof sidecar.
+        #[cfg(feature = "yugen")]
+        let yugen_proofs = self.yugen_sidecar(header.hash());
+        #[cfg(not(feature = "yugen"))]
+        let yugen_proofs = Default::default();
+
         Some(Arc::new(Block {
             header,
             transactions,
-            yugen_proofs: Default::default(),
+            yugen_proofs,
         }))
     }
 
@@ -249,10 +255,16 @@ impl ZakuraDb {
                 .sum::<usize>()
             + tx_raw.len();
 
+        // kogany (Yugen M5, Y6): a stored block is served with its stored proof sidecar.
+        #[cfg(feature = "yugen")]
+        let yugen_proofs = self.yugen_sidecar(header.hash());
+        #[cfg(not(feature = "yugen"))]
+        let yugen_proofs = Default::default();
+
         let block = Block {
             header,
             transactions: txs,
-            yugen_proofs: Default::default(),
+            yugen_proofs,
         };
         Some((Arc::new(block), size))
     }
@@ -1417,6 +1429,11 @@ impl DiskWriteBatch {
         // node when the index cannot evaluate it.
         self.prepare_yed_batch(zakura_db, network, finalized);
 
+        // kogany (Yugen M5, Y6): the block's Yugen pool transition and its proof sidecar, in the
+        // same batch (M5-D5, M24-13); total, never an error.
+        #[cfg(feature = "yugen")]
+        self.prepare_yugen_batch(zakura_db, network, finalized);
+
         // Ycash (beta3 item 2): the transparent pools by type, a node-side index in the same
         // batch; total, never an error.
         #[cfg(feature = "ycash")]
@@ -1465,6 +1482,18 @@ impl DiskWriteBatch {
         prune_from: Height,
         prune_until_strictly_before: Height,
     ) {
+        // kogany (Yugen M5, M5-Q6): no block at or above the Yugen activation height is pruned,
+        // so every served block can be verified by a peer.
+        #[cfg(feature = "yugen")]
+        let prune_until_strictly_before = match zakura_db.network().yugen_activation_height() {
+            Some(activation) => prune_until_strictly_before.min(activation),
+            None => prune_until_strictly_before,
+        };
+        #[cfg(feature = "yugen")]
+        if prune_from >= prune_until_strictly_before {
+            return;
+        }
+
         let db = &zakura_db.db;
 
         let tx_by_loc = db.cf_handle("tx_by_loc").unwrap();
