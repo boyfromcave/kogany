@@ -3127,6 +3127,31 @@ impl Service<ReadRequest> for ReadStateService {
                 )))
             }
             #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateRun {
+                transactions,
+                proofs,
+            } => Ok(ReadResponse::YugenTemplateRun(yugen::template_run(
+                &state.network,
+                state.latest_best_chain().as_ref(),
+                &state.db,
+                &transactions,
+                proofs,
+            ))),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateFilter(transactions) => {
+                let (balance, stale, debits) = yugen::template_filter_state(
+                    &state.network,
+                    state.latest_best_chain().as_ref(),
+                    &state.db,
+                    &transactions,
+                );
+                Ok(ReadResponse::YugenTemplateFilter {
+                    balance,
+                    stale,
+                    debits,
+                })
+            }
+            #[cfg(feature = "yugen")]
             ReadRequest::YugenStale {
                 transactions,
                 disconnected,

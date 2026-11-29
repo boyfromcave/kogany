@@ -233,6 +233,29 @@ pub fn proposal_block_from_template(
             solution: Solution::for_proposal_for_network(net),
         }),
         transactions,
+        // kogany (Yugen M5, Y10): the bundles' proofs from the template, the block's sidecar.
+        #[cfg(feature = "yugen")]
+        yugen_proofs: zakura_chain::block::YugenSidecar {
+            entries: tx_templates
+                .iter()
+                .filter_map(|t| {
+                    let bundle = t.yugen_bundle.as_ref()?;
+                    Some(
+                        bundle
+                            .proofs
+                            .iter()
+                            .map(hex::decode)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(|proofs| zakura_chain::block::YugenProofEntry {
+                                txid: t.hash,
+                                proofs,
+                            }),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| SerializationError::Parse("a bundle's proofs are not hex"))?,
+        },
+        #[cfg(not(feature = "yugen"))]
         yugen_proofs: Default::default(),
     })
 }

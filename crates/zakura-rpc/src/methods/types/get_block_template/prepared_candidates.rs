@@ -206,7 +206,8 @@ impl PreparedCandidateResolver {
         Ok(Arc::new(Block {
             header: Arc::new(solved_header),
             transactions: entry.block.transactions.clone(),
-            yugen_proofs: Default::default(),
+            // kogany (Yugen M5, Y10): the candidate's bundle proofs.
+            yugen_proofs: entry.block.yugen_proofs.clone(),
         }))
     }
 }

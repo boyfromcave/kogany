@@ -556,6 +556,23 @@ pub enum ReadResponse {
     #[cfg(feature = "yugen")]
     YugenStale(Vec<zakura_chain::transaction::Hash>),
 
+    /// kogany (Yugen M5, Y10): response to [`ReadRequest::YugenTemplateRun`]: the record run
+    /// (script, value), or why the trial failed (ycashd then builds the template without one).
+    #[cfg(feature = "yugen")]
+    YugenTemplateRun(Result<Vec<(Vec<u8>, u64)>, String>),
+
+    /// kogany (Yugen M5, Y10): response to [`ReadRequest::YugenTemplateFilter`]: the pool
+    /// balance and the stale candidates.
+    #[cfg(feature = "yugen")]
+    YugenTemplateFilter {
+        /// The pool balance `B` after the best chain tip.
+        balance: i64,
+        /// The candidates stale at the next height.
+        stale: Vec<zakura_chain::transaction::Hash>,
+        /// Each Yugen candidate's pool debit (`PoolDebit`).
+        debits: Vec<(zakura_chain::transaction::Hash, i64)>,
+    },
+
     /// kogany (S5, F-S5-19): response to [`ReadRequest::OffChainBlock`]: the block and its
     /// height.
     OffChainBlock(Option<(Arc<Block>, block::Height)>),
@@ -864,7 +881,9 @@ impl TryFrom<ReadResponse> for Response {
             #[cfg(feature = "yugen")]
             ReadResponse::YugenSnapshot(_)
             | ReadResponse::YugenMempoolTrial(_)
-            | ReadResponse::YugenStale(_) => {
+            | ReadResponse::YugenStale(_)
+            | ReadResponse::YugenTemplateRun(_)
+            | ReadResponse::YugenTemplateFilter { .. } => {
                 Err("there is no corresponding Response for this ReadResponse")
             }
             #[cfg(feature = "yugen")]

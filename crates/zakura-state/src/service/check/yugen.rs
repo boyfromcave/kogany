@@ -195,6 +195,17 @@ pub fn bundle_masked_rules(
     height: zakura_chain::block::Height,
     bundles: &[BundleCoins],
 ) -> Result<u64, kogany_yugen::reject::Reject> {
+    bundle_masked_rules_and_run(network, block, height, bundles).map(|(skipped, _run)| skipped)
+}
+
+/// kogany (Yugen M5, Y10): [`bundle_masked_rules`], also returning the block's record run
+/// (ycash6 `BlockResult::run`, what `TemplateRecordRun` puts at the coinbase's tail).
+pub fn bundle_masked_rules_and_run(
+    network: &Network,
+    block: &zakura_chain::block::Block,
+    height: zakura_chain::block::Height,
+    bundles: &[BundleCoins],
+) -> Result<(u64, Vec<(Vec<u8>, u64)>), kogany_yugen::reject::Reject> {
     use kogany_yugen::{
         reject::Reject,
         verify::{bundle::BundleInput, root::RootConfig, Outcome, VERIFIER_FAILED},
@@ -327,7 +338,7 @@ pub fn bundle_masked_rules(
             &run,
         )?;
     }
-    Ok(skipped_fees)
+    Ok((skipped_fees, run))
 }
 
 /// ycash6 `nFees -= skippedFees` before the coinbase bound: the coinbase pays at most the

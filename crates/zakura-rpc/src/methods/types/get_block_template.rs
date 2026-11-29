@@ -15,6 +15,8 @@ pub mod ycash;
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "yugen"))]
+mod yugen_tests;
 
 pub(crate) mod prepared_candidates;
 use prepared_candidates::PreparedCandidateResolver;
@@ -406,6 +408,17 @@ pub struct BlockTemplateResponse {
     #[getset(get_copy = "pub")]
     pub(crate) size_limit: u64,
 
+    /// kogany (Yugen M5, Y10): the W3 weight limit, from Yugen's activation (ycash6
+    /// `src/rpc/mining.cpp:858-859`).
+    #[cfg(feature = "yugen")]
+    #[serde(
+        rename = "weightlimit",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    #[new(default)]
+    pub(crate) weight_limit: Option<u64>,
+
     /// > the current time as seen by the server (recommended for block time).
     /// > note this is not necessarily the system clock, and must fall within the mintime/maxtime rules
     ///
@@ -554,6 +567,34 @@ impl BlockTemplateResponse {
         mempool_txs: Vec<zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
     ) -> Result<Self, TransactionError> {
+        Self::new_internal_with_yugen_run(
+            net,
+            precomputed_coinbase,
+            miner_params,
+            chain_info,
+            long_poll_id,
+            mempool_txs,
+            submit_old,
+            &[],
+        )
+    }
+
+    /// kogany (Yugen M5, Y10): [`Self::new_internal`] with the Yugen record run `run` at the
+    /// coinbase's tail (ycash6 `TemplateRecordRun`), each bundle's proofs and weight, and the
+    /// weight limit.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_internal_with_yugen_run(
+        net: &Network,
+        precomputed_coinbase: Option<TransactionTemplate<amount::NegativeOrZero>>,
+        miner_params: &MinerParams,
+        chain_info: &GetBlockTemplateChainInfo,
+        long_poll_id: LongPollId,
+        mempool_txs: Vec<zip317::SelectedMempoolTx>,
+        submit_old: Option<bool>,
+        run: &[(Vec<u8>, u64)],
+    ) -> Result<Self, TransactionError> {
+        #[cfg(not(feature = "yugen"))]
+        let _ = run;
         // Determine the next block height.
         let height = chain_info
             .tip_height
@@ -608,6 +649,30 @@ impl BlockTemplateResponse {
             templates
         };
 
+        // kogany (Yugen M5, Y10): a bundle's sidecar proofs and weight (ycashd `GetProofs`).
+        #[cfg(feature = "yugen")]
+        let mempool_tx_templates = {
+            use zakura_chain::serialization::ZcashSerialize;
+            let mut templates = mempool_tx_templates;
+            for (template, tx) in templates.iter_mut().zip(mempool_txs.iter()) {
+                let transaction = tx.transaction.transaction();
+                if !transaction.yugen().is_some_and(|f| f.is_bundle()) {
+                    continue;
+                }
+                if let Some(proofs) = zakura_consensus::transaction::yugen_mempool::proofs(
+                    &tx.transaction.id().mined_id(),
+                ) {
+                    let bytes: usize = proofs.iter().map(Vec::len).sum();
+                    let size = transaction.zcash_serialized_size();
+                    template.yugen_bundle = Some(super::transaction::YugenBundleTemplate {
+                        proofs: proofs.iter().map(hex::encode).collect(),
+                        weight: i64::try_from(size + bytes).unwrap_or(i64::MAX),
+                    });
+                }
+            }
+            templates
+        };
+
         let txs_fee = mempool_txs
             .iter()
             .map(|tx| tx.miner_fee)
@@ -618,7 +683,7 @@ impl BlockTemplateResponse {
             Some(coinbase_txn) => coinbase_txn,
             // ZIP 234 derives the subsidy from the money reserve after the parent, which
             // is the chain tip this template builds on.
-            None => TransactionTemplate::new_coinbase(
+            None => TransactionTemplate::new_coinbase_with_yugen_run(
                 net,
                 height,
                 miner_params,
@@ -630,6 +695,7 @@ impl BlockTemplateResponse {
                 } else {
                     None
                 },
+                run,
             )?,
         };
 
@@ -710,6 +776,11 @@ impl BlockTemplateResponse {
             sigop_limit: MAX_BLOCK_SIGOPS,
 
             size_limit: MAX_BLOCK_BYTES,
+
+            #[cfg(feature = "yugen")]
+            weight_limit: net
+                .is_yugen_active(height)
+                .then_some(kogany_yugen::params::BLOCK_WEIGHT_MAX),
 
             cur_time: chain_info.cur_time,
 

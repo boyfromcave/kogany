@@ -1818,6 +1818,25 @@ pub enum ReadRequest {
     /// chain tip cannot hold (ycash6 `StaleInPool`); `disconnected`: the lowest height a
     /// reorganisation disconnected.
     ///
+    /// kogany (Yugen M5, Y10): the record run of a template's Yugen `transactions` with their
+    /// sidecar `proofs` at the height after the best chain tip (ycash6 `TemplateRecordRun`).
+    ///
+    /// Returns [`ReadResponse::YugenTemplateRun`].
+    #[cfg(feature = "yugen")]
+    YugenTemplateRun {
+        /// The template's transactions (non-Yugen ones are ignored).
+        transactions: Vec<Arc<zakura_chain::transaction::Transaction>>,
+        /// The bundles' proofs.
+        proofs: zakura_chain::block::YugenSidecar,
+    },
+
+    /// kogany (Yugen M5, Y10): the pool balance after the best chain tip and which of the
+    /// `transactions` are stale at the next height, for the template filter.
+    ///
+    /// Returns [`ReadResponse::YugenTemplateFilter`].
+    #[cfg(feature = "yugen")]
+    YugenTemplateFilter(Vec<Arc<zakura_chain::transaction::Transaction>>),
+
     /// Returns [`ReadResponse::YugenStale`].
     #[cfg(feature = "yugen")]
     YugenStale {
@@ -2369,6 +2388,10 @@ impl ReadRequest {
             ReadRequest::YugenMempoolTrial(_) => "yugen_mempool_trial",
             #[cfg(feature = "yugen")]
             ReadRequest::YugenStale { .. } => "yugen_stale",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateRun { .. } => "yugen_template_run",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateFilter(_) => "yugen_template_filter",
             ReadRequest::YedSnapshot { .. } => "yed_snapshot",
             ReadRequest::BestChainYedMempoolCheck(_) => "best_chain_yed_mempool_check",
             ReadRequest::OffChainBlock(_) => "off_chain_block",

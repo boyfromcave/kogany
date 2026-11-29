@@ -52,6 +52,9 @@ use tokio::{
 use tower::{Service, ServiceExt};
 use tracing::Instrument;
 
+// kogany (Yugen M5, Y10): `submit_block` reads the sidecar with its own decoder under `yugen`.
+#[cfg_attr(feature = "yugen", allow(unused_imports))]
+use zakura_chain::serialization::ZcashDeserializeInto;
 use zakura_chain::{
     amount::{Amount, NegativeAllowed},
     block::{self, Block, Commitment, Header, Height, SerializedBlock, TryIntoHeight},
@@ -64,9 +67,7 @@ use zakura_chain::{
         },
         ConsensusBranchId, Network, NetworkUpgrade,
     },
-    serialization::{
-        BytesInDisplayOrder, Duration32, ZcashDeserialize, ZcashDeserializeInto, ZcashSerialize,
-    },
+    serialization::{BytesInDisplayOrder, Duration32, ZcashDeserialize, ZcashSerialize},
     subtree::NoteCommitmentSubtreeIndex,
     transaction::{self, SerializedTransaction, Transaction, UnminedTx},
     transparent::{self, Address, OutputIndex},
@@ -1690,6 +1691,30 @@ where
         mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
     ) -> Result<BlockTemplateResponse> {
+        self.build_mining_template_with_yugen_run(
+            precomputed_coinbase,
+            miner_params,
+            chain_info,
+            long_poll_id,
+            mempool_txs,
+            submit_old,
+            Vec::new(),
+        )
+        .await
+    }
+
+    /// kogany (Yugen M5, Y10): [`Self::build_mining_template`] with the Yugen record run.
+    #[allow(clippy::too_many_arguments)]
+    async fn build_mining_template_with_yugen_run(
+        &self,
+        precomputed_coinbase: Option<TransactionTemplate<zakura_chain::amount::NegativeOrZero>>,
+        miner_params: &types::get_block_template::MinerParams,
+        chain_info: &zakura_state::GetBlockTemplateChainInfo,
+        long_poll_id: types::long_poll::LongPollId,
+        mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
+        submit_old: Option<bool>,
+        yugen_run: Vec<(Vec<u8>, u64)>,
+    ) -> Result<BlockTemplateResponse> {
         // An empty template with a completed coinbase has no proof work to queue.
         if precomputed_coinbase.is_some() && mempool_txs.is_empty() {
             return BlockTemplateResponse::new_internal(
@@ -1709,7 +1734,7 @@ where
         let chain_info = chain_info.clone();
         self.gbt
             .run_template_build(move || {
-                BlockTemplateResponse::new_internal(
+                BlockTemplateResponse::new_internal_with_yugen_run(
                     &network,
                     precomputed_coinbase,
                     &miner_params,
@@ -1717,6 +1742,7 @@ where
                     long_poll_id,
                     mempool_txs,
                     submit_old,
+                    &yugen_run,
                 )
             })
             .await?
@@ -4378,6 +4404,45 @@ where
                 self.ycash_mining.as_ref(),
             )
             .await;
+            // kogany (Yugen M5, Y10): the Yugen half of the filter (ycashd `TestForBlock`).
+            #[cfg(feature = "yugen")]
+            let template_filter = {
+                let yugen_filter = match self.network.yugen_activation_height() {
+                    Some(activation) if self.network.is_yugen_active(height) => {
+                        let candidates: Vec<_> = mempool_txs
+                            .iter()
+                            .map(|tx| tx.transaction.transaction().clone())
+                            .filter(|tx| tx.is_yugen())
+                            .collect();
+                        let state = if candidates.is_empty() {
+                            None
+                        } else {
+                            match self
+                                .read_state
+                                .clone()
+                                .oneshot(zakura_state::ReadRequest::YugenTemplateFilter(candidates))
+                                .await
+                            {
+                                Ok(zakura_state::ReadResponse::YugenTemplateFilter {
+                                    balance,
+                                    stale,
+                                    debits,
+                                }) => Some(types::get_block_template::ycash::YugenFilterState {
+                                    balance,
+                                    stale: stale.into_iter().collect(),
+                                    debits: debits.into_iter().collect(),
+                                }),
+                                _ => None,
+                            }
+                        };
+                        Some(types::get_block_template::ycash::YugenFilter::new(
+                            height, activation, state,
+                        ))
+                    }
+                    _ => None,
+                };
+                template_filter.with_yugen(yugen_filter)
+            };
             #[cfg(feature = "ycash")]
             let select_mempool_transactions = |net, height, miner_params, nsm, txs, deps| {
                 types::get_block_template::zip317::select_mempool_transactions_filtered(
@@ -4426,16 +4491,62 @@ where
                 "selected transactions for the template from the mempool"
             );
 
+            // kogany (Yugen M5, Y10): the record run the template's bundles owe their provers
+            // (ycashd `TemplateRecordRun`; an empty run, logged, when the trial fails).
+            #[cfg(feature = "yugen")]
+            let yugen_run = {
+                #[cfg(not(test))]
+                let selected = mempool_txs.iter();
+                #[cfg(test)]
+                let selected = mempool_txs.iter().map(|(_, tx)| tx);
+                let yugen: Vec<_> = selected
+                    .map(|tx| tx.transaction.transaction().clone())
+                    .filter(|tx| tx.is_yugen())
+                    .collect();
+                let entries: Vec<_> = yugen
+                    .iter()
+                    .filter(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+                    .filter_map(|tx| {
+                        let txid = tx.hash();
+                        zakura_consensus::transaction::yugen_mempool::proofs(&txid)
+                            .map(|proofs| zakura_chain::block::YugenProofEntry { txid, proofs })
+                    })
+                    .collect();
+                if entries.is_empty() {
+                    Vec::new()
+                } else {
+                    match self
+                        .read_state
+                        .clone()
+                        .oneshot(zakura_state::ReadRequest::YugenTemplateRun {
+                            transactions: yugen,
+                            proofs: zakura_chain::block::YugenSidecar { entries },
+                        })
+                        .await
+                    {
+                        Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(run))) => run,
+                        Ok(zakura_state::ReadResponse::YugenTemplateRun(Err(why))) => {
+                            tracing::info!(%why, "yugen: template record run");
+                            Vec::new()
+                        }
+                        _ => Vec::new(),
+                    }
+                }
+            };
+            #[cfg(not(feature = "yugen"))]
+            let yugen_run = Vec::new();
+
             // - After this point, the template only depends on the previously fetched data.
 
             let template = self
-                .build_mining_template(
+                .build_mining_template_with_yugen_run(
                     None,
                     miner_params,
                     &chain_info,
                     server_long_poll_id,
                     mempool_txs,
                     submit_old,
+                    yugen_run,
                 )
                 .await?;
             if let Some(template) = self
@@ -4463,7 +4574,15 @@ where
             .decode_submitted(&block_bytes)
         {
             Some(block) => block,
-            None => match block_bytes.zcash_deserialize_into::<Block>() {
+            // kogany (Yugen M5, Y10): yolo's `proof_section` after the transactions is the
+            // block's sidecar in its network form (ycash6 `submitblock` reads a `CBlock`).
+            None => match {
+                #[cfg(feature = "yugen")]
+                let block = Block::zcash_deserialize_with_sidecar(&mut block_bytes.as_slice());
+                #[cfg(not(feature = "yugen"))]
+                let block = block_bytes.zcash_deserialize_into::<Block>();
+                block
+            } {
                 Ok(block) => Arc::new(block),
                 Err(error) => {
                     tracing::info!(

@@ -67,6 +67,13 @@ where
     #[getset(get = "pub")]
     pub(crate) data: SerializedTransaction,
 
+    /// kogany (Yugen M5, Y10): a bundle's sidecar proofs and its weight (ycash6
+    /// `getblocktemplate`: `"proofs": [a, b]`, `"weight"`, `src/rpc/mining.cpp:760-768`).
+    #[cfg(feature = "yugen")]
+    #[serde(flatten, default)]
+    #[new(default)]
+    pub(crate) yugen_bundle: Option<YugenBundleTemplate>,
+
     /// The transaction ID of this transaction.
     #[serde(with = "hex")]
     #[getset(get_copy = "pub")]
@@ -118,6 +125,16 @@ where
     pub(crate) required: bool,
 }
 
+/// kogany (Yugen M5, Y10): the Yugen fields of a bundle's template entry.
+#[cfg(feature = "yugen")]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct YugenBundleTemplate {
+    /// The bundle's proofs, hex, in sidecar order.
+    pub proofs: Vec<String>,
+    /// The transaction's bytes plus its proofs' bytes.
+    pub weight: i64,
+}
+
 // Convert from a mempool transaction to a non-coinbase transaction template.
 impl From<&VerifiedUnminedTx> for TransactionTemplate<NonNegative> {
     fn from(tx: &VerifiedUnminedTx) -> Self {
@@ -152,6 +169,9 @@ impl From<&VerifiedUnminedTx> for TransactionTemplate<NonNegative> {
 
             #[cfg(feature = "ycash")]
             founders_reward: None,
+
+            #[cfg(feature = "yugen")]
+            yugen_bundle: None,
 
             // Zebra does not require any transactions except the coinbase transaction.
             required: false,
@@ -419,6 +439,39 @@ impl TransactionTemplate<NegativeOrZero> {
         txs_fee: Amount<NonNegative>,
         nsm_value_balance: Option<Amount<NonNegative>>,
     ) -> Result<Self, TransactionError> {
+        Self::new_coinbase_with_yugen_run(
+            net,
+            height,
+            miner_params,
+            txs_fee,
+            nsm_value_balance,
+            &[],
+        )
+    }
+
+    /// kogany (Yugen M5, Y10): [`Self::new_coinbase`] whose last outputs are the Yugen record
+    /// run `run` (script, value), paid out of the miner's reward (ycash6 `AddOutputsToCoinbaseTxAndSign`:
+    /// "the record run is the last transparent outputs (§13.3.12), paid out of the fees",
+    /// `src/miner.cpp:160-164` at `upgrade/yugen`).
+    ///
+    /// A run output whose script is P2PKH or P2SH is added through the builder (so a Sapling
+    /// reward's binding signature covers it); any other script (post-quantum, empty) is appended
+    /// to the built transaction, which only a coinbase without a shielded output allows.
+    pub fn new_coinbase_with_yugen_run(
+        net: &Network,
+        height: Height,
+        miner_params: &MinerParams,
+        txs_fee: Amount<NonNegative>,
+        nsm_value_balance: Option<Amount<NonNegative>>,
+        run: &[(Vec<u8>, u64)],
+    ) -> Result<Self, TransactionError> {
+        let run_total = run
+            .iter()
+            .try_fold(0u64, |acc, (_, v)| acc.checked_add(*v))
+            .and_then(|t| i64::try_from(t).ok())
+            .ok_or_else(|| {
+                TransactionError::CoinbaseConstruction("the record run overflows".to_string())
+            })?;
         let block_subsidy = block_subsidy(height, net, nsm_value_balance)?;
         let plan = CoinbasePlan::new(net, height, miner_params, block_subsidy)?;
         let miner_fees = miner_fee_share(height, net, txs_fee);
@@ -432,7 +485,16 @@ impl TransactionTemplate<NegativeOrZero> {
                 block_subsidy,
                 miner_params.ydf_percentage(),
             );
-        let miner_reward = Zatoshis::try_from(miner_reward?)?;
+        let miner_reward = (miner_reward?
+            - Amount::<NonNegative>::try_from(run_total).map_err(|error| {
+                TransactionError::CoinbaseConstruction(format!("the record run: {error}"))
+            })?)
+        .map_err(|error| {
+            TransactionError::CoinbaseConstruction(format!(
+                "the record run exceeds the miner's reward: {error}"
+            ))
+        })?;
+        let miner_reward = Zatoshis::try_from(miner_reward)?;
 
         let mut builder = Builder::new(
             net,
@@ -516,6 +578,36 @@ impl TransactionTemplate<NegativeOrZero> {
             builder.add_transparent_output(&fs_addr, fs_amount)?;
         }
 
+        // kogany (Yugen M5, Y10): the record run, last, in order.
+        let mut appended_run: Vec<(Vec<u8>, u64)> = Vec::new();
+        for (script, value) in run {
+            let address = match script.as_slice() {
+                [0x76, 0xa9, 0x14, hash @ .., 0x88, 0xac] if hash.len() == 20 => Some(
+                    TransparentAddress::PublicKeyHash(hash.try_into().expect("20 bytes")),
+                ),
+                [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20 => Some(
+                    TransparentAddress::ScriptHash(hash.try_into().expect("20 bytes")),
+                ),
+                _ => None,
+            };
+            match (address, appended_run.is_empty()) {
+                (Some(address), true) => {
+                    builder.add_transparent_output(&address, Zatoshis::from_u64(*value)?)?
+                }
+                _ => appended_run.push((script.clone(), *value)),
+            }
+        }
+        if !appended_run.is_empty()
+            && !matches!(
+                plan.miner_reward_address,
+                MinerRewardAddress::Transparent(_)
+            )
+        {
+            return Err(TransactionError::CoinbaseConstruction(
+                "a Yugen record run output with a script other than P2PKH or P2SH needs a transparent miner address".to_string(),
+            ));
+        }
+
         // Ycash (beta3 item 3): a Sapling reward output is proved with the node's Sapling output
         // parameters (`sapling_coinbase`); every other coinbase asks for no Sapling proof.
         #[cfg(feature = "ycash")]
@@ -535,6 +627,17 @@ impl TransactionTemplate<NegativeOrZero> {
         let tx = build_result.transaction();
         let mut data = vec![];
         tx.write(&mut data)?;
+        if !appended_run.is_empty() {
+            return Self::coinbase_with_appended_run(
+                data,
+                &appended_run,
+                miner_fees,
+                tx.sigops(),
+                #[cfg(feature = "ycash")]
+                super::ycash::template_founders_reward(net, height, block_subsidy),
+                miner_params,
+            );
+        }
 
         let auth_digest = tx.auth_commitment().as_ref().try_into()?;
         // Ycash (W1-Y6): a v4 coinbase has no authorizing data digest; report the placeholder,
@@ -555,6 +658,8 @@ impl TransactionTemplate<NegativeOrZero> {
             sigops: tx.sigops(),
             #[cfg(feature = "ycash")]
             founders_reward: super::ycash::template_founders_reward(net, height, block_subsidy),
+            #[cfg(feature = "yugen")]
+            yugen_bundle: None,
             required: true,
         };
         // Ycash (W8-b): the Yellowback tag after the coinbase data (ycashd's COINBASE_FLAGS).
@@ -566,6 +671,67 @@ impl TransactionTemplate<NegativeOrZero> {
                 .map(super::get_block_template::ycash::YellowbackMiner::flags)
                 .unwrap_or_default(),
         )?;
+        Ok(coinbase)
+    }
+}
+
+impl TransactionTemplate<NegativeOrZero> {
+    /// kogany (Yugen M5, Y10): the coinbase `data` with the record run outputs `run` appended
+    /// (a transparent coinbase: nothing signs its outputs).
+    fn coinbase_with_appended_run(
+        data: Vec<u8>,
+        run: &[(Vec<u8>, u64)],
+        miner_fees: Amount<NonNegative>,
+        sigops: u32,
+        #[cfg(feature = "ycash")] founders_reward: Option<Amount<NonNegative>>,
+        miner_params: &MinerParams,
+    ) -> Result<Self, TransactionError> {
+        use zakura_chain::serialization::ZcashDeserializeInto;
+        let mut tx: zakura_chain::transaction::Transaction = data
+            .as_slice()
+            .zcash_deserialize_into()
+            .map_err(|error| TransactionError::CoinbaseConstruction(error.to_string()))?;
+        for (script, value) in run {
+            let value = Amount::<NonNegative>::try_from(*value).map_err(|error| {
+                TransactionError::CoinbaseConstruction(format!("the record run: {error}"))
+            })?;
+            use zakura_chain::transaction::Transaction as T;
+            let outputs = match &mut tx {
+                T::V1 { outputs, .. }
+                | T::V2 { outputs, .. }
+                | T::V3 { outputs, .. }
+                | T::V4 { outputs, .. }
+                | T::V5 { outputs, .. }
+                | T::V6 { outputs, .. } => outputs,
+            };
+            outputs.push(zakura_chain::transparent::Output {
+                value,
+                lock_script: zakura_chain::transparent::Script::new(script),
+            });
+        }
+        let coinbase = Self {
+            data: (&tx).into(),
+            hash: tx.hash(),
+            auth_digest: AUTH_DIGEST_PLACEHOLDER,
+            depends: Vec::new(),
+            fee: (-miner_fees).constrain()?,
+            sigops,
+            #[cfg(feature = "ycash")]
+            founders_reward,
+            #[cfg(feature = "yugen")]
+            yugen_bundle: None,
+            required: true,
+        };
+        #[cfg(feature = "ycash")]
+        let coinbase = super::get_block_template::ycash::append_coinbase_flags(
+            coinbase,
+            &miner_params
+                .yellowback()
+                .map(super::get_block_template::ycash::YellowbackMiner::flags)
+                .unwrap_or_default(),
+        )?;
+        #[cfg(not(feature = "ycash"))]
+        let _ = miner_params;
         Ok(coinbase)
     }
 }
