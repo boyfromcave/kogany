@@ -97,6 +97,14 @@ pub struct ZakuradConfig {
     /// `bundle_carrier`, `mint_requires_armed`). Omitted from generated configs at its defaults.
     #[serde(skip_serializing_if = "zakura_state::yed::YellowbackConfig::is_default")]
     pub yellowback: zakura_state::yed::YellowbackConfig,
+
+    /// kogany (Yugen M5, plan §2.12): the Yugen verifiers and relay, ycashd's `-yugenbplan`,
+    /// `-yugenverifytimeout`, `-yugenmempoolverifytimeout`, `-yugenpeerverifyrate` and the
+    /// regtest-only `-yugenteststubproofs`, with ycashd's defaults. Omitted from generated
+    /// configs at its defaults.
+    #[cfg(feature = "yugen")]
+    #[serde(skip_serializing_if = "zakura_consensus::YugenConfig::is_default")]
+    pub yugen: zakura_consensus::YugenConfig,
 }
 
 impl ZakuradConfig {

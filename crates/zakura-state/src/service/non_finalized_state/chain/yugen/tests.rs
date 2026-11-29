@@ -1070,3 +1070,118 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
         );
     }
 }
+
+// Package Y9: the mempool's pool rules over a chain (`trial_over`, ycash6 `PreCheckMempoolTx`
+// and `Trial`) and its staleness rule (`stale_over`, ycash6 `StaleInPool`).
+
+/// A chain with Yugen blocks from activation to `ACTIVATION + 20`, its pool tip, and one leaf
+/// the chain mined.
+fn mempool_fixture(network: &Network, db: &ZakuraDb) -> (Chain, PoolTip, Arc<Transaction>) {
+    let mut chain = empty_chain(network);
+    let blocks = corpus(ACTIVATION - 1, ACTIVATION + 20, 6);
+    let mut mined = None;
+    for b in &blocks {
+        push(network, db, &mut chain, b);
+        mined = mined.or_else(|| b.2.transactions.first().cloned());
+    }
+    let tip = ChainYugenView { chain: &chain, db }
+        .tip()
+        .expect("a pool tip after activation");
+    (chain, tip, mined.expect("the corpus mines a leaf"))
+}
+
+#[test]
+fn stale_in_pool_follows_ycashd() {
+    use crate::service::yugen::stale_over;
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let (chain, tip, mined) = mempool_fixture(&network, &db);
+    let view = ChainYugenView {
+        chain: &chain,
+        db: &db,
+    };
+    let next = Height(tip.height + 1);
+    // Anchored at the last grid height below `next`.
+    let anchor = ((next.0 - 1) / 16) * 16;
+    let fresh = leaf("leaf-deposit", 0x00ab_cdef, next.0);
+    let stale = |next: Height, disconnected: Option<Height>, tx: &Transaction| {
+        stale_over(
+            &network,
+            &view,
+            &NoCoins,
+            tip.balance,
+            next,
+            disconnected,
+            tx,
+        )
+    };
+    assert!(!stale(next, None, &fresh), "a fresh leaf is not stale");
+    // On a disconnect, anchored at or above the disconnected height: stale (`removeYugenStale`).
+    assert!(stale(next, Some(Height(anchor)), &fresh));
+    assert!(!stale(next, Some(Height(anchor + 1)), &fresh));
+    // The anchor leaves the window (96 blocks).
+    assert!(stale(Height(anchor + 97), None, &fresh));
+    // A nullifier the chain spent.
+    assert!(
+        stale(next, None, &mined),
+        "a mined leaf's nullifiers are spent"
+    );
+    // Not a Yugen transaction: never stale.
+    let plain = Transaction::V4 {
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        lock_time: zakura_chain::transaction::LockTime::unlocked(),
+        expiry_height: Height(0),
+        joinsplit_data: None,
+        sapling_shielded_data: None,
+        yugen: None,
+    };
+    assert!(!stale(next, Some(Height(0)), &plain));
+}
+
+#[test]
+fn the_mempool_trial_prechecks_anchors_and_nullifiers_first() {
+    use crate::service::yugen::{trial_over, YugenTrialOutcome};
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let (chain, tip, mined) = mempool_fixture(&network, &db);
+    let view = ChainYugenView {
+        chain: &chain,
+        db: &db,
+    };
+    let at = (Height(tip.height), hash_at(tip.height, 6));
+    let trial = |tx: &Arc<Transaction>| {
+        trial_over(
+            &network,
+            &view,
+            &NoCoins,
+            Some(tip.clone()),
+            |h| view.anchor(h),
+            at,
+            tx,
+        )
+    };
+    assert!(matches!(
+        trial(&mined),
+        YugenTrialOutcome::PreCheck("bad-yugen-nullifier-spent")
+    ));
+    // An anchor slot no block of this chain resolves (a grid height above the tip).
+    let ahead = leaf("leaf-plain", 0x0012_3456, tip.height + 18);
+    assert!(matches!(
+        trial(&ahead),
+        YugenTrialOutcome::PreCheck("bad-yugen-anchor")
+    ));
+    // A fresh leaf passes the pre-check and is judged by the pool rules, its anchor returned.
+    let fresh = leaf("leaf-deposit", 0x00ab_cdef, tip.height + 1);
+    match trial(&fresh) {
+        YugenTrialOutcome::Pass {
+            leaf_anchor: Some((ha, _)),
+            bundle: None,
+        } => assert_eq!(ha, (tip.height / 16) * 16),
+        other => panic!("a fresh leaf passes the trial: {other:?}"),
+    }
+}

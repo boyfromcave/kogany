@@ -752,7 +752,7 @@ where
                     yugen_state,
                     &tx,
                     yugen_peer,
-                    kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
+                    zakura_consensus::yugen_peer_verify_rate(),
                 )
                 .await
                 {

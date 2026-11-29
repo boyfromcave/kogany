@@ -968,6 +968,12 @@ impl Storage {
         self.verified.transactions()
     }
 
+    /// kogany (Yugen M5, Y9): ycashd's `YugenRelayDepth` of a verified transaction.
+    #[cfg(feature = "yugen")]
+    pub fn yugen_relay_depth(&self, id: &transaction::Hash) -> u64 {
+        self.verified.yugen_relay_depth(id)
+    }
+
     /// Returns a reference to the [`TransactionDependencies`] in the verified set.
     pub fn transaction_dependencies(&self) -> &TransactionDependencies {
         self.verified.transaction_dependencies()

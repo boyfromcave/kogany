@@ -154,7 +154,7 @@ fn transfers_and_slots(
 
 /// The trial over one chain view (see [`mempool_trial`]).
 #[allow(clippy::too_many_arguments)]
-fn trial_over(
+pub(crate) fn trial_over(
     network: &zakura_chain::parameters::Network,
     view: &impl crate::service::finalized_state::yugen::YugenChainRead,
     coins: &impl crate::service::finalized_state::yugen::YugenCoinsRead,
@@ -295,7 +295,7 @@ pub fn mempool_trial(
 }
 
 /// ycash6 `StaleInPool` over one chain view (see [`stale_in_pool`]).
-fn stale_over(
+pub(crate) fn stale_over(
     network: &zakura_chain::parameters::Network,
     view: &impl crate::service::finalized_state::yugen::YugenChainRead,
     coins: &impl crate::service::finalized_state::yugen::YugenCoinsRead,

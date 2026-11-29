@@ -248,8 +248,40 @@ pub fn relay_order<T>(batch: &mut [T], depth: impl Fn(&T) -> u64) {
     batch.sort_by_key(|t| depth(t).min(RELAY_DEPTH_MAX));
 }
 
+/// The relay order for a node that announces sets, not sequences (Zakura's inv batches): the
+/// ids at the shallowest relay depth of `batch` go now, the deeper ones in a later
+/// announcement, so every peer hears a Yugen parent before its child. A batch of one depth
+/// goes whole.
+pub fn shallowest_first<T>(batch: Vec<T>, depth: impl Fn(&T) -> u64) -> (Vec<T>, Vec<T>) {
+    let Some(shallowest) = batch.iter().map(|t| depth(t).min(RELAY_DEPTH_MAX)).min() else {
+        return (batch, Vec::new());
+    };
+    batch
+        .into_iter()
+        .partition(|t| depth(t).min(RELAY_DEPTH_MAX) == shallowest)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_parent_is_announced_before_its_child() {
+        use super::shallowest_first;
+        // 'a' and 'x' have no Yugen ancestor in the pool, 'b' one, 'c' two.
+        let depth = |c: &char| match c {
+            'b' => 1,
+            'c' => 2,
+            _ => 0,
+        };
+        let (now, later) = shallowest_first(vec!['c', 'a', 'b', 'x'], depth);
+        assert_eq!((now, later.clone()), (vec!['a', 'x'], vec!['c', 'b']));
+        let (now, later) = shallowest_first(later, depth);
+        assert_eq!((now, later.clone()), (vec!['b'], vec!['c']));
+        let (now, later) = shallowest_first(later, depth);
+        assert_eq!((now, later), (vec!['c'], vec![]));
+        let (now, later) = shallowest_first(Vec::<char>::new(), depth);
+        assert!(now.is_empty() && later.is_empty());
+    }
+
     use super::*;
 
     const S: i64 = 1_000_000;

@@ -421,6 +421,10 @@ impl StartCmd {
         Self::validate_debug_blocksync_throughput_config(&config)?;
         #[cfg(feature = "ycash")]
         Self::validate_yellowback_payout_address(&config)?;
+        // kogany (Yugen M5, plan §2.12): the `[yugen]` section, before any verification.
+        #[cfg(feature = "yugen")]
+        zakura_consensus::configure_yugen(&config.network.network, &config.yugen)
+            .map_err(|error| eyre!("invalid [yugen] configuration: {error}"))?;
         // kogany (beta3 R1): a refused reorganisation on record keeps the node down, as a ycashd
         // meets the refused branch in its block index at every start and shuts down again
         // (ycash6 `src/main.cpp:5006-5022`).

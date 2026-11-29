@@ -53,36 +53,107 @@ pub fn check_weight(
     })
 }
 
-/// The node's Yugen verifier configuration (plan §2.12: `yugen.b_plan`, the regtest-only
-/// `yugen.test_stub_proofs`), set once at startup before the first block is verified.
-static CONFIG: OnceLock<(RootConfig, bool)> = OnceLock::new();
-
-/// Sets the root verification (koganyd itself, with the verifying plan) and the regtest-only stub
-/// proofs switch for every block verification. The first call wins; returns whether it was this
-/// one. Unconfigured, root verification is koganyd's own binary without a plan (every root a
-/// failure, never a verdict) and stub proofs are off.
-// Wired with the node's `yugen` configuration section (plan §2.12, packages Y10/Y11).
-#[allow(dead_code)]
-pub fn configure(root: RootConfig, stub_proofs: bool) -> bool {
-    CONFIG.set((root, stub_proofs)).is_ok()
+/// kogany (Yugen M5, plan §2.12): the node's `[yugen]` configuration section, ycashd's
+/// `-yugenbplan`, `-yugenverifytimeout`, `-yugenmempoolverifytimeout`, `-yugenpeerverifyrate`
+/// and the regtest-only `-yugenteststubproofs`, with ycashd's defaults (ycash6 `src/init.cpp:
+/// 554-557`, `src/yugen/state.h:154-155` at `upgrade/yugen`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct YugenConfig {
+    /// The System B verifying plan directory (`-yugenbplan`); without it every root
+    /// verification is a node failure, never a verdict.
+    pub b_plan: Option<std::path::PathBuf>,
+    /// Seconds before a root verification of a block is a node failure (`-yugenverifytimeout`).
+    pub verify_timeout: u64,
+    /// The same for a mempool candidate (`-yugenmempoolverifytimeout`).
+    pub mempool_verify_timeout: u64,
+    /// Yugen transactions from peers judged per minute at most, shared fairly between peers
+    /// (`-yugenpeerverifyrate`; 0: no limit).
+    pub peer_verify_rate: i64,
+    /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
+    pub test_stub_proofs: bool,
 }
 
-pub(crate) fn config() -> &'static (RootConfig, bool) {
+impl Default for YugenConfig {
+    fn default() -> Self {
+        YugenConfig {
+            b_plan: None,
+            verify_timeout: kogany_yugen::verify::DEFAULT_VERIFY_TIMEOUT.as_secs(),
+            mempool_verify_timeout: kogany_yugen::verify::DEFAULT_MEMPOOL_VERIFY_TIMEOUT.as_secs(),
+            peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
+            test_stub_proofs: false,
+        }
+    }
+}
+
+impl YugenConfig {
+    /// Whether every key is at its default (the section is then omitted from generated configs).
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The configuration in force: the verifiers' (root, timeouts), the stub switch, the peer rate.
+#[derive(Debug)]
+pub(crate) struct NodeYugen {
+    pub(crate) verifiers: Config,
+    pub(crate) stub_proofs: bool,
+    pub(crate) peer_verify_rate: i64,
+}
+
+static CONFIG: OnceLock<NodeYugen> = OnceLock::new();
+
+/// Sets the node's Yugen configuration from its `[yugen]` section, once at startup before the
+/// first block or mempool candidate is verified. The first call wins; returns whether it was
+/// this one. Refuses `test_stub_proofs` off regtest, as ycashd does.
+pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxError> {
+    if config.test_stub_proofs && network.kind() != NetworkKind::Regtest {
+        return Err("yugen.test_stub_proofs is regtest only".into());
+    }
+    let root = RootConfig::own_binary(config.b_plan.clone())?;
+    let mut verifiers = Config::new(root);
+    verifiers.verify_timeout = std::time::Duration::from_secs(config.verify_timeout);
+    verifiers.mempool_verify_timeout =
+        std::time::Duration::from_secs(config.mempool_verify_timeout);
+    Ok(CONFIG
+        .set(NodeYugen {
+            verifiers,
+            stub_proofs: config.test_stub_proofs,
+            peer_verify_rate: config.peer_verify_rate,
+        })
+        .is_ok())
+}
+
+pub(crate) fn node_config() -> &'static NodeYugen {
     CONFIG.get_or_init(|| {
         let root = RootConfig::own_binary(None).unwrap_or(RootConfig {
             program: std::path::PathBuf::new(),
             prefix_args: Vec::new(),
             plan: None,
         });
-        (root, false)
+        NodeYugen {
+            verifiers: Config::new(root),
+            stub_proofs: false,
+            peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
+        }
     })
+}
+
+/// Whether System B proofs are stubs (regtest's `yugen.test_stub_proofs`).
+pub(crate) fn stub_proofs() -> bool {
+    node_config().stub_proofs
+}
+
+/// The configured `yugen.peer_verify_rate`.
+pub fn peer_verify_rate() -> i64 {
+    node_config().peer_verify_rate
 }
 
 /// The node's leaf and bundle verifiers and their verified-proof cache (Y5), shared by every
 /// block verification.
 pub(crate) fn verifiers() -> &'static Verifiers {
     static VERIFIERS: OnceLock<Verifiers> = OnceLock::new();
-    VERIFIERS.get_or_init(|| Verifiers::new(Config::new(config().0.clone())))
+    VERIFIERS.get_or_init(|| Verifiers::new(node_config().verifiers.clone()))
 }
 
 /// A Yugen refusal as the block verifier reports it (M5-D7: proof-dependent, never a verdict).
@@ -356,7 +427,7 @@ pub async fn verify_bundle_proofs(
         .map(u32::from)
         .unwrap_or_default();
     let net = network_byte(network);
-    let stub = config().1 && network.kind() == NetworkKind::Regtest;
+    let stub = stub_proofs() && network.kind() == NetworkKind::Regtest;
     let entries = &block.yugen_proofs.entries;
     let mut used = 0usize;
     let mut inputs = Vec::new();

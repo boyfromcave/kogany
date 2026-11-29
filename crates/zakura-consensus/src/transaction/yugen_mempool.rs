@@ -40,7 +40,7 @@ use zakura_chain::{
 use zakura_state as zs;
 
 use crate::{
-    block::yugen::{config, network_byte, verifiers},
+    block::yugen::{network_byte, verifiers},
     error::TransactionError,
     BoxError,
 };
@@ -393,7 +393,7 @@ async fn verify_bundle(
         proof_a: proof_a.clone(),
         proof_b: proof_b.clone(),
         check_proofs: true,
-        stub: config().1 && network.kind() == NetworkKind::Regtest,
+        stub: crate::block::yugen::stub_proofs() && network.kind() == NetworkKind::Regtest,
         applied: None,
     };
     let outcome = match tokio::task::spawn_blocking(move || {

@@ -56,6 +56,28 @@ pub(super) struct Found {
     transactions: Vec<Arc<Transaction>>,
     /// The best chain's blocks above the highest kept block still in it, read from the state.
     filled: Vec<KeptBlock>,
+    /// kogany (Yugen M5, Y9): the Yugen transactions ycashd's `removeYugenStale` drops after
+    /// this reorganisation, among the held ones and the disconnected blocks' ones.
+    #[cfg(feature = "yugen")]
+    yugen_stale: std::collections::HashSet<zakura_chain::transaction::Hash>,
+}
+
+/// A transaction the mempool held at a reset, to verify again at the new tip, and the peer
+/// that relayed it.
+#[cfg(feature = "yugen")]
+pub(super) type Held = (
+    zakura_chain::transaction::UnminedTx,
+    Option<zakura_node_services::mempool::QueueSource>,
+);
+
+/// What a finished reset task hands back to the mempool.
+#[derive(Debug, Default)]
+pub(super) struct Returned {
+    /// The disconnected blocks' non-coinbase transactions, in chain order.
+    pub(super) transactions: Vec<Arc<Transaction>>,
+    /// kogany (Yugen M5, Y9): the Yugen transactions held at the reset that are not stale.
+    #[cfg(feature = "yugen")]
+    pub(super) held: Vec<Held>,
 }
 
 /// The kept blocks and the running reset task, if any.
@@ -63,6 +85,11 @@ pub(super) struct Found {
 pub(super) struct ReorgResurrect {
     kept: VecDeque<KeptBlock>,
     pending: Option<JoinHandle<Found>>,
+    /// kogany (Yugen M5, Y9): the pooled Yugen transactions of the last reset, verified again
+    /// only once the task knows the lowest disconnected height (ycashd evicts those anchored at or
+    /// above it, `src/main.cpp:4941-4945`, even when the same block is connected again).
+    #[cfg(feature = "yugen")]
+    held: Vec<Held>,
 }
 
 impl Drop for ReorgResurrect {
@@ -127,11 +154,26 @@ impl ReorgResurrect {
             task.abort();
         }
         let kept: Vec<KeptBlock> = self.kept.iter().cloned().collect();
+        #[cfg(feature = "yugen")]
+        let held: Vec<Arc<Transaction>> = self
+            .held
+            .iter()
+            .map(|(tx, _)| tx.transaction().clone())
+            .collect();
+        #[cfg(not(feature = "yugen"))]
+        let held: Vec<Arc<Transaction>> = Vec::new();
         self.pending = Some(tokio::spawn(async move {
-            let found = find(tip, previous_tip, kept, read_state).await;
+            let found = find(tip, previous_tip, kept, held, read_state).await;
             finished.notify_one();
             found
         }));
+    }
+
+    /// kogany (Yugen M5, Y9): holds the mempool's Yugen transactions at a reset until the reset
+    /// task has judged them (call before [`Self::reset`]).
+    #[cfg(feature = "yugen")]
+    pub(super) fn hold(&mut self, held: impl IntoIterator<Item = Held>) {
+        self.held.extend(held);
     }
 
     /// Whether no reset task is running or waiting to be collected.
@@ -144,19 +186,39 @@ impl ReorgResurrect {
     pub(super) fn poll_disconnected(
         &mut self,
         cx: &mut std::task::Context<'_>,
-    ) -> Option<Vec<Arc<Transaction>>> {
+    ) -> Option<Returned> {
         let task = self.pending.as_mut()?;
         let std::task::Poll::Ready(result) = task.poll_unpin(cx) else {
             return None;
         };
         self.pending = None;
+        #[cfg(feature = "yugen")]
+        let held = std::mem::take(&mut self.held);
         let found = result.ok()?;
         self.kept
             .retain(|kept| !found.disconnected.contains(&kept.hash));
         for block in found.filled {
             self.insert(block);
         }
-        Some(found.transactions)
+        #[cfg(feature = "yugen")]
+        {
+            let stale = &found.yugen_stale;
+            Some(Returned {
+                transactions: found
+                    .transactions
+                    .into_iter()
+                    .filter(|tx| !stale.contains(&tx.hash()))
+                    .collect(),
+                held: held
+                    .into_iter()
+                    .filter(|(tx, _)| !stale.contains(&tx.id().mined_id()))
+                    .collect(),
+            })
+        }
+        #[cfg(not(feature = "yugen"))]
+        Some(Returned {
+            transactions: found.transactions,
+        })
     }
 }
 
@@ -165,6 +227,7 @@ async fn find<ZS>(
     tip: (Height, block::Hash),
     previous_tip: Option<block::Hash>,
     kept: Vec<KeptBlock>,
+    #[cfg_attr(not(feature = "yugen"), allow(unused_variables))] held: Vec<Arc<Transaction>>,
     read_state: ZS,
 ) -> Found
 where
@@ -176,6 +239,9 @@ where
 {
     let mut found = Found::default();
     let mut highest_connected: Option<Height> = None;
+    // kogany (Yugen M5, Y9): the lowest disconnected height.
+    #[cfg_attr(not(feature = "yugen"), allow(unused_mut, unused_variables))]
+    let mut lowest_disconnected: Option<Height> = None;
 
     // Nothing kept (a restart): ycashd's `DisconnectTip` reads the block from disk whatever the
     // uptime, so walk back from the previous tip through the blocks off the best chain.
@@ -194,6 +260,9 @@ where
                 break;
             };
             next = Some(block.header.previous_block_hash);
+            if let Some(height) = block.coinbase_height() {
+                lowest_disconnected = Some(lowest_disconnected.map_or(height, |l| l.min(height)));
+            }
             walked.push(block);
         }
         for block in walked.iter().rev() {
@@ -216,6 +285,8 @@ where
                 highest_connected = highest_connected.max(Some(block.height));
             }
             Ok(zs::ReadResponse::Depth(None)) => {
+                lowest_disconnected =
+                    Some(lowest_disconnected.map_or(block.height, |l| l.min(block.height)));
                 found.disconnected.push(block.hash);
                 found.transactions.extend(
                     block
@@ -250,6 +321,31 @@ where
             hash: block.hash(),
             transactions: block.transactions.clone(),
         });
+    }
+
+    // kogany (Yugen M5, Y9) ycashd `removeYugenStale` after `DisconnectTip` (ycash6
+    // `src/main.cpp:4941-4945` at `upgrade/yugen`): a pooled or returned Yugen transaction
+    // anchored at or above the lowest disconnected height loses its anchor, whatever the new chain
+    // holds there. A state that cannot answer drops nothing (the verification judges them).
+    #[cfg(feature = "yugen")]
+    if let Some(disconnected) = lowest_disconnected {
+        let yugen: Vec<Arc<Transaction>> = held
+            .into_iter()
+            .chain(found.transactions.iter().cloned())
+            .filter(|tx| tx.is_yugen())
+            .collect();
+        if !yugen.is_empty() {
+            if let Ok(zs::ReadResponse::YugenStale(stale)) = read_state
+                .clone()
+                .oneshot(zs::ReadRequest::YugenStale {
+                    transactions: yugen,
+                    disconnected: Some(disconnected),
+                })
+                .await
+            {
+                found.yugen_stale = stale.into_iter().collect();
+            }
+        }
     }
 
     found
@@ -324,6 +420,7 @@ mod tests {
         }
         let returned: Vec<_> = returned
             .expect("the reset task finishes")
+            .transactions
             .iter()
             .map(|tx| tx.hash())
             .collect();
@@ -396,7 +493,7 @@ mod tests {
                 found.expect("the reset task finishes")
             }
         };
-        let returned: Vec<_> = returned.iter().map(|tx| tx.hash()).collect();
+        let returned: Vec<_> = returned.transactions.iter().map(|tx| tx.hash()).collect();
         assert_eq!(returned, vec![spends[1].hash(), spends[2].hash()]);
         assert!(
             resurrect.is_idle(),
@@ -427,5 +524,81 @@ mod tests {
             .iter()
             .zip(resurrect.kept.iter().skip(1))
             .all(|(a, b)| a.height < b.height));
+    }
+    /// kogany (Yugen M5, Y9): the Yugen transactions held at a reset are judged against the
+    /// lowest disconnected height before they are verified again (ycashd `removeYugenStale`).
+    #[cfg(feature = "yugen")]
+    #[tokio::test]
+    async fn ycash_a_reset_drops_the_yugen_transactions_anchored_on_a_disconnected_block() {
+        let _init_guard = zakura_test::init();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let leaves: Vec<zakura_chain::transaction::UnminedTx> = ["leaf-deposit", "leaf-plain"]
+            .iter()
+            .map(|name| {
+                let v = doc["transactions"]
+                    .as_array()
+                    .expect("transactions")
+                    .iter()
+                    .find(|v| v["name"] == *name)
+                    .expect("the vector exists");
+                let tx: Transaction = hex::decode(v["encoding"].as_str().expect("hex"))
+                    .expect("hex")
+                    .zcash_deserialize_into()
+                    .expect("the vector deserializes");
+                assert!(tx.is_yugen());
+                tx.into()
+            })
+            .collect();
+        let (stale, kept) = (leaves[0].clone(), leaves[1].clone());
+        let stale_hash = stale.id().mined_id();
+
+        let mut resurrect = ReorgResurrect::default();
+        resurrect.grew(Height(10), hash(10), &[]);
+        resurrect.grew(Height(11), hash(11), &[]);
+        resurrect.grew(Height(12), hash(12), &[]);
+        resurrect.hold([(stale, None), (kept.clone(), None)]);
+
+        let connected: HashSet<block::Hash> = [hash(10)].into();
+        let read_state = service_fn(move |request: zs::ReadRequest| {
+            let connected = connected.clone();
+            async move {
+                Ok::<_, BoxError>(match request {
+                    zs::ReadRequest::Depth(hash) => {
+                        zs::ReadResponse::Depth(connected.contains(&hash).then_some(0))
+                    }
+                    zs::ReadRequest::Block(_) => zs::ReadResponse::Block(None),
+                    zs::ReadRequest::YugenStale {
+                        transactions,
+                        disconnected,
+                    } => {
+                        assert_eq!(disconnected, Some(Height(11)), "the lowest disconnected");
+                        assert_eq!(transactions.len(), 2);
+                        zs::ReadResponse::YugenStale(vec![stale_hash])
+                    }
+                    other => panic!("unexpected request {other:?}"),
+                })
+            }
+        });
+        let finished = Arc::new(Notify::new());
+        resurrect.reset((Height(10), hash(10)), None, read_state, finished.clone());
+        finished.notified().await;
+        let returned = loop {
+            if let Some(returned) =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(resurrect.poll_disconnected(cx)))
+                    .await
+            {
+                break returned;
+            }
+            tokio::task::yield_now().await;
+        };
+        let held: Vec<_> = returned.held.iter().map(|(tx, _)| tx.id()).collect();
+        assert_eq!(
+            held,
+            vec![kept.id()],
+            "the stale leaf is dropped, the other kept"
+        );
     }
 }
