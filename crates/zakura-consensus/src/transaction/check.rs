@@ -129,6 +129,12 @@ pub fn lock_time_has_passed(
 ///
 /// This check counts both `Coinbase` and `PrevOut` transparent inputs.
 pub fn has_inputs_and_outputs(tx: &Transaction) -> Result<(), TransactionError> {
+    // kogany (Yugen M5, Y7): a Yugen transfer is a source and a sink of funds (its spends and
+    // fee come from the pool, a deposit sends every input into it; ycash6 `CheckTransaction`'s
+    // `bad-txns-no-source-of-funds` / `-no-sink-of-funds` exemption).
+    if tx.yugen().is_some_and(|field| !field.transfer.is_empty()) {
+        return Ok(());
+    }
     if !tx.has_transparent_or_shielded_inputs() {
         Err(TransactionError::NoInputs)
     } else if !tx.has_transparent_or_shielded_outputs() {

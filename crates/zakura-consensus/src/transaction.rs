@@ -648,6 +648,12 @@ where
 
             let mempool_transaction = req.mempool_transaction();
             let mut miner_fee = None;
+            // kogany (Yugen M5, Y7): ycashd runs the Yugen structural rules
+            // (`ContextualCheckTransaction`) before it computes a candidate's fee, so a malformed
+            // transfer is refused with its own reason, not as a fee error.
+            if mempool_transaction.is_some() {
+                yugen::check(&tx, &network, req.height(), true)?;
+            }
             if let Some(unmined_tx) = mempool_transaction.as_ref() {
                 // Apply ZIP-317 policy before expensive cryptographic verification.
                 // VerifiedUnminedTx::new() repeats this check to preserve its constructor
@@ -914,7 +920,13 @@ where
         tx: &Transaction,
         spent_utxos: &HashMap<transparent::OutPoint, transparent::Utxo>,
     ) -> Result<Amount<NonNegative>, TransactionError> {
-        match tx.value_balance(spent_utxos) {
+        let value_balance = tx.value_balance(spent_utxos);
+        // kogany (Yugen M5, Y7): a leaf's value balance and fee count to the fee as ycashd's
+        // `GetValueOut` and `GetShieldedValueIn` count them (the chain value pools are unchanged).
+        #[cfg(feature = "yugen")]
+        let value_balance =
+            value_balance.and_then(|vb| zakura_state::check::yugen::with_leaf_value(tx, vb));
+        match value_balance {
             Ok(value_balance) => value_balance
                 .remaining_transaction_value()
                 .map_err(|_| TransactionError::IncorrectFee),

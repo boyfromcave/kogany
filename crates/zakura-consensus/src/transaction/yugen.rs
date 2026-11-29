@@ -67,11 +67,14 @@ fn check_active(
         score: reject.misbehavior_score(),
         corruption_possible: !reject.is_verdict(),
     };
+    let output_values: Vec<i64> = outputs.iter().map(|o| i64::from(o.value())).collect();
     leaf::check_structure(&Fields {
         transfer: &field.transfer,
         proof_a_len: field.proof_a.len(),
         proof_b_len: field.proof_b.len(),
         has_transparent: !inputs.is_empty() || !outputs.is_empty(),
+        has_inputs: !inputs.is_empty(),
+        output_values: &output_values,
         serialized_size: tx.zcash_serialized_size(),
     })
     .map_err(to_error)?;
@@ -144,6 +147,94 @@ mod tests {
             .expect("hex")
             .zcash_deserialize_into()
             .expect("the vector parses")
+    }
+
+    /// The vector's JSON entry.
+    fn entry(name: &str) -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == name)
+            .expect("the vector exists")
+            .clone()
+    }
+
+    /// Package Y7: every leaf of ycash6's shared vectors passes the structural rules with
+    /// §7.9 rule 1b (SPEC-219), is a source and a sink of funds (ycash6's
+    /// `bad-txns-no-source-of-funds` exemption), and gives its transaction `vb + fee`; a leaf
+    /// without transparent inputs pays exactly the transfer's declared fee.
+    #[test]
+    fn leaf_vectors_pay_their_declared_fee() {
+        use kogany_yugen::leaf::{self, Fields};
+        use zakura_chain::serialization::ZcashSerialize;
+
+        for name in [
+            "leaf-plain",
+            "leaf-packages",
+            "leaf-deposit",
+            "leaf-withdrawal",
+        ] {
+            let tx = vector(name);
+            let v = entry(name);
+            let fee = v["fee"].as_i64().expect("fee");
+            let vb = v["value_balance"].as_i64().expect("value balance");
+            assert_eq!(
+                crate::transaction::check::has_inputs_and_outputs(&tx),
+                Ok(())
+            );
+            let field = tx.yugen().expect("a Yugen leaf");
+            let output_values: Vec<i64> =
+                tx.outputs().iter().map(|o| i64::from(o.value())).collect();
+            leaf::check_structure(&Fields {
+                transfer: &field.transfer,
+                proof_a_len: field.proof_a.len(),
+                proof_b_len: field.proof_b.len(),
+                has_transparent: !tx.inputs().is_empty() || !tx.outputs().is_empty(),
+                has_inputs: !tx.inputs().is_empty(),
+                output_values: &output_values,
+                serialized_size: tx.zcash_serialized_size(),
+            })
+            .unwrap_or_else(|r| panic!("{name}: {r}"));
+            assert_eq!(
+                i64::from(zakura_state::check::yugen::leaf_value_contribution(&tx)),
+                vb + fee,
+                "{name}"
+            );
+            if tx.inputs().is_empty() {
+                let paid = zakura_state::check::yugen::with_leaf_value(
+                    &tx,
+                    tx.value_balance(&Default::default())
+                        .expect("no inputs to look up"),
+                )
+                .expect("in range")
+                .remaining_transaction_value()
+                .expect("not negative");
+                assert_eq!(i64::from(paid), fee, "{name} pays its declared fee");
+            }
+        }
+    }
+
+    /// Package Y7, SPEC-219: a leaf withdrawal whose outputs do not sum to its value balance is
+    /// refused as a verdict, before the envelope rules (ycashd's order).
+    #[test]
+    fn a_leaf_withdrawal_paying_other_than_its_value_balance_is_refused() {
+        use zakura_chain::amount::Amount;
+        let network = network();
+        let mut tx = vector("leaf-withdrawal");
+        if let Transaction::V4 { outputs, .. } = &mut tx {
+            let first = outputs.first_mut().expect("a withdrawal has outputs");
+            let value = i64::from(first.value);
+            first.value = Amount::try_from(value + 1).expect("in range");
+        }
+        assert_eq!(
+            reason(check(&tx, &network, block::Height(40), false)),
+            Some(("bad-yugen-leaf-withdrawal-outputs", 100, false))
+        );
     }
 
     fn reason(result: Result<(), TransactionError>) -> Option<(&'static str, u32, bool)> {

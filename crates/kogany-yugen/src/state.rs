@@ -298,6 +298,65 @@ impl Transition {
         Ok(())
     }
 
+    /// The block's height.
+    pub fn height(&self) -> u32 {
+        self.tip.height
+    }
+
+    /// Applies one leaf transfer under the leaf rules of ycash6 `ApplyBlockInner`, in its order
+    /// and with its reasons (plan §2.5; package Y7), all or nothing:
+    ///
+    /// 1. §8.2: the anchor slot resolves at this height and the chain has the anchor block's
+    ///    record (`anchor_on_chain`), else `bad-yugen-anchor`;
+    /// 2. no nullifier is in the pool or earlier in the block, `bad-yugen-nullifier-spent`;
+    /// 3. §13.3.5: a withdrawal is at most the window's gross cap `K`,
+    ///    `bad-yugen-withdrawal-above-k`;
+    /// 4. §13.3.2: `B` falls by the value balance plus the fee and stays in `[0, MAX_MONEY]`,
+    ///    `bad-yugen-turnstile`;
+    /// 5. §13.3.6: after a deposit `B` is at most `cap(h)`, `bad-yugen-value-cap`.
+    ///
+    /// Every refusal is a verdict (DoS 100). The proofs are verified in the semantic block
+    /// verifier (M5-D4), against the anchor this rule confirms. Returns the resolved anchor
+    /// height.
+    ///
+    /// K-1 (package YK1, ycash6 WP-1 `ClassifyAndLock`): a withdrawal's outputs are classified
+    /// and locked right after this returns, by its caller, with the same `K`.
+    pub fn apply_leaf(
+        &mut self,
+        view: &impl PoolRead,
+        t: &yugen_ref::transfer::Transfer,
+        anchor_on_chain: impl FnOnce(u32) -> bool,
+    ) -> Result<u32, Reject> {
+        let height = self.tip.height;
+        let ha = crate::envelope::resolve_anchor(t.anchor_slot, height, self.activation)
+            .filter(|ha| anchor_on_chain(*ha))
+            .ok_or(Reject::consensus("bad-yugen-anchor", 100))?;
+        for (i, nf) in t.nf.iter().enumerate() {
+            let repeated = t.nf.get(..i).is_some_and(|earlier| earlier.contains(nf));
+            if repeated || self.is_spent(view, nf) {
+                return Err(Reject::consensus("bad-yugen-nullifier-spent", 100));
+            }
+        }
+        let vb = t.value_balance;
+        if vb > 0 && vb.unsigned_abs() > crate::caps::gross_cap(height, self.activation) {
+            return Err(Reject::consensus("bad-yugen-withdrawal-above-k", 100));
+        }
+        let delta = crate::leaf::transparent_delta(t)
+            .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
+        let after = self
+            .tip
+            .balance
+            .checked_sub(delta)
+            .filter(|b| (0..=MAX_MONEY).contains(b))
+            .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
+        let cap = crate::caps::value_cap(height, self.activation);
+        if vb < 0 && after.unsigned_abs() > cap {
+            return Err(Reject::consensus("bad-yugen-value-cap", 100));
+        }
+        self.apply_transfer(view, &t.nf, &t.cm, delta)?;
+        Ok(ha)
+    }
+
     /// Records a bundle's applied mask (Y8).
     pub fn record_mask(&mut self, txid: Hash32, mask: Vec<bool>) {
         self.record.masks.push((txid, mask));

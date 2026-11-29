@@ -136,6 +136,12 @@ impl PoolRead for ChainYugenView<'_> {
     }
 }
 
+impl crate::service::finalized_state::yugen::YugenChainRead for ChainYugenView<'_> {
+    fn has_block_record(&self, height: Height) -> bool {
+        self.block_record(height).is_some()
+    }
+}
+
 impl Chain {
     /// Is `height` below this chain's root (so in the finalized state)?
     fn is_below_root(&self, height: Height) -> bool {

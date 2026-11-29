@@ -39,6 +39,8 @@ fn fields(transfer: &[u8], a: usize, b: usize) -> Fields<'_> {
         proof_a_len: a,
         proof_b_len: b,
         has_transparent: false,
+        has_inputs: false,
+        output_values: &[],
         serialized_size: transfer.len() + a + b + 100,
     }
 }
@@ -277,10 +279,89 @@ fn value_balance_and_fee_stay_within_max_money() {
         (-(max - fee) - 1, false),
     ] {
         let bytes = with_vb(vb);
-        let result = leaf::check_structure(&fields(&bytes, 10, 10));
+        // A withdrawal pays out exactly its value balance (§7.9 rule 1b, SPEC-219).
+        let paid = [vb];
+        let mut f = fields(&bytes, 10, 10);
+        if vb > 0 {
+            f.output_values = &paid;
+        }
+        let result = leaf::check_structure(&f);
         assert_eq!(result.is_ok(), ok, "vb {vb}");
         if !ok {
             assert_eq!(result.unwrap_err().reason, "bad-yugen-vb-range");
         }
     }
+}
+
+/// §7.9 rule 1b (SPEC-219, the lead architect 2026-11-29; ycash6 `fix/k1-withdrawal-class`
+/// `CheckLeafTransferStructure`): a leaf withdrawal has no transparent input and its outputs sum
+/// to exactly its value balance; a verdict (the fields are in the txid), checked after W4.
+#[test]
+fn leaf_withdrawal_outputs_sum_to_its_value_balance() {
+    let withdrawal = leaf_bytes(48, true); // vb = +50,000
+    let reason = |has_inputs: bool, outputs: &[i64]| {
+        let mut f = fields(&withdrawal, 10, 10);
+        f.has_inputs = has_inputs;
+        f.has_transparent = has_inputs || !outputs.is_empty();
+        f.output_values = outputs;
+        leaf::check_structure(&f).err().map(|r| (r.reason, r.class))
+    };
+    let verdict = Class::Consensus { dos: 100 };
+    assert_eq!(reason(false, &[50_000]), None);
+    assert_eq!(reason(false, &[20_000, 30_000]), None);
+    assert_eq!(reason(false, &[20_000, 30_000, 0]), None);
+    assert_eq!(
+        reason(true, &[50_000]),
+        Some(("bad-yugen-leaf-withdrawal-inputs", verdict))
+    );
+    for outputs in [&[][..], &[49_999], &[50_001], &[25_000, 25_001]] {
+        assert_eq!(
+            reason(false, outputs),
+            Some(("bad-yugen-leaf-withdrawal-outputs", verdict)),
+            "{outputs:?}"
+        );
+    }
+    // Every value and every partial sum within MoneyRange.
+    let max = kogany_yugen::params::MAX_MONEY;
+    assert_eq!(
+        reason(false, &[max, max, 50_000 - 2 * max]),
+        Some(("bad-yugen-leaf-withdrawal-outputs", verdict))
+    );
+    assert_eq!(
+        reason(false, &[-1, 50_001]),
+        Some(("bad-yugen-leaf-withdrawal-outputs", verdict))
+    );
+    // A deposit and a plain transfer are not withdrawals: no constraint here.
+    let plain = leaf_bytes(48, false);
+    let mut f = fields(&plain, 10, 10);
+    f.output_values = &[7];
+    assert!(leaf::check_structure(&f).is_ok());
+    // W4 first: committed bytes over the reserve are reported before rule 1b.
+    let mut f = fields(&withdrawal, 10, 10);
+    f.serialized_size = LEAF_BYTES_RESERVE + 21;
+    assert_eq!(
+        leaf::check_structure(&f).unwrap_err().reason,
+        "bad-yugen-leaf-weight"
+    );
+}
+
+/// ycash6 `Yugen.LeafWeightClass`: a withdrawal whose committed bytes exceed
+/// `LEAF_BYTES_RESERVE` is a verdict; both proofs at their limits with committed bytes within
+/// the reserve are within W4.
+#[test]
+fn leaf_weight_class() {
+    let withdrawal = leaf_bytes(48, true);
+    let paid = [50_000];
+    let mut committed = fields(&withdrawal, 100, 100);
+    committed.has_transparent = true;
+    committed.output_values = &paid;
+    committed.serialized_size = 200 + LEAF_BYTES_RESERVE + 1;
+    let reject = leaf::check_structure(&committed).unwrap_err();
+    assert_eq!(reject.reason, "bad-yugen-leaf-weight");
+    assert_eq!(reject.class, Class::Consensus { dos: 100 });
+    let mut proofs = fields(&withdrawal, LEAF_PROOF_MAX_A, LEAF_PROOF_MAX_B);
+    proofs.has_transparent = true;
+    proofs.output_values = &paid;
+    proofs.serialized_size = LEAF_PROOF_MAX_A + LEAF_PROOF_MAX_B + LEAF_BYTES_RESERVE - 2000;
+    assert!(leaf::check_structure(&proofs).is_ok());
 }

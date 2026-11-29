@@ -25,6 +25,10 @@ pub struct Fields<'a> {
     pub proof_b_len: usize,
     /// The transaction has a transparent input or output of its own.
     pub has_transparent: bool,
+    /// The transaction has a transparent input (§7.9 rule 1b, SPEC-219).
+    pub has_inputs: bool,
+    /// The values of the transaction's transparent outputs, in zatoshi, in order (§7.9 rule 1b).
+    pub output_values: &'a [i64],
     /// The transaction's network serialization length (ycashd `GetSerializeSize(tx,
     /// SER_NETWORK)`), proofs included.
     pub serialized_size: usize,
@@ -102,7 +106,36 @@ pub fn check_leaf(fields: &Fields<'_>) -> Result<Transfer, Reject> {
         // The excess is in the proofs, outside the txid (N-D7).
         return Err(Reject::corruption_possible("bad-yugen-leaf-weight"));
     }
+    check_withdrawal_outputs(&t, fields)?;
     Ok(t)
+}
+
+/// §7.9 rule 1b (SPEC-219; the lead architect, 2026-11-29; ycash6 `fix/k1-withdrawal-class`
+/// `CheckLeafTransferStructure`): a leaf withdrawal (value balance above 0) has no transparent
+/// input, and its output values sum to exactly its value balance, as a bundled withdrawal's
+/// (rule B1, §15.5). Its transaction's fee is then exactly the transfer's declared fee, and all
+/// of `a = vb_out` reaches the outputs §13.3.5 classifies and locks. The fields are in the txid:
+/// a verdict on the transaction.
+fn check_withdrawal_outputs(t: &Transfer, fields: &Fields<'_>) -> Result<(), Reject> {
+    if t.value_balance <= 0 {
+        return Ok(());
+    }
+    if fields.has_inputs {
+        return Err(Reject::consensus("bad-yugen-leaf-withdrawal-inputs", 100));
+    }
+    let outputs = Reject::consensus("bad-yugen-leaf-withdrawal-outputs", 100);
+    let mut sum: i64 = 0;
+    for value in fields.output_values {
+        // ycashd `MoneyRange` of each value and of every partial sum.
+        sum = sum
+            .checked_add(*value)
+            .filter(|s| (0..=MAX_MONEY).contains(value) && (0..=MAX_MONEY).contains(s))
+            .ok_or(outputs)?;
+    }
+    if sum != t.value_balance {
+        return Err(outputs);
+    }
+    Ok(())
 }
 
 /// ycash6 `CheckLeafTransferStructure` for a bundle (the transfer's first byte is `0x80`):

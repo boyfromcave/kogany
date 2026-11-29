@@ -836,6 +836,11 @@ where
                     }
                 })?;
 
+                // kogany (Yugen M5, Y7): the leaves' proofs, after the transaction rules and
+                // before the coinbase bound (ycash6 `yugen::ConnectBlock`'s place).
+                #[cfg(feature = "yugen")]
+                yugen::verify_leaf_proofs(&network, height, &block, state_service.clone()).await?;
+
                 check::miner_fees_are_valid(
                     &coinbase_tx,
                     height,

@@ -18,7 +18,7 @@
 //! | `yugen_proofs` | block hash | the block's proof sidecar (wire form) |
 
 use kogany_yugen::{
-    leaf::{decode_transfer, transparent_delta},
+    leaf::decode_transfer,
     reject::Reject,
     state::{
         AnchorRecord, BlockRecord, Nullifier, PoolRead, PoolTip, Root, Transition, YugenBlock,
@@ -75,12 +75,15 @@ fn raw(bytes: impl Into<Vec<u8>>) -> RawBytes {
 /// the transition is total (the finalized write path, M24-13): a refused transfer applies
 /// nothing and is returned in the list of skipped transactions. `Ok(None)` below activation.
 ///
-/// Leaves only: the semantic verifier refuses bundles until the bundle rules (Y8), which pass
-/// each bundle's applied transfers and its mask through the same [`Transition`].
+/// Leaves follow ycash6 `ApplyBlockInner`'s leaf rules ([`Transition::apply_leaf`], package
+/// Y7): the anchor on this chain, the nullifiers, `K`, the turnstile and `cap(h)`, in that
+/// order. Their proofs are the semantic block verifier's (M5-D4). Bundles: the semantic verifier
+/// refuses them until the bundle rules (Y8), which pass each bundle's applied transfers and its
+/// mask through the same [`Transition`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn block_transition(
     network: &Network,
-    view: &impl PoolRead,
+    view: &impl YugenChainRead,
     parent: Option<&PoolTip>,
     parent_root: Option<Root>,
     block: &Block,
@@ -104,9 +107,9 @@ pub(crate) fn block_transition(
             continue;
         }
         let applied = decode_transfer(&field.transfer).and_then(|transfer| {
-            let delta = transparent_delta(&transfer)
-                .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
-            t.apply_transfer(view, &transfer.nf, &transfer.cm, delta)
+            t.apply_leaf(view, &transfer, |ha| view.has_block_record(Height(ha)))
+            // K-1 hook (package YK1, ycash6 WP-1 `ClassifyAndLock`): a withdrawal's outputs
+            // (this transaction's, all of `vb`, §7.9 rule 1b) are classified and locked here.
         });
         if let Err(reject) = applied {
             if strict {
@@ -116,6 +119,13 @@ pub(crate) fn block_transition(
         }
     }
     Ok((Some(t.finish(parent_root)), skipped))
+}
+
+/// What the leaf rules read from a chain: the nullifier set and the per-block records (a
+/// transfer's anchor block must be on the chain, ycash6 `s.blocks.count(ha)`).
+pub(crate) trait YugenChainRead: PoolRead {
+    /// Does the chain hold the Yugen record of its block at `height`?
+    fn has_block_record(&self, height: Height) -> bool;
 }
 
 /// Why a block's Yugen transition failed.
@@ -201,6 +211,12 @@ pub(crate) struct FinalizedYugen<'a>(pub(crate) &'a ZakuraDb);
 impl PoolRead for FinalizedYugen<'_> {
     fn nullifier_height(&self, nf: &Nullifier) -> Option<u32> {
         self.0.yugen_nullifier_height(nf).map(|h| h.0)
+    }
+}
+
+impl YugenChainRead for FinalizedYugen<'_> {
+    fn has_block_record(&self, height: Height) -> bool {
+        self.0.yugen_block_record(height).is_some()
     }
 }
 

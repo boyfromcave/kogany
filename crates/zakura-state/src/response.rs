@@ -129,6 +129,10 @@ pub enum Response {
     /// [`Request::BestChainVaultSnapshot`] with the Vault set state after the block.
     VaultSnapshot(Option<crate::service::vault::VaultSnapshot>),
 
+    /// kogany (Yugen M5, Y7): response to [`Request::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor(Option<kogany_yugen::state::AnchorRecord>),
+
     /// kogany (W6-c): response to [`Request::BestChainYedMempoolCheck`]: the tip the YED state
     /// was read at (`None` before the state has a block) and, per transaction in request order,
     /// `None` (admitted) or the module's reason.
@@ -850,9 +854,11 @@ impl TryFrom<ReadResponse> for Response {
                 Err("there is no corresponding Response for this ReadResponse")
             }
             #[cfg(feature = "yugen")]
-            ReadResponse::YugenSnapshot(_) | ReadResponse::YugenAnchor(_) => {
+            ReadResponse::YugenSnapshot(_) => {
                 Err("there is no corresponding Response for this ReadResponse")
             }
+            #[cfg(feature = "yugen")]
+            ReadResponse::YugenAnchor(anchor) => Ok(Response::YugenAnchor(anchor)),
             ReadResponse::YedMempoolCheck { tip, reasons } => {
                 Ok(Response::YedMempoolCheck { tip, reasons })
             }

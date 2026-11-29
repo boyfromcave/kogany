@@ -59,3 +59,40 @@ pub fn block_yugen_delta(
         ),
     }
 }
+
+/// kogany (Yugen M5, package Y7): what a Yugen leaf gives to its transaction's value, ycash6's
+/// `Transfer::TransparentDelta` (its value balance plus its fee): a withdrawal and the fee
+/// count as inputs do (`GetShieldedValueIn`), a deposit beyond the fee as outputs do
+/// (`GetValueOut`). Zero for any other transaction, and for a transfer that does not decode
+/// or is out of range (the structural rules refuse it with ycashd's reason). Bundles' fees are
+/// package Y8's (bundles are refused until then).
+///
+/// The amount adds to the transaction's *fee* only: the pool balance `B` is Yugen state, not a
+/// chain value pool (M5-D5), so the chain value pools still move by the transparent inputs and
+/// outputs alone.
+pub fn leaf_value_contribution(
+    tx: &zakura_chain::transaction::Transaction,
+) -> zakura_chain::amount::Amount<zakura_chain::amount::NegativeAllowed> {
+    tx.yugen()
+        .filter(|field| !field.is_bundle())
+        .and_then(|field| kogany_yugen::leaf::decode_transfer(&field.transfer).ok())
+        .and_then(|t| kogany_yugen::leaf::transparent_delta(&t))
+        .and_then(|delta| delta.try_into().ok())
+        .unwrap_or_else(zakura_chain::amount::Amount::zero)
+}
+
+/// A transaction's value balance with its Yugen leaf's contribution in the transparent
+/// component, for computing its remaining value (its fee) only (ycash6 `GetValueIn` −
+/// `GetValueOut` with the Yugen terms).
+pub fn with_leaf_value(
+    tx: &zakura_chain::transaction::Transaction,
+    value_balance: zakura_chain::value_balance::ValueBalance<zakura_chain::amount::NegativeAllowed>,
+) -> Result<
+    zakura_chain::value_balance::ValueBalance<zakura_chain::amount::NegativeAllowed>,
+    zakura_chain::value_balance::ValueBalanceError,
+> {
+    value_balance
+        + zakura_chain::value_balance::ValueBalance::from_transparent_amount(
+            leaf_value_contribution(tx),
+        )
+}

@@ -2277,6 +2277,21 @@ impl Service<Request> for StateService {
                 async { Ok(Response::CheckpointHandoffChecked) }.boxed()
             }
 
+            // kogany (Yugen M5, Y7): the anchor a block's leaves name, read concurrently.
+            #[cfg(feature = "yugen")]
+            Request::YugenAnchor { .. } => {
+                let read_service = self.read_service.clone();
+                async move {
+                    let req = req
+                        .try_into()
+                        .expect("ReadRequest conversion should not fail");
+                    let rsp = read_service.oneshot(req).await?;
+                    let rsp = rsp.try_into().expect("Response conversion should not fail");
+                    Ok(rsp)
+                }
+                .boxed()
+            }
+
             // Runs concurrently using the ReadStateService
             Request::Tip
             | Request::BestChainNextMedianTimePast

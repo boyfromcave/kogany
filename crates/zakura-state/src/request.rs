@@ -1440,6 +1440,18 @@ pub enum Request {
     /// is `None` before the state has a block.
     BestChainVaultSnapshot,
 
+    /// kogany (Yugen M5, Y7): [`ReadRequest::YugenAnchor`] for the block verifier, which
+    /// verifies a leaf's proofs against the anchor its transfer names (M5-D4), without waiting.
+    ///
+    /// Returns [`Response::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor {
+        /// The parent of the block whose leaves name the anchor.
+        parent_hash: block::Hash,
+        /// The anchor height.
+        height: block::Height,
+    },
+
     /// kogany (W6-c): the Yellowback (YED) module's mempool check (ycash6 `MempoolCheckLocked`)
     /// of each transaction, for the block after the best chain tip, over the YED state at that
     /// tip. Each entry is the transaction in the vault rules' form and its `nExpiryHeight`
@@ -1640,6 +1652,8 @@ impl Request {
             Request::VaultSnapshot { .. } => "vault_snapshot",
             Request::AwaitVaultSnapshot { .. } => "await_vault_snapshot",
             Request::BestChainVaultSnapshot => "best_chain_vault_snapshot",
+            #[cfg(feature = "yugen")]
+            Request::YugenAnchor { .. } => "yugen_anchor",
             Request::BestChainYedMempoolCheck(_) => "best_chain_yed_mempool_check",
             Request::AnyChainBlock(_) => "any_chain_block",
             Request::BlockHeader(_) => "block_header",
@@ -2417,6 +2431,14 @@ impl TryFrom<Request> for ReadRequest {
                 Ok(ReadRequest::VaultSnapshot { parent_hash })
             }
             Request::BestChainVaultSnapshot => Ok(ReadRequest::BestChainVaultSnapshot),
+            #[cfg(feature = "yugen")]
+            Request::YugenAnchor {
+                parent_hash,
+                height,
+            } => Ok(ReadRequest::YugenAnchor {
+                parent_hash,
+                height,
+            }),
             Request::BestChainYedMempoolCheck(txs) => {
                 Ok(ReadRequest::BestChainYedMempoolCheck(txs))
             }

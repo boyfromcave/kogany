@@ -85,8 +85,10 @@ fn empty_chain(network: &Network) -> Chain {
     )
 }
 
-/// A YV leaf (`leaf-deposit` or `leaf-plain`) with nullifiers and commitments from `seed`.
-fn leaf(name: &str, seed: u32) -> Arc<Transaction> {
+/// A YV leaf (`leaf-deposit` or `leaf-plain`) for a block at `height`, with nullifiers and
+/// commitments from `seed`, anchored at the last grid height below `height` (§8.2; package Y7
+/// refuses an anchor that does not resolve).
+fn leaf(name: &str, seed: u32, height: u32) -> Arc<Transaction> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/yugen/yv/transactions.json");
     let doc: serde_json::Value =
@@ -106,6 +108,7 @@ fn leaf(name: &str, seed: u32) -> Arc<Transaction> {
     } = &mut tx
     {
         let mut t = Transfer::decode(&field.transfer).expect("the vector decodes");
+        t.anchor_slot = (((height - 1) / 16) & 0xff) as u8;
         for (i, nf) in t.nf.iter_mut().enumerate() {
             nf[..4].copy_from_slice(&seed.to_le_bytes());
             nf[4] = i as u8;
@@ -142,18 +145,23 @@ fn block_of(txs: Vec<Arc<Transaction>>) -> Arc<Block> {
     })
 }
 
-/// A deterministic corpus from `from` to `to` (exclusive) on `fork`: 0 – 2 leaves a block,
-/// a deposit first, a plain leaf (which takes its fee from `B`) once `B` can pay it.
+/// A deterministic corpus from `from` to `to` (exclusive) on `fork`: 0 – 2 leaves a block
+/// above activation (no anchor resolves at the activation block itself), a deposit first, a
+/// plain leaf (which takes its fee from `B`) once `B` can pay it.
 fn corpus(from: u32, to: u32, fork: u8) -> Vec<(Height, block::Hash, Arc<Block>)> {
     let mut balance = 0i64;
     let mut out = Vec::new();
     for h in from..to {
         let mut txs = Vec::new();
-        let n = (h.wrapping_mul(2_654_435_761) >> 7) % 3;
+        let n = if h <= ACTIVATION {
+            0
+        } else {
+            (h.wrapping_mul(2_654_435_761) >> 7) % 3
+        };
         for k in 0..n {
             let seed = (u32::from(fork) << 24) | (h << 4) | k;
-            let deposit = leaf("leaf-deposit", seed);
-            let plain = leaf("leaf-plain", seed);
+            let deposit = leaf("leaf-deposit", seed, h);
+            let plain = leaf("leaf-plain", seed, h);
             let tx = if (h + k) % 2 == 1 && balance >= delta_of(&plain) {
                 plain
             } else {
@@ -355,19 +363,23 @@ fn a_spent_nullifier_refuses_the_block_and_the_write_path_skips_it() {
     let db = open_db(&network, &dir);
     let empty = open_db(&network, &empty_dir);
     let mut chain = empty_chain(&network);
+    let activation = (Height(ACTIVATION), hash_at(ACTIVATION, 3), block_of(vec![]));
+    push(&network, &empty, &mut chain, &activation);
+    write(&db, &network, &activation);
     let first = (
-        Height(ACTIVATION),
-        hash_at(ACTIVATION, 3),
-        block_of(vec![leaf("leaf-deposit", 7)]),
+        Height(ACTIVATION + 1),
+        hash_at(ACTIVATION + 1, 3),
+        block_of(vec![leaf("leaf-deposit", 7, ACTIVATION + 1)]),
     );
     push(&network, &empty, &mut chain, &first);
     write(&db, &network, &first);
 
     // The same nullifiers again, beside a fresh deposit.
+    let h = ACTIVATION + 2;
     let again = (
-        Height(ACTIVATION + 1),
-        hash_at(ACTIVATION + 1, 3),
-        block_of(vec![leaf("leaf-deposit", 8), leaf("leaf-deposit", 7)]),
+        Height(h),
+        hash_at(h, 3),
+        block_of(vec![leaf("leaf-deposit", 8, h), leaf("leaf-deposit", 7, h)]),
     );
     let view = ChainYugenView {
         chain: &chain,
@@ -416,4 +428,65 @@ fn pruning_stops_at_the_yugen_activation_height() {
     batch.prepare_prune_batch(&db, Height(ACTIVATION), Height(ACTIVATION + 80));
     db.write_batch(batch).unwrap();
     assert_eq!(db.lowest_retained_height(), Some(Height(ACTIVATION)));
+}
+
+/// Package Y7: a leaf whose anchor block is not on the chain refuses the block (ycash6
+/// `bad-yugen-anchor`, DoS 100), and the total write path skips it.
+#[test]
+fn an_anchor_off_the_chain_refuses_the_block() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let (dir, empty_dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let db = open_db(&network, &dir);
+    let empty = open_db(&network, &empty_dir);
+    let mut chain = empty_chain(&network);
+    let h = ACTIVATION + 1;
+    let orphan = (
+        Height(h),
+        hash_at(h, 4),
+        block_of(vec![leaf("leaf-deposit", 9, h)]),
+    );
+    // The finalized state of an empty database: no record at the anchor height.
+    let view = crate::service::finalized_state::yugen::FinalizedYugen(&empty);
+    let activation = (Height(ACTIVATION), hash_at(ACTIVATION, 4), block_of(vec![]));
+    let parent = block_transition(
+        &network,
+        &view,
+        None,
+        None,
+        &activation.2,
+        activation.0,
+        activation.1,
+        &[],
+        true,
+    )
+    .expect("the empty activation block applies")
+    .0
+    .expect("at activation");
+    let mut tip = parent.tip.clone();
+    tip.height = ACTIVATION;
+    let strict = block_transition(
+        &network,
+        &view,
+        Some(&tip),
+        Some(parent.record.root_after),
+        &orphan.2,
+        orphan.0,
+        orphan.1,
+        &hashes(&orphan.2),
+        true,
+    );
+    match strict {
+        Err(TransitionError::Rejected(_, reject)) => {
+            assert_eq!(reject.reason, "bad-yugen-anchor");
+            assert_eq!(reject.misbehavior_score(), 100);
+        }
+        other => panic!("the leaf's anchor is not on the chain: {other:?}"),
+    }
+    // With the activation block on the chain the same leaf applies.
+    push(&network, &empty, &mut chain, &activation);
+    push(&network, &empty, &mut chain, &orphan);
+    write(&db, &network, &activation);
+    write(&db, &network, &orphan);
+    assert_eq!(db.yugen_block_record(orphan.0).unwrap().cms_added, 2);
 }
