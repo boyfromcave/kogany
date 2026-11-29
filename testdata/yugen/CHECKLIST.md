@@ -85,10 +85,14 @@ within each layer is ycashd's; the layers run in ycashd's order except as findin
 ## Bundle refusal reasons: parity with ycash6 (package Y8)
 
 The bundle rules' decisions are `kogany_yugen::bundle` (decode, `failure`, `decide`, the record run, W5),
-replayed against `bundle.json` and `bundle_rules.json` (`connect`, `weight`). The node wiring (the coins in
-`zakura-state`, the bundle proofs in the semantic block verifier, the deposit script checker, the coinbase
-record run, skipped fees, sigops, transparent pools) is still open: until it lands a well-formed bundle is
-refused by `transaction/yugen.rs` `check` as `bad-yugen-bundle-unsupported`, score 0. "Decision" in the kogany
+replayed against `bundle.json` and `bundle_rules.json` (`connect`, `weight`). The node wiring (package Y8,
+part 3): the coins in `zakura-state` (`block_transition`), B5 in the semantic block verifier
+(`block::yugen::verify_bundle_proofs`), the masked rules in contextual validation
+(`check::yugen::bundle_block_rules`: the masked pay, the deposit scripts through `zakura_script::
+verify_deposit_input`, the record run and coinbase, W5, the coinbase bound without the skipped fees),
+record-output sigops, the transparent pools index, a later spend of a record output in the same block. A
+block's bundles are no longer refused; the mempool still refuses a bundle as `bad-yugen-bundle-unsupported`,
+score 0, until package Y9. "Decision" in the kogany
 column names where the decision is made; the "node" column says where it will be enforced.
 
 | Reason | ycash6 (place, DoS/class) | kogany (decision, score/class) | Test |
@@ -103,9 +107,9 @@ column names where the decision is made; the "node" column says where it will be
 | S1, S2 (missing, spent, coinbase N-D13, this block's, tracked N-D12; locked: YK1), S3 | `ConnectBundleCoins`, a skip | `bundle::decide`, a skip (the K-1 lock is the `locked` hook, `false` until YK1) | `bundle_rules_connect_vectors` and the decision tests |
 | `yugen-module-unknown` | `ConnectBundleCoins`, a state error (a re-verified block takes its recorded mask) | `DecideError::ModuleUnknown`: the node stops (M5-D9, M24-18) | `an_unknown_module_answer_is_a_fault_unless_the_deposit_is_skipped` |
 | `bad-yugen-bundle-none-applied` | `ApplyBlockInner`, 100 | `Decision::none_applied`; node: contextual | `bundle_rules_connect_vectors` |
-| `bad-yugen-record-run-count`, `-coinbase-records-missing`, `-coinbase-record-output` | `ApplyBlockInner`, 100 | `bundle::record_run`, `check_coinbase`, 100; node: contextual | pending (node wiring) |
+| `bad-yugen-record-run-count`, `-coinbase-records-missing`, `-coinbase-record-output` | `ApplyBlockInner`, 100 | `bundle::record_run`, `check_coinbase`, 100; node: contextual `bundle_block_rules` | `deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask` (the vector claims no record: the run is empty) |
 | `bad-yugen-bundle-weight-w5` | `ApplyBlockInner`, 100 | `weight::check_w5`, 100; node: contextual | `bundle_rules_weight_vectors` |
 | `bad-yugen-bundle-anchor`, `-anchor-root` | `ApplyBlockInner` (B2), 100 | `Transition::apply_bundle`, 100; node: contextual | `state::tests::a_bundle_applies_its_decided_transfers` |
 | `yugen-bundle-coins: …` (mask length, S1 or S3 differs) | `ApplyBlockInner`, a state error | `BundleApplyError::State`, a node fault | same |
-| `bad-yugen-bundle-proofs-missing` (CP), `-proof-count` (CP), `-proof-unbound` (CP), `-proof`, `-deposit-script`, `-sidecar-entry` (CP) | `ApplyBlockInner`, as listed | pending (node wiring: B5 in the semantic block verifier, the deposit checker in `zakura-script`) | — |
+| `bad-yugen-bundle-proofs-missing` (CP), `-proof-count` (CP), `-proof-unbound` (CP), `-proof`, `-deposit-script`, `-sidecar-entry` (CP) | `ApplyBlockInner`, as listed | B5 semantic (`verify_bundle_proofs`: `-proofs-missing` 10 CP, `-proof-count`/`-proof-too-long`/`-proof-unbound`/`-sidecar-entry` CP, `-proof` 100 when bound); `-deposit-script` contextual, 100 | `bundle_proofs_come_from_the_sidecar`, `deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask`, `deposit_inputs_sign_the_deposit_sighash_under_sighash_all_only` |
 

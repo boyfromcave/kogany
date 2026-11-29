@@ -905,9 +905,23 @@ impl NonFinalizedState {
             });
         }
 
+        // kogany (Yugen M5, Y6): the block's Yugen pool transition over the parent fork's state,
+        // pushed onto the chain with the block; a refused transfer rejects the block. Package Y8:
+        // computed before the transparent spends, which may spend the record outputs the
+        // block's bundles created (ycash6 `ConnectBundleCoins` at the bundle's place).
+        #[cfg(feature = "yugen")]
+        let yugen_delta =
+            check::yugen::block_yugen_delta(&self.network, &new_chain, finalized_state, &prepared)?;
+        #[cfg(feature = "yugen")]
+        let spend_view = check::yugen::outputs_with_record_outputs(&prepared, &yugen_delta);
+        #[cfg(feature = "yugen")]
+        let spend_block = spend_view.as_ref().unwrap_or(&prepared);
+        #[cfg(not(feature = "yugen"))]
+        let spend_block = &prepared;
+
         let transparent_spend_start = Instant::now();
         let spent_utxos = check::utxo::transparent_spend(
-            &prepared,
+            spend_block,
             &new_chain.created_utxos,
             &new_chain.spent_utxos,
             finalized_state,
@@ -1002,16 +1016,12 @@ impl NonFinalizedState {
             &contextual,
         )?);
 
-        // kogany (Yugen M5, Y6): the block's Yugen pool transition over the parent fork's state,
-        // pushed onto the chain with the block; a refused transfer rejects the block.
+        // kogany (Yugen M5, Y8): the bundle rules that read the applied masks (deposit scripts,
+        // record run, W5, the coinbase without the skipped fees), then the transition joins the
+        // block.
         #[cfg(feature = "yugen")]
         {
-            let yugen_delta = check::yugen::block_yugen_delta(
-                &self.network,
-                &new_chain,
-                finalized_state,
-                &contextual,
-            )?;
+            check::yugen::check_bundle_block_rules(&self.network, &contextual, &yugen_delta)?;
             // Package Y8: the bundles' record outputs and deposit coins move the transparent
             // chain value pool, as the finalized write path's (`prepare_chain_value_pools_batch`).
             if !yugen_delta.1.is_empty() {

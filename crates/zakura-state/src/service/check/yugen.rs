@@ -10,12 +10,12 @@ use zakura_chain::{parameters::Network, transparent};
 use crate::{
     service::{
         finalized_state::{
-            yugen::{block_transition, TransitionError, YugenCoinsRead},
+            yugen::{block_transition, BundleCoins, TransitionError, YugenCoinsRead},
             ZakuraDb,
         },
         non_finalized_state::{Chain, ChainYugenView, YugenDelta},
     },
-    ContextuallyVerifiedBlock, ValidateContextError,
+    ContextuallyVerifiedBlock, SemanticallyVerifiedBlock, ValidateContextError,
 };
 
 /// The parent fork's transparent state as a block's bundles read it (package Y8): the chain's
@@ -56,7 +56,7 @@ pub fn block_yugen_delta(
     network: &Network,
     parent_chain: &Chain,
     db: &ZakuraDb,
-    block: &ContextuallyVerifiedBlock,
+    block: &SemanticallyVerifiedBlock,
 ) -> Result<YugenDelta, ValidateContextError> {
     let view = ChainYugenView {
         chain: parent_chain,
@@ -109,6 +109,258 @@ pub fn block_yugen_delta(
             block.height, block.hash
         ),
     }
+}
+
+/// [`bundle_block_rules`] for a block's bundles in `delta`, as a contextual refusal.
+pub fn check_bundle_block_rules(
+    network: &Network,
+    block: &ContextuallyVerifiedBlock,
+    delta: &YugenDelta,
+) -> Result<(), ValidateContextError> {
+    if delta.1.is_empty() {
+        return Ok(());
+    }
+    bundle_block_rules(network, block, &delta.1).map_err(|reject| {
+        ValidateContextError::YugenRejected {
+            reason: reject.reason.to_owned(),
+            height: block.height,
+            hash: block.hash,
+        }
+    })
+}
+
+/// kogany (Yugen M5, package Y8): the block's own transparent outputs with the record outputs
+/// its bundles created (ycash6 `ConnectBundleCoins` creates them in the coins view at the
+/// bundle's place, so a later transaction of the block may spend them; a skipped record's are
+/// never created). `None` when the block's bundles created none.
+pub fn outputs_with_record_outputs(
+    block: &SemanticallyVerifiedBlock,
+    delta: &YugenDelta,
+) -> Option<SemanticallyVerifiedBlock> {
+    if delta.1.iter().all(|b| b.created.is_empty()) {
+        return None;
+    }
+    let mut view = block.clone();
+    for bundle in delta.1.iter() {
+        for (outpoint, utxo) in &bundle.created {
+            view.new_outputs.insert(*outpoint, utxo.clone());
+        }
+    }
+    Some(view)
+}
+
+/// ycash6's network byte in the proofs' and the deposit sighash's context (`NetworkByte`).
+fn network_byte(network: &Network) -> u8 {
+    match network.kind() {
+        zakura_chain::parameters::NetworkKind::Mainnet => 0,
+        zakura_chain::parameters::NetworkKind::Regtest => 2,
+        zakura_chain::parameters::NetworkKind::Testnet => 1,
+    }
+}
+
+/// kogany (Yugen M5, package Y8): the bundle rules of ycash6 `ApplyBlockInner`'s verify pass
+/// that need the applied masks, over the block's bundle decisions (`bundles`, block order):
+/// each bundle's pay for its mask (B8, the helper's second pass, proofs not checked), the
+/// script check of every input of each applied deposit (B6, §15.5) signing the transfer hash
+/// (B3), the record run and the coinbase's last outputs (§13.3.12), W5 (§16.2) and the coinbase
+/// bound without the skipped transfers' fees (`nFees -= skippedFees`).
+///
+/// Four-part check (AGENTS.md rule 4): ycashd checks these in `yugen::ConnectBlock` after
+/// `ConnectBundleCoins` decided the masks, then bounds the coinbase by the fees less the skipped
+/// fees (ycash6 `src/yugen/state.cpp:950-1027`, `src/main.cpp:4465` at `upgrade/yugen`
+/// `2e17f797b`). Zakura's semantic block verifier checks the coinbase and the scripts before
+/// any mask exists (the masks read the parent fork's coins and pool, M5-D4), and B5's proofs
+/// do not depend on the mask. So the adaptation is: B5 in the semantic verifier
+/// (`zakura_consensus::block::yugen::verify_bundle_proofs`), everything that reads a mask here,
+/// in contextual validation, the semantic coinbase bound (all fees) tightened by the skipped
+/// fees. Rung: no new rule, the reference node's own.
+pub fn bundle_block_rules(
+    network: &Network,
+    block: &ContextuallyVerifiedBlock,
+    bundles: &[BundleCoins],
+) -> Result<(), kogany_yugen::reject::Reject> {
+    use kogany_yugen::{
+        reject::Reject,
+        verify::{bundle::BundleInput, root::RootConfig, Outcome, VERIFIER_FAILED},
+        yugen_ref::bundle::{deposit_sighash, Outpoint},
+    };
+    use zakura_chain::{
+        parameters::NetworkUpgrade, serialization::ZcashSerialize, transaction::Transaction,
+    };
+
+    let height = block.height;
+    let activation = network
+        .yugen_activation_height()
+        .expect("a block with bundles is at or above activation");
+    let branch_id = NetworkUpgrade::current(network, height)
+        .branch_id_on(network)
+        .map(u32::from)
+        .unwrap_or_default();
+    let net = network_byte(network);
+    let flags = zakura_script::deposit_script_flags(network, height);
+    // Never run: the masked pass checks no proof.
+    let no_root = RootConfig {
+        program: std::path::PathBuf::new(),
+        prefix_args: Vec::new(),
+        plan: None,
+    };
+    let fault = || Reject::corruption_possible(VERIFIER_FAILED);
+    let (mut w5_weight, mut w5_bytes, mut skipped_fees) = (0u64, 0u64, 0u64);
+    let mut pays: Vec<(Vec<u8>, u64)> = Vec::new();
+    for coins in bundles {
+        let tx = block
+            .block
+            .transactions
+            .get(coins.tx_index)
+            .ok_or_else(fault)?;
+        let Transaction::V4 {
+            yugen: Some(field), ..
+        } = tx.as_ref()
+        else {
+            return Err(fault());
+        };
+        let bundle = kogany_yugen::bundle::decode(&field.transfer)?;
+        // The semantic verifier found this bundle's proofs in the block's sidecar (B5).
+        let proofs = block
+            .block
+            .yugen_proofs
+            .entries
+            .iter()
+            .find(|e| e.txid == coins.txid)
+            .map(|e| e.proofs.clone())
+            .ok_or(Reject::corruption_possible(
+                "bad-yugen-bundle-proofs-missing",
+            ))?;
+        let [proof_a, proof_b] = <[Vec<u8>; 2]>::try_from(proofs)
+            .map_err(|_| Reject::corruption_possible("bad-yugen-bundle-proof-count"))?;
+        let proof_bytes = u64::try_from(proof_a.len() + proof_b.len()).unwrap_or(u64::MAX);
+        let tx_bytes = u64::try_from(tx.zcash_serialized_size()).unwrap_or(u64::MAX);
+        let accept = match kogany_yugen::verify::bundle::verify(
+            &BundleInput {
+                bundle: field.transfer.clone(),
+                height: height.0,
+                branch_id,
+                network: net,
+                activation: activation.0,
+                mode: 0,
+                proof_a,
+                proof_b,
+                check_proofs: false,
+                stub: false,
+                applied: Some(coins.applied.clone()),
+            },
+            &no_root,
+            kogany_yugen::verify::DEFAULT_VERIFY_TIMEOUT,
+        ) {
+            Outcome::Accept(accept) => accept,
+            // B1 – B4 were judged with the proofs (semantic); a refusal here is this node's.
+            Outcome::Reject(_) | Outcome::Failure(_) => return Err(fault()),
+        };
+        if accept.transfers.len() != bundle.records.len() {
+            return Err(fault());
+        }
+        // B6: every input of each applied deposit, against the coins it spent (in record and
+        // input order in `coins.spent`).
+        let mut spent = coins.spent.iter();
+        for (i, record) in bundle.records.iter().enumerate() {
+            if !coins.applied.get(i).copied().unwrap_or(false) || record.vin.is_empty() {
+                continue;
+            }
+            let prevouts: Vec<Outpoint> = record.vin.iter().map(|input| input.prevout).collect();
+            let transfer_hash = accept.transfers[i].transfer_hash;
+            for (k, input) in record.vin.iter().enumerate() {
+                let (_, utxo, _) = spent.next().ok_or_else(fault)?;
+                let output = &utxo.utxo.output;
+                let amount = u64::try_from(i64::from(output.value)).map_err(|_| fault())?;
+                let k = u32::try_from(k).map_err(|_| fault())?;
+                let sighash = |script_code: &[u8]| {
+                    deposit_sighash(
+                        branch_id,
+                        net,
+                        &transfer_hash,
+                        &prevouts,
+                        k,
+                        amount,
+                        script_code,
+                    )
+                };
+                zakura_script::verify_deposit_input(
+                    &input.script_sig,
+                    output.lock_script.as_raw_bytes(),
+                    flags,
+                    &sighash,
+                )
+                .map_err(|_| Reject::consensus("bad-yugen-bundle-deposit-script", 100))?;
+            }
+        }
+        pays.extend(accept.records.into_iter().map(|r| (r.script, r.pay)));
+        w5_weight = w5_weight
+            .saturating_add(tx_bytes)
+            .saturating_add(proof_bytes);
+        w5_bytes = w5_bytes.saturating_add(tx_bytes);
+        skipped_fees = skipped_fees.saturating_add(coins.skipped_fees);
+    }
+    // §13.3.3, §13.3.12: the record run; §16.2 W5; the coinbase's last outputs.
+    let run = kogany_yugen::bundle::record_run(pays.iter().map(|(s, p)| (s.as_slice(), *p)))?;
+    kogany_yugen::weight::check_w5(
+        w5_weight,
+        w5_bytes,
+        kogany_yugen::bundle::record_run_bytes(&run),
+    )?;
+    let coinbase = block.block.transactions.first().ok_or_else(fault)?;
+    if coinbase.is_coinbase() {
+        let outputs = coinbase.outputs();
+        kogany_yugen::bundle::check_coinbase(
+            outputs
+                .iter()
+                .map(|o| (i64::from(o.value), o.lock_script.as_raw_bytes())),
+            &run,
+        )?;
+    }
+    if skipped_fees > 0 {
+        check_coinbase_without_skipped_fees(network, block, skipped_fees)?;
+    }
+    Ok(())
+}
+
+/// ycash6 `nFees -= skippedFees` before the coinbase bound: the coinbase pays at most the
+/// subsidy plus the fees of the block's transactions less those of the transfers the block
+/// skipped (the semantic verifier bounded it by all the fees). Ycash has no deferred pool.
+fn check_coinbase_without_skipped_fees(
+    network: &Network,
+    block: &ContextuallyVerifiedBlock,
+    skipped_fees: u64,
+) -> Result<(), kogany_yugen::reject::Reject> {
+    use kogany_yugen::reject::Reject;
+    let fault = || Reject::corruption_possible(kogany_yugen::verify::VERIFIER_FAILED);
+    let mut fees: i128 = 0;
+    for tx in block
+        .block
+        .transactions
+        .iter()
+        .filter(|tx| !tx.is_coinbase())
+    {
+        let value = tx
+            .value_balance_from_ordered_utxos(&block.spent_outputs)
+            .and_then(|vb| with_leaf_value(tx, vb))
+            .map_err(|_| fault())?;
+        fees += i128::from(i64::from(
+            value.remaining_transaction_value().map_err(|_| fault())?,
+        ));
+    }
+    let subsidy = zakura_chain::parameters::subsidy::block_subsidy(block.height, network, None)
+        .map_err(|_| fault())?;
+    let coinbase = block.block.transactions.first().ok_or_else(fault)?;
+    let mut paid: i128 = 0;
+    for output in coinbase.outputs() {
+        paid += i128::from(i64::from(output.value));
+    }
+    paid -= i128::from(i64::from(coinbase.sapling_value_balance().sapling_amount()));
+    paid -= i128::from(i64::from(coinbase.orchard_value_balance().orchard_amount()));
+    if paid > i128::from(i64::from(subsidy)) + fees - i128::from(skipped_fees) {
+        return Err(Reject::consensus("bad-cb-amount", 100));
+    }
+    Ok(())
 }
 
 /// kogany (Yugen M5, package Y8): the chain value pools' change by a block's bundles, the

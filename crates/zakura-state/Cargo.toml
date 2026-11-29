@@ -39,7 +39,7 @@ ycash = ["zakura-chain/ycash", "zakura-header-chain/ycash"]
 
 # kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
 # the vault line's exactly.
-yugen = ["ycash", "zakura-chain/yugen", "dep:kogany-yugen"]
+yugen = ["ycash", "zakura-chain/yugen", "dep:kogany-yugen", "dep:zakura-script"]
 
 # Test-only features
 header-fuzz = []
@@ -79,6 +79,8 @@ zakura-header-chain = { path = "../zakura-header-chain", version = "5.0.1-rc0" }
 kogany-vault = { path = "../kogany-vault" }
 # kogany (Yugen M5, Y0): the Yugen pool state types and rules, behind `yugen`
 kogany-yugen = { path = "../kogany-yugen", optional = true }
+# kogany (Yugen M5, Y8): the bundle deposits' script check, behind `yugen`
+zakura-script = { path = "../zakura-script", version = "5.0.1-rc0", optional = true }
 # kogany (W5-e): the Yellowback (YED) rule module's state machine
 kogany-yellowback = { path = "../kogany-yellowback" }
 
@@ -117,6 +119,8 @@ zakura-chain = { path = "../zakura-chain", version = "11.0.0-rc0", features = ["
 zakura-test = { path = "../zakura-test/", version = "4.0.0-rc0" }
 # kogany (W5-e): the YED state-test fixture's signatures (kogany-yellowback/tests/state_common)
 secp256k1 = { workspace = true }
+# kogany (Yugen M5, Y8): the bundle-deposit test's P2PKH coins
+ripemd = { workspace = true }
 
 [lints]
 workspace = true

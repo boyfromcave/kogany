@@ -780,3 +780,53 @@ fn check_sequence_reads_the_input_sequence() {
         assert_eq!(csv_spend(sequence).is_valid(0), Ok(()));
     }
 }
+
+/// kogany (Yugen M5, package Y8): ycash6 `DepositSignatureChecker`. A P2PKH deposit input
+/// signing the deposit sighash under `SIGHASH_ALL` verifies; another hash type, a signature
+/// over another message, a non-push scriptSig (SIGPUSHONLY) and an extra stack item
+/// (CLEANSTACK) fail.
+#[test]
+fn deposit_inputs_sign_the_deposit_sighash_under_sighash_all_only() {
+    use ripemd::{Digest as _, Ripemd160};
+    use secp256k1::{Message, SecretKey};
+    use sha2::Sha256;
+
+    let secret_key = SecretKey::from_secret_bytes([0x5d; 32]).expect("valid secret key");
+    let pubkey = secp256k1::PublicKey::from_secret_key(&secret_key).serialize();
+    let hash: [u8; 20] = Ripemd160::digest(Sha256::digest(pubkey)).into();
+    let mut lock = vec![0x76, 0xa9, 0x14];
+    lock.extend_from_slice(&hash);
+    lock.extend_from_slice(&[0x88, 0xac]);
+    // The checker hands the scriptCode to the caller's sighash: here a digest of it.
+    let sighash =
+        |code: &[u8]| -> [u8; 32] { Sha256::digest([b"dep".as_slice(), code].concat()).into() };
+    let script_sig = |hash_type: u8, message: [u8; 32]| {
+        let der = secp256k1::ecdsa::sign(Message::from_digest(message), &secret_key)
+            .serialize_der()
+            .to_vec();
+        let mut s = vec![u8::try_from(der.len() + 1).unwrap()];
+        s.extend_from_slice(&der);
+        s.push(hash_type);
+        s.push(33);
+        s.extend_from_slice(&pubkey);
+        s
+    };
+    let network = zakura_chain::parameters::Network::Mainnet;
+    let flags = crate::deposit_script_flags(&network, Height(1));
+    let message = sighash(&lock);
+    assert!(
+        crate::verify_deposit_input(&script_sig(0x01, message), &lock, flags, &sighash).is_ok()
+    );
+    assert!(
+        crate::verify_deposit_input(&script_sig(0x81, message), &lock, flags, &sighash).is_err()
+    );
+    assert!(
+        crate::verify_deposit_input(&script_sig(0x01, [7; 32]), &lock, flags, &sighash).is_err()
+    );
+    let mut extra = vec![0x51];
+    extra.extend_from_slice(&script_sig(0x01, message));
+    assert!(crate::verify_deposit_input(&extra, &lock, flags, &sighash).is_err());
+    let mut not_push = script_sig(0x01, message);
+    not_push.push(0x76); // OP_DUP
+    assert!(crate::verify_deposit_input(&not_push, &lock, flags, &sighash).is_err());
+}

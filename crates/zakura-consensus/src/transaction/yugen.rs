@@ -34,7 +34,7 @@ pub fn check(
             corruption_possible: false,
         });
     }
-    check_active(tx, network, height)
+    check_active(tx, network, height, mempool)
 }
 
 #[cfg(feature = "yugen")]
@@ -42,6 +42,7 @@ fn check_active(
     tx: &Transaction,
     network: &Network,
     height: block::Height,
+    mempool: bool,
 ) -> Result<(), TransactionError> {
     use kogany_yugen::{
         envelope::{self, Envelope},
@@ -94,11 +95,11 @@ fn check_active(
         activation.0,
     )
     .map_err(to_error)?;
-    // The bundle rules' decisions are in `kogany_yugen::bundle` (Y8); until the node applies
-    // them (the coins, the proofs, the record run: Y8's node wiring), a bundle that passes the
-    // structural rules and the envelope is refused without a score, so kogany never accepts a
-    // bundle ycashd would refuse. No network schedules Yugen until then.
-    if field.is_bundle() {
+    // Package Y8: a block's bundles are checked by the bundle rules (decisions and coins in the
+    // state, B5 in the block verifier, the masked rules in contextual validation). The mempool
+    // has no bundle decisions at the tip until package Y9, so a bundle that passes the
+    // structural rules and the envelope is refused there without a score.
+    if mempool && field.is_bundle() {
         return Err(TransactionError::YugenRejected {
             reason: "bad-yugen-bundle-unsupported",
             score: 0,
@@ -108,6 +109,32 @@ fn check_active(
     Ok(())
 }
 
+/// kogany (Yugen M5, package Y8): the legacy sigops of a bundle's record outputs, every
+/// record's, applied or not; their script signatures are push-only (B6) and count 0.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd's `GetLegacySigOpCount` adds every record output
+/// script of a bundle to the transaction's count (ycash6 `src/main.cpp:955` at `upgrade/yugen`
+/// `2e17f797b`). Zakura counts `tx.inputs()` and `tx.outputs()` only, and a record output is in
+/// neither. So the adaptation is this count added to the transaction verifier's. Rung: no new
+/// rule.
+#[cfg(feature = "yugen")]
+pub fn record_output_sigops(tx: &Transaction) -> u32 {
+    let Some(field) = tx.yugen() else { return 0 };
+    if !field.is_bundle() {
+        return 0;
+    }
+    let Ok(bundle) = kogany_yugen::bundle::decode(&field.transfer) else {
+        return 0;
+    };
+    bundle
+        .records
+        .iter()
+        .flat_map(kogany_yugen::bundle::record_vout)
+        .fold(0u32, |acc, (_, script)| {
+            acc.saturating_add(zakura_script::legacy_sigop_count(&script))
+        })
+}
+
 /// Without the `yugen` feature no network schedules Yugen (package Y2), so this is not reached;
 /// it refuses rather than accept a transaction this build cannot check.
 #[cfg(not(feature = "yugen"))]
@@ -115,6 +142,7 @@ fn check_active(
     _tx: &Transaction,
     _network: &Network,
     _height: block::Height,
+    _mempool: bool,
 ) -> Result<(), TransactionError> {
     Err(TransactionError::YugenRejected {
         reason: "bad-yugen-tx-before-activation",
@@ -327,9 +355,14 @@ mod tests {
             Some(("bad-yugen-leaf-locktime", 100, false))
         );
 
-        // A well-formed bundle waits for the node wiring of the bundle rules (Y8).
+        // A well-formed bundle passes in a block (the bundle rules follow, Y8) and waits for
+        // the mempool's bundle decisions (Y9).
         assert_eq!(
             reason(check(&vector("bundle-plain"), &network, height, false)),
+            None
+        );
+        assert_eq!(
+            reason(check(&vector("bundle-plain"), &network, height, true)),
             Some(("bad-yugen-bundle-unsupported", 0, false))
         );
     }

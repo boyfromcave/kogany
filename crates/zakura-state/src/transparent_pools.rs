@@ -256,6 +256,32 @@ impl TransparentPools {
         Ok(record)
     }
 
+    /// kogany (Yugen M5, package Y8): the record after a block's bundles moved coins outside
+    /// `tx.inputs()` and `tx.outputs()`: the record outputs they `created` and the coins their
+    /// deposits `spent`. (ycash6's `valuepools::ApplyBlock` reads a bundle's undo entry as its
+    /// inputs and refuses the block: finding KY-17; kogany counts the coins.)
+    pub fn apply_record_coins<'a>(
+        &self,
+        created: impl IntoIterator<Item = &'a transparent::Output>,
+        spent: impl IntoIterator<Item = &'a transparent::Output>,
+    ) -> Result<Self, TransparentPoolsError> {
+        let mut wide = Wide(self.amounts().map(i128::from));
+        for output in spent {
+            wide.add_output(output, -1);
+        }
+        for output in created {
+            wide.add_output(output, 1);
+        }
+        let mut amounts = [0i64; 8];
+        for (amount, wide) in amounts.iter_mut().zip(wide.0) {
+            *amount = i64::try_from(wide).map_err(|_| TransparentPoolsError::TotalOutOfRange)?;
+        }
+        let record = Self::from_amounts(amounts);
+        if !record.is_sane() {
+            return Err(TransparentPoolsError::TotalOutOfRange);
+        }
+        Ok(record)
+    }
     /// The on-disk form: a version byte, then the eight amounts as little-endian `u64`.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(Self::DISK_LEN);

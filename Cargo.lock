@@ -4713,6 +4713,7 @@ dependencies = [
  "proptest-derive",
  "rand 0.10.2",
  "rayon",
+ "ripemd",
  "secp256k1",
  "semver",
  "serde",
@@ -4732,6 +4733,7 @@ dependencies = [
  "zakura-orchard",
  "zakura-rocksdb",
  "zakura-sapling-crypto",
+ "zakura-script",
  "zakura-test",
 ]
 

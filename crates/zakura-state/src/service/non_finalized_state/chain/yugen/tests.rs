@@ -865,3 +865,208 @@ fn a_refused_bundle_refuses_the_block_and_the_write_path_skips_it() {
         other => panic!("the deposit coin is no template: {other:?}"),
     }
 }
+
+/// Package Y8, the masked rules (ycash6 `ApplyBlockInner`'s verify pass after
+/// `ConnectBundleCoins`): a bundle's deposit inputs verify against the coins they spent,
+/// signing the deposit sighash of the transfer hash; its proofs come from the block's sidecar;
+/// the coinbase ends with the record run. A wrong signature, a missing sidecar entry and a
+/// coinbase without the run refuse the block with ycashd's reasons.
+#[test]
+fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
+    use kogany_yugen::{
+        verify::{bundle::BundleInput, root::RootConfig, Outcome},
+        yugen_ref::bundle::deposit_sighash,
+    };
+    use ripemd::{Digest as _, Ripemd160};
+    use secp256k1::{Message, SecretKey};
+    use sha2::Sha256;
+    use zakura_chain::block::{YugenProofEntry, YugenSidecar};
+
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle_tx, mut coins) = bundle_records(&chain, &empty, h, 0xb4);
+
+    // The deposit's coins are this key's P2PKH coins, and its inputs sign for them.
+    let secret_key = SecretKey::from_secret_bytes([0x3e; 32]).expect("valid secret key");
+    let pubkey = secp256k1::PublicKey::from_secret_key(&secret_key).serialize();
+    let hash: [u8; 20] = Ripemd160::digest(Sha256::digest(pubkey)).into();
+    let mut lock = vec![0x76, 0xa9, 0x14];
+    lock.extend_from_slice(&hash);
+    lock.extend_from_slice(&[0x88, 0xac]);
+    for utxo in coins.coins.values_mut() {
+        utxo.utxo.output.lock_script = transparent::Script::new(&lock);
+    }
+    let branch_id = zakura_chain::parameters::NetworkUpgrade::current(&network, Height(h))
+        .branch_id_on(&network)
+        .map(u32::from)
+        .unwrap();
+    let masked = |transfer: &[u8]| {
+        let input = BundleInput {
+            bundle: transfer.to_vec(),
+            height: h,
+            branch_id,
+            network: 2,
+            activation: ACTIVATION,
+            mode: 0,
+            proof_a: Vec::new(),
+            proof_b: Vec::new(),
+            check_proofs: false,
+            stub: false,
+            applied: None,
+        };
+        let root = RootConfig {
+            program: Default::default(),
+            prefix_args: Vec::new(),
+            plan: None,
+        };
+        match kogany_yugen::verify::bundle::verify(&input, &root, Default::default()) {
+            Outcome::Accept(accept) => accept,
+            other => panic!("the masked pass accepts: {other:?}"),
+        }
+    };
+    let sign = |tx: &Transaction, good: bool| -> Arc<Transaction> {
+        let mut tx = tx.clone();
+        if let Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut tx
+        {
+            let accept = masked(&field.transfer);
+            let mut b = kogany_yugen::bundle::decode(&field.transfer).unwrap();
+            for (i, record) in b.records.iter_mut().enumerate() {
+                let prevouts: Vec<Outpoint> = record.vin.iter().map(|v| v.prevout).collect();
+                for (k, input) in record.vin.iter_mut().enumerate() {
+                    let coin = &coins.coins[&zakura_outpoint(&input.prevout)];
+                    let amount = u64::try_from(i64::from(coin.utxo.output.value)).unwrap();
+                    let mut message = deposit_sighash(
+                        branch_id,
+                        2,
+                        &accept.transfers[i].transfer_hash,
+                        &prevouts,
+                        u32::try_from(k).unwrap(),
+                        amount,
+                        &lock,
+                    );
+                    if !good {
+                        message[0] ^= 1;
+                    }
+                    let der = secp256k1::ecdsa::sign(Message::from_digest(message), &secret_key)
+                        .serialize_der()
+                        .to_vec();
+                    let mut s = vec![u8::try_from(der.len() + 1).unwrap()];
+                    s.extend_from_slice(&der);
+                    s.push(0x01);
+                    s.push(33);
+                    s.extend_from_slice(&pubkey);
+                    input.script_sig = s;
+                }
+            }
+            field.transfer = b.encode();
+            // The transfer hashes do not cover the inputs' scriptSigs.
+            assert_eq!(masked(&field.transfer).transfers, accept.transfers);
+        }
+        Arc::new(tx)
+    };
+
+    let blocks_doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testdata/yugen/yv/blocks.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let vector_block = Block::zcash_deserialize_with_sidecar(
+        &mut hex::decode(
+            blocks_doc["blocks"][0]["network_encoding"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+        .as_slice(),
+    )
+    .unwrap();
+    let coinbase_with = |run: &[(Vec<u8>, u64)]| -> Arc<Transaction> {
+        let mut coinbase = (*vector_block.transactions[0]).clone();
+        assert!(coinbase.is_coinbase());
+        let outputs = coinbase.outputs_mut();
+        outputs.truncate(1);
+        for (script, pay) in run {
+            outputs.push(transparent::Output {
+                value: Amount::try_from(i64::try_from(*pay).unwrap()).unwrap(),
+                lock_script: transparent::Script::new(script),
+            });
+        }
+        Arc::new(coinbase)
+    };
+
+    let check = |bundle: Arc<Transaction>,
+                 coinbase: Arc<Transaction>,
+                 sidecar: bool|
+     -> Result<(), &'static str> {
+        let mut block = (*block_of(vec![coinbase, bundle.clone()])).clone();
+        if sidecar {
+            block.yugen_proofs = YugenSidecar {
+                entries: vec![YugenProofEntry {
+                    txid: bundle.hash(),
+                    proofs: vec![vec![1; 40], vec![2; 40]],
+                }],
+            };
+        }
+        let block = Arc::new(block);
+        let b = (Height(h), hash_at(h, 3), block.clone());
+        let t = transition(&network, &empty, &chain, &coins, &b, true).expect("applies");
+        let semantic = SemanticallyVerifiedBlock {
+            block: block.clone(),
+            hash: b.1,
+            height: b.0,
+            new_outputs: Default::default(),
+            transaction_hashes: hashes(&block).into(),
+            deferred_pool_balance_change: None,
+            auth_data_root: None,
+            receipt_order: None,
+        };
+        let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
+            &network,
+            semantic,
+            Default::default(),
+        )
+        .expect("the value balance computes");
+        crate::service::check::yugen::bundle_block_rules(&network, &contextual, &t.bundles)
+            .map_err(|r| r.reason)
+    };
+
+    let good = sign(&bundle_tx, true);
+    let accept = masked(match good.as_ref() {
+        Transaction::V4 {
+            yugen: Some(field), ..
+        } => &field.transfer,
+        _ => unreachable!(),
+    });
+    let run = kogany_yugen::bundle::record_run(
+        accept.records.iter().map(|r| (r.script.as_slice(), r.pay)),
+    )
+    .unwrap();
+
+    assert_eq!(check(good.clone(), coinbase_with(&run), true), Ok(()));
+    assert_eq!(
+        check(sign(&bundle_tx, false), coinbase_with(&run), true),
+        Err("bad-yugen-bundle-deposit-script")
+    );
+    assert_eq!(
+        check(good.clone(), coinbase_with(&run), false),
+        Err("bad-yugen-bundle-proofs-missing")
+    );
+    // The vector's tree claims no record (empty scripts), so its run is empty; a run the
+    // coinbase does not end with is `bundle_rules`' (`kogany-yugen` `check_coinbase`).
+    if let Some(last) = run.last() {
+        let mut wrong = run.clone();
+        wrong.last_mut().unwrap().1 = last.1 + 1;
+        assert_eq!(
+            check(good, coinbase_with(&wrong), true),
+            Err("bad-yugen-coinbase-record-output")
+        );
+    }
+}

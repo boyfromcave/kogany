@@ -647,10 +647,18 @@ where
                 // Send transactions to the transaction verifier to be checked
                 let mut async_checks = FuturesUnordered::new();
 
-                let known_utxos = Arc::new(transparent::new_ordered_outputs(
+                #[allow(unused_mut)]
+                let mut known_utxos = transparent::new_ordered_outputs(&block, &transaction_hashes);
+                // kogany (Yugen M5, Y8): a later transaction may spend a bundle's record output.
+                #[cfg(feature = "yugen")]
+                let record_outpoints = yugen::add_record_outputs(
+                    &network,
+                    height,
                     &block,
                     &transaction_hashes,
-                ));
+                    &mut known_utxos,
+                );
+                let known_utxos = Arc::new(known_utxos);
 
                 let external_inputs: Arc<[transparent::OutPoint]> = block
                     .transactions
@@ -840,6 +848,10 @@ where
                 // before the coinbase bound (ycash6 `yugen::ConnectBlock`'s place).
                 #[cfg(feature = "yugen")]
                 yugen::verify_leaf_proofs(&network, height, &block, state_service.clone()).await?;
+                // Package Y8: the bundles' proofs from the sidecar (B5, W1); the rules that read
+                // the applied masks are contextual.
+                #[cfg(feature = "yugen")]
+                yugen::verify_bundle_proofs(&network, height, &block).await?;
 
                 check::miner_fees_are_valid(
                     &coinbase_tx,
@@ -851,8 +863,14 @@ where
                 )?;
 
                 // Finally, submit the block for contextual verification.
-                let new_outputs = Arc::into_inner(known_utxos)
+                #[allow(unused_mut)]
+                let mut new_outputs = Arc::into_inner(known_utxos)
                     .expect("all verification tasks using known_utxos are complete");
+                // The record outputs are the bundles' (created by the state, if applied).
+                #[cfg(feature = "yugen")]
+                for outpoint in &record_outpoints {
+                    new_outputs.remove(outpoint);
+                }
 
                 let prepared_block = zs::SemanticallyVerifiedBlock {
                     block,

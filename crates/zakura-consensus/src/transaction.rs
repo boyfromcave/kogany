@@ -838,6 +838,10 @@ where
             }
 
             let sigops = tx.sigops();
+            // kogany (Yugen M5, Y8): a bundle's record outputs count as a transaction's outputs
+            // would, applied or not (ycash6 `GetLegacySigOpCount`).
+            #[cfg(feature = "yugen")]
+            let sigops = sigops.saturating_add(yugen::record_output_sigops(&tx));
 
             let rsp = match req {
                 Request::Block { .. } => Response::Block {

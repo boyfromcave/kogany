@@ -238,6 +238,23 @@ impl DiskWriteBatch {
                         .get(outpoint)
                         .map(|utxo| &utxo.output)
                 })
+                .and_then(|record| {
+                    // kogany (Yugen M5, Y8): the bundles' record outputs and deposit coins.
+                    #[cfg(feature = "yugen")]
+                    if let Some(transition) = finalized.yugen.as_ref() {
+                        return record.apply_record_coins(
+                            transition
+                                .bundles
+                                .iter()
+                                .flat_map(|b| b.created.iter().map(|(_, u)| &u.utxo.output)),
+                            transition
+                                .bundles
+                                .iter()
+                                .flat_map(|b| b.spent.iter().map(|(_, u, _)| &u.utxo.output)),
+                        );
+                    }
+                    Ok(record)
+                })
                 .map_err(|error| error.to_string()),
         };
         let record =

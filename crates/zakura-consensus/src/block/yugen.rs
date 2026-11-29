@@ -13,8 +13,8 @@
 use std::{collections::BTreeMap, sync::OnceLock};
 
 use kogany_yugen::{
-    cache::{Config, Verifiers},
-    verify::{leaf::LeafInput, root::RootConfig, Outcome},
+    cache::{Config, Context, Verifiers},
+    verify::{bundle::BundleInput, leaf::LeafInput, root::RootConfig, Outcome},
 };
 use tower::{Service, ServiceExt};
 use zakura_chain::{
@@ -53,18 +53,36 @@ pub fn check_weight(
     })
 }
 
-/// The node's leaf verifiers and their verified-proof cache (Y5), shared by every block
-/// verification. Root verification (bundles, Y8) is configured by the node there; leaves need
-/// none.
-fn verifiers() -> &'static Verifiers {
-    static VERIFIERS: OnceLock<Verifiers> = OnceLock::new();
-    VERIFIERS.get_or_init(|| {
-        Verifiers::new(Config::new(RootConfig {
+/// The node's Yugen verifier configuration (plan §2.12: `yugen.b_plan`, the regtest-only
+/// `yugen.test_stub_proofs`), set once at startup before the first block is verified.
+static CONFIG: OnceLock<(RootConfig, bool)> = OnceLock::new();
+
+/// Sets the root verification (koganyd itself, with the verifying plan) and the regtest-only stub
+/// proofs switch for every block verification. The first call wins; returns whether it was this
+/// one. Unconfigured, root verification is koganyd's own binary without a plan (every root a
+/// failure, never a verdict) and stub proofs are off.
+// Wired with the node's `yugen` configuration section (plan §2.12, packages Y10/Y11).
+#[allow(dead_code)]
+pub fn configure(root: RootConfig, stub_proofs: bool) -> bool {
+    CONFIG.set((root, stub_proofs)).is_ok()
+}
+
+fn config() -> &'static (RootConfig, bool) {
+    CONFIG.get_or_init(|| {
+        let root = RootConfig::own_binary(None).unwrap_or(RootConfig {
             program: std::path::PathBuf::new(),
             prefix_args: Vec::new(),
             plan: None,
-        }))
+        });
+        (root, false)
     })
+}
+
+/// The node's leaf and bundle verifiers and their verified-proof cache (Y5), shared by every
+/// block verification.
+fn verifiers() -> &'static Verifiers {
+    static VERIFIERS: OnceLock<Verifiers> = OnceLock::new();
+    VERIFIERS.get_or_init(|| Verifiers::new(Config::new(config().0.clone())))
 }
 
 /// A Yugen refusal as the block verifier reports it (M5-D7: proof-dependent, never a verdict).
@@ -215,6 +233,203 @@ where
         };
     }
     first.map_or(Ok(()), Err)
+}
+
+/// kogany (Yugen M5, package Y8): adds every record output of the block's bundles, as if every
+/// record applied, to the block's own outputs the transaction verifier reads, and returns their
+/// outpoints (the caller removes them again before the block goes to the state).
+///
+/// Four-part check (AGENTS.md rule 4): ycashd creates a bundle's record outputs in the coins
+/// view at the bundle's place (`ConnectBundleCoins`), so a later transaction of the same block
+/// spends one like any earlier output (ycash6 `src/yugen/state.cpp:676` at `upgrade/yugen`
+/// `2e17f797b`). Zakura's semantic verifier looks up a spend in the block's outputs
+/// (`new_ordered_outputs`, from `tx.outputs()` only) or waits for the parent's, and a record
+/// output is in neither. So the adaptation is: the semantic verifier sees every record output
+/// (its scripts and values are in the bundle), and the contextual check, which knows the
+/// applied mask, admits a spend only of a record output the bundle created (a skipped record's
+/// is missing there, as in ycashd). Rung: no new rule.
+pub fn add_record_outputs(
+    network: &Network,
+    height: Height,
+    block: &Block,
+    transaction_hashes: &[zakura_chain::transaction::Hash],
+    outputs: &mut std::collections::HashMap<
+        zakura_chain::transparent::OutPoint,
+        zakura_chain::transparent::OrderedUtxo,
+    >,
+) -> Vec<zakura_chain::transparent::OutPoint> {
+    use zakura_chain::{amount::Amount, transparent};
+    let mut added = Vec::new();
+    if !network.is_yugen_active(height) {
+        return added;
+    }
+    for (tx_index, (tx, txid)) in block
+        .transactions
+        .iter()
+        .zip(transaction_hashes)
+        .enumerate()
+    {
+        let Some(field) = tx.yugen() else { continue };
+        if !field.is_bundle() {
+            continue;
+        }
+        let Ok(bundle) = kogany_yugen::bundle::decode(&field.transfer) else {
+            continue;
+        };
+        let all = vec![true; bundle.records.len()];
+        for (index, output) in kogany_yugen::bundle::record_outputs(&bundle, &all)
+            .into_iter()
+            .enumerate()
+        {
+            let Some((value, script)) = output else {
+                continue;
+            };
+            let (Ok(index), Some(value)) = (
+                u32::try_from(index),
+                i64::try_from(value)
+                    .ok()
+                    .and_then(|v| Amount::try_from(v).ok()),
+            ) else {
+                continue;
+            };
+            let outpoint = transparent::OutPoint { hash: *txid, index };
+            if outputs.contains_key(&outpoint) {
+                continue;
+            }
+            outputs.insert(
+                outpoint,
+                transparent::OrderedUtxo::new(
+                    transparent::Output {
+                        value,
+                        lock_script: transparent::Script::new(&script),
+                    },
+                    height,
+                    tx_index,
+                ),
+            );
+            added.push(outpoint);
+        }
+    }
+    added
+}
+
+/// A proof-dependent Yugen refusal with ycashd's score (M5-D7: corruption possible).
+fn possible(reason: &'static str, score: u32) -> BlockError {
+    BlockError::Transaction(TransactionError::YugenRejected {
+        reason,
+        score,
+        corruption_possible: true,
+    })
+}
+
+/// kogany (Yugen M5, package Y8): §15.6 B5 and §16.2 W1, a block's bundle proofs from its
+/// sidecar, verified in-process (M5-D1; System B's root by koganyd itself, M5-D2).
+///
+/// Four-part check (AGENTS.md rule 4): ycashd takes each bundle's two proofs from the block's
+/// sidecar (`bad-yugen-bundle-proofs-missing`, `-proof-count`, `bad-yugen-proof-too-long`, all
+/// body-replaceable), verifies them through `yugen-leafverify bundle` with every transfer
+/// applied, refuses as a verdict only when the helper confirmed the proofs are the ones the
+/// bundle commits to (`bad-yugen-bundle-proof`, else `-proof-unbound`, review H-1), and
+/// refuses a sidecar entry no bundle used (`bad-yugen-sidecar-entry`) (ycash6
+/// `src/yugen/state.cpp:950-976,1000` at `upgrade/yugen` `2e17f797b`). Zakura's semantic
+/// verifier knows no sidecar rule. So the adaptation is this stage beside the leaves' proofs;
+/// B5 does not depend on the applied mask, and the rules that do (the masked pay, the deposit
+/// scripts, the record run, W5, the skipped fees) are contextual
+/// (`zakura_state::check::yugen::bundle_block_rules`). Rung: no new rule.
+///
+/// A bundle that does not decode is left to the structural rules (ycashd's verdict). The proof
+/// store fallback of ycashd (a bundle's proofs relayed before the block) is the mempool's
+/// (package Y9): a block's own sidecar carries every bundle's proofs here.
+pub async fn verify_bundle_proofs(
+    network: &Network,
+    height: Height,
+    block: &Block,
+) -> Result<(), BlockError> {
+    let Some(activation) = network.yugen_activation_height() else {
+        return Ok(());
+    };
+    if !network.is_yugen_active(height) {
+        return Ok(());
+    }
+    let branch_id = NetworkUpgrade::current(network, height)
+        .branch_id_on(network)
+        .map(u32::from)
+        .unwrap_or_default();
+    let net = network_byte(network);
+    let stub = config().1 && network.kind() == NetworkKind::Regtest;
+    let entries = &block.yugen_proofs.entries;
+    let mut used = 0usize;
+    let mut inputs = Vec::new();
+    for tx in &block.transactions {
+        let Some(field) = tx.yugen() else { continue };
+        if !field.is_bundle() || kogany_yugen::bundle::decode(&field.transfer).is_err() {
+            continue;
+        }
+        let txid = tx.hash();
+        let Some(entry) = entries.iter().find(|e| e.txid == txid) else {
+            return Err(possible("bad-yugen-bundle-proofs-missing", 10));
+        };
+        used += 1;
+        let [proof_a, proof_b] = entry.proofs.as_slice() else {
+            return Err(possible("bad-yugen-bundle-proof-count", 100));
+        };
+        let max = kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX;
+        if [proof_a, proof_b]
+            .iter()
+            .any(|p| p.is_empty() || u64::try_from(p.len()).unwrap_or(u64::MAX) > max)
+        {
+            return Err(possible("bad-yugen-proof-too-long", 100));
+        }
+        inputs.push(BundleInput {
+            bundle: field.transfer.clone(),
+            height: height.0,
+            branch_id,
+            network: net,
+            activation: activation.0,
+            mode: 0,
+            proof_a: proof_a.clone(),
+            proof_b: proof_b.clone(),
+            check_proofs: true,
+            stub,
+            applied: None,
+        });
+    }
+    // CPU-heavy: each bundle on a blocking thread (root verifications take one slot at a time,
+    // M5-D2); the first refusal in block order is reported, as ycashd's loop reports it.
+    let tasks: Vec<_> = inputs
+        .into_iter()
+        .map(|input| {
+            tokio::task::spawn_blocking(move || verifiers().verify_bundle(&input, Context::Block))
+        })
+        .collect();
+    let mut first = None;
+    for task in tasks {
+        let outcome = task.await;
+        if first.is_some() {
+            continue;
+        }
+        first = match outcome {
+            Ok(Outcome::Accept(_)) => None,
+            Ok(Outcome::Reject(reject)) if reject.proofs_bound => {
+                Some(BlockError::Transaction(TransactionError::YugenRejected {
+                    reason: "bad-yugen-bundle-proof",
+                    score: 100,
+                    corruption_possible: false,
+                }))
+            }
+            Ok(Outcome::Reject(_)) => Some(possible("bad-yugen-bundle-proof-unbound", 100)),
+            Ok(Outcome::Failure(_)) | Err(_) => {
+                Some(not_a_verdict(kogany_yugen::verify::VERIFIER_FAILED))
+            }
+        };
+    }
+    if let Some(error) = first {
+        return Err(error);
+    }
+    if used != entries.len() {
+        return Err(possible("bad-yugen-sidecar-entry", 100));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -380,6 +595,72 @@ mod tests {
         // Below activation nothing is read.
         assert_eq!(
             outcome(verify_leaf_proofs(&network, Height(31), &block, state(None, false)).await),
+            None
+        );
+    }
+    /// Package Y8: W5 counts each bundle's bytes and its sidecar proofs as ycash6's vector
+    /// does; B5 reads the bundle's proofs from the sidecar, and a stripped sidecar or an extra
+    /// entry is body-replaceable, never a verdict.
+    #[tokio::test]
+    async fn bundle_proofs_come_from_the_sidecar() {
+        let network = network();
+        let doc: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../testdata/yugen/yv/blocks.json"),
+            )
+            .expect("read"),
+        )
+        .expect("JSON");
+        let block = vector_block();
+        let (mut weight, mut bytes) = (0u64, 0u64);
+        for tx in &block.transactions {
+            let Some(field) = tx.yugen() else { continue };
+            if !field.is_bundle() {
+                continue;
+            }
+            let size = tx.zcash_serialized_size() as u64;
+            let proofs: u64 = block
+                .yugen_proofs
+                .entries
+                .iter()
+                .filter(|e| e.txid == tx.hash())
+                .flat_map(|e| e.proofs.iter())
+                .map(|p| p.len() as u64)
+                .sum();
+            weight += size + proofs;
+            bytes += size;
+        }
+        assert_eq!(weight, doc["blocks"][0]["w5_weight"].as_u64().unwrap());
+        assert_eq!(bytes, doc["blocks"][0]["w5_bytes"].as_u64().unwrap());
+
+        let mut stripped = block.clone();
+        stripped.yugen_proofs = YugenSidecar::default();
+        assert_eq!(
+            outcome(verify_bundle_proofs(&network, Height(40), &stripped).await),
+            Some(("bad-yugen-bundle-proofs-missing", 10, true))
+        );
+        let mut extra = block.clone();
+        extra.yugen_proofs.entries.push(YugenProofEntry {
+            txid: block.transactions[0].hash(),
+            proofs: vec![vec![1], vec![2]],
+        });
+        let extra = outcome(verify_bundle_proofs(&network, Height(40), &extra).await);
+        assert!(
+            matches!(
+                extra,
+                Some((_, _, true)) | Some(("bad-yugen-bundle-proof", 100, false))
+            ),
+            "{extra:?}"
+        );
+        // The vector's proofs are not proofs of its statement: refused, a verdict only when
+        // they are the proofs the bundle commits to.
+        let full = outcome(verify_bundle_proofs(&network, Height(40), &block).await);
+        // (ycash6's corpus proofs do not hash to the committed proof hashes: unbound.)
+        assert_eq!(full, Some(("bad-yugen-bundle-proof-unbound", 100, true)));
+        // Before Yugen nothing reads the sidecar.
+        assert_eq!(
+            outcome(verify_bundle_proofs(&network, Height(31), &stripped).await),
             None
         );
     }
