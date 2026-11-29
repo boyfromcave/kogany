@@ -14,6 +14,7 @@
 //! - [`caps`]: the ratchet value cap and the window's gross cap (Y7).
 //! - [`bundle`]: bundle decoding and the B0 – B9 decisions (Y8).
 //! - [`tree`]: the incremental note-tree frontier (Y6, M5-D6).
+//! - [`state`]: the pool state, its stored forms and a block's transition (Y6, M5-D5).
 //! - [`cache`]: the verified-proof cache shared by the mempool and block verifiers (Y5).
 //! - [`verify`]: the linked verifiers, System B's root through a child process (Y5, M5-D2).
 
@@ -35,6 +36,7 @@ pub mod kind;
 pub mod leaf;
 pub mod params;
 pub mod reject;
+pub mod state;
 pub mod tree;
 pub mod verify;
 pub mod weight;
