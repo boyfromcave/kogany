@@ -7,8 +7,10 @@ Verdicts are compared by class, not by reason string.
 
 The vector files beside this file are byte-identical copies of `yugen-spec` `e93f977` `vectors/`
 (`PIN` lists their SHA-256; `crates/kogany-yugen/tests/vectors_pin.rs` checks them). Vectors exported by
-ycash6 (package YV, `transactions.json` and `blocks.json`) are copied byte for byte into `yv/` with their own
-`yv/PIN` (checked by the same test file; `crates/zakura-chain/tests/yugen_vectors.rs` replays them).
+ycash6 (package YV: `transactions.json`, `blocks.json`, `verifier.json`) are copied byte for byte into `yv/` with
+their own `yv/PIN` and ycash6's own `SHA256SUMS` (checked by the same test file and by
+`crates/kogany-yugen/tests/verifier_corpus.rs`, which replays `verifier.json`; `crates/zakura-chain/tests/yugen_vectors.rs`
+replays the transactions and blocks).
 
 | ycash6 gtest | kogany package | Rust test | State |
 |---|---|---|---|
@@ -31,8 +33,8 @@ ycash6 (package YV, `transactions.json` and `blocks.json`) are copied byte for b
 | `Yugen.DoubleSpendBlockIsAVerdict` | Y7 | — | pending |
 | `Yugen.HelperFailureRetriesAreBounded` | Y4, Y5 | — | pending |
 | `Yugen.BundleTrialWritesNoProofFile` | Y4 (no proof files: the counterpart asserts a trial verification writes no state) | — | pending |
-| `Yugen.BundleMalformedAcceptIsAHelperFailure` | Y5 | — | pending |
-| `Yugen.BundleCacheKeyHasVerifierOptions` | Y5 | — | pending |
+| `Yugen.BundleMalformedAcceptIsAHelperFailure` | Y5 (in-process there is no ACCEPT document to parse; the counterpart: a panic in a linked crate is a failure, never a verdict) | `kogany-yugen` `verify::tests::a_panic_is_a_failure_never_a_verdict` | done |
+| `Yugen.BundleCacheKeyHasVerifierOptions` | Y5 | `kogany-yugen` `cache::tests::bundle_cache_key_has_verifier_options` | done |
 | `Yugen.BundleEnvelopeIsFixed` | Y3 | `kogany-yugen` `tests/structure.rs` `bundle_envelope_is_fixed` | done |
 | `Yugen.BundleVectors` | Y8 | — | pending |
 | `Yugen.BundleVbRecordsConnect` | Y8 | — | pending |

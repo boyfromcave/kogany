@@ -3,3 +3,4 @@
 # sha256  kogany-path  ycash6-path
 aba73afb3f12c0e288c945a977748cf4ebd6290df6817331af60dfde37e53715  testdata/yugen/yv/transactions.json  src/gtest/data/yugen-vectors/transactions.json
 4454e09617c22ae8995f3ac62b4fb6c88813b14b27f70941d43e50979e833863  testdata/yugen/yv/blocks.json  src/gtest/data/yugen-vectors/blocks.json
+b879c348a4e2fc0a7e40739e876f7bb727f342c69fc23e4a4f05d704230254b1  testdata/yugen/yv/verifier.json  src/gtest/data/yugen-vectors/verifier.json

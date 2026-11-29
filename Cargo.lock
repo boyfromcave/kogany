@@ -1943,6 +1943,7 @@ dependencies = [
  "insta",
  "kogany-rpc",
  "kogany-vault",
+ "kogany-yugen",
  "libc",
  "metrics",
  "pin-project",

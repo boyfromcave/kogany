@@ -110,7 +110,7 @@ ycash = ["zakura-chain/ycash", "zakura-consensus/ycash", "zakura-header-chain/yc
 
 # kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
 # the vault line's exactly.
-yugen = ["ycash", "zakura-chain/yugen", "zakura-consensus/yugen", "zakura-network/yugen", "zakura-rpc/yugen", "zakura-state/yugen", "kogany-rpc/yugen"]
+yugen = ["ycash", "zakura-chain/yugen", "zakura-consensus/yugen", "zakura-network/yugen", "zakura-rpc/yugen", "zakura-state/yugen", "kogany-rpc/yugen", "dep:kogany-yugen"]
 
 # The indexer gRPC server, started when `rpc.indexer_listen_addr` is configured
 indexer-rpc = ["zakura-rpc/indexer-rpc"]
@@ -183,6 +183,8 @@ zakura-network = { path = "../zakura-network", version = "11.0.0-rc0" }
 zakura-node-services = { path = "../zakura-node-services", version = "5.0.1-rc0" }
 zakura-rpc = { path = "../zakura-rpc", version = "13.0.1-rc0", default-features = false }
 kogany-rpc = { path = "../kogany-rpc" }
+# kogany (Yugen M5): the root verifier's child-process subcommand (M5-D2), behind `yugen`.
+kogany-yugen = { path = "../kogany-yugen", optional = true }
 zakura-state = { path = "../zakura-state", version = "12.0.0-rc0" }
 zakura-script = { path = "../zakura-script", version = "5.0.1-rc0" }
 zcash_script = { workspace = true }
