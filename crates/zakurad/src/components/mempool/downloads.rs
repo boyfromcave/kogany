@@ -94,7 +94,7 @@ type TaskResult = Result<
 
 fn peer_source_from_queue_source(source: &QueueSource) -> Option<zn::PeerSource> {
     match source {
-        QueueSource::LegacySocket(_) => None,
+        QueueSource::LegacySocket(addr) => Some(zn::PeerSource::LegacySocket((*addr).into())),
         QueueSource::Zakura(peer_id) => zn::zakura::ZakuraPeerId::new(peer_id.clone())
             .ok()
             .map(zn::PeerSource::Zakura),
@@ -684,10 +684,9 @@ where
                     let retry_req = inv_announced.then(|| req.clone());
                     let response = network.clone().oneshot(req).await;
                     // Ycash: a `notfound` for an announced id is retried once after a short
-                    // delay, as ycashd re-requests from its advertiser. A legacy download is
-                    // routed by the inventory registry, which can lag the `inv` that queued it,
-                    // so the first request can reach a peer without the tx; by the retry the
-                    // advertiser is registered. Otherwise the id waits for the crawler.
+                    // delay, as ycashd re-requests from its advertiser. The peer set names the
+                    // advertiser first, and leaves it out of the retry once it answered
+                    // `notfound`. Otherwise the id waits for the crawler.
                     #[cfg(feature = "ycash")]
                     let response = match (response, retry_req) {
                         (Err(e), Some(retry_req)) if is_not_found_response(&e) => {
@@ -1494,7 +1493,13 @@ mod tests {
         });
         let (first, first_at) = network_rx.recv().await.expect("first request");
         let (second, second_at) = network_rx.recv().await.expect("retried request");
-        assert_eq!(first, zn::Request::TransactionsById(HashSet::from([txid])));
+        assert_eq!(
+            first,
+            zn::Request::TransactionsByIdFrom {
+                ids: HashSet::from([txid]),
+                source: zn::PeerSource::LegacySocket(advertiser.into()),
+            }
+        );
         assert_eq!(first, second, "the same request is sent again");
         assert!(second_at - first_at >= NOTFOUND_RETRY_DELAY);
         poll_task.abort();

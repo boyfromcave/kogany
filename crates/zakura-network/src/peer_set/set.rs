@@ -145,6 +145,119 @@ use crate::{
     BannedIps, BoxError, Config, PeerError, PeerSocketAddr, PeerSource, SharedPeerError,
 };
 
+use tx_retry::{Retry, TxAnnouncers};
+
+/// One alternate announcer for each active legacy transaction download.
+pub(super) mod tx_retry {
+    use crate::{PeerSocketAddr, PeerSource, Request, Response, SharedPeerError};
+    use futures::future::BoxFuture;
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+    use tokio::sync::oneshot;
+    use zakura_chain::transaction::UnminedTxId;
+
+    #[derive(Clone, Default, Debug)]
+    pub(in crate::peer_set) struct TxAnnouncers(Arc<Mutex<HashMap<UnminedTxId, Sources>>>);
+
+    #[derive(Debug)]
+    struct Sources {
+        first: PeerSocketAddr,
+        alternate: Option<PeerSocketAddr>,
+    }
+
+    impl Sources {
+        fn observe(&mut self, peer: PeerSocketAddr) {
+            if peer != self.first {
+                self.alternate.get_or_insert(peer);
+            }
+        }
+    }
+
+    impl TxAnnouncers {
+        /// Observe the wire announcement before mempool duplicate suppression.
+        pub(in crate::peer_set) fn observe(&self, request: &Request) {
+            if let Request::AdvertiseTransactionIds(ids, Some(PeerSource::LegacySocket(peer))) =
+                request
+            {
+                let mut active = self.0.lock().expect("announcer map lock is not poisoned");
+                // Large inventory messages need only one lookup per active download.
+                if active.len() < ids.len() {
+                    for (id, sources) in active.iter_mut() {
+                        if ids.contains(id) {
+                            sources.observe(*peer);
+                        }
+                    }
+                } else {
+                    for id in ids {
+                        if let Some(sources) = active.get_mut(id) {
+                            sources.observe(*peer);
+                        }
+                    }
+                }
+            }
+        }
+
+        pub(in crate::peer_set) fn begin(
+            &self,
+            id: UnminedTxId,
+            first: PeerSocketAddr,
+            source: Option<PeerSocketAddr>,
+        ) -> Option<Download> {
+            let mut active = self.0.lock().expect("announcer map lock is not poisoned");
+            if let std::collections::hash_map::Entry::Vacant(entry) = active.entry(id) {
+                entry.insert(Sources {
+                    first,
+                    alternate: source.filter(|addr| *addr != first),
+                });
+                Some(Download {
+                    active: self.clone(),
+                    id,
+                })
+            } else {
+                None
+            }
+        }
+    }
+
+    /// Dropping the original caller (including on timeout) removes its entry.
+    pub(in crate::peer_set) struct Download {
+        active: TxAnnouncers,
+        pub(in crate::peer_set) id: UnminedTxId,
+    }
+
+    impl Download {
+        pub(in crate::peer_set) fn alternate(&self) -> Option<PeerSocketAddr> {
+            self.active
+                .0
+                .lock()
+                .expect("announcer map lock is not poisoned")
+                .get(&self.id)?
+                .alternate
+        }
+    }
+
+    impl Drop for Download {
+        fn drop(&mut self) {
+            self.active
+                .0
+                .lock()
+                .expect("announcer map lock is not poisoned")
+                .remove(&self.id);
+        }
+    }
+
+    pub(in crate::peer_set) type PeerResponse =
+        BoxFuture<'static, Result<Response, SharedPeerError>>;
+
+    pub(in crate::peer_set) struct Retry {
+        pub download: Download,
+        pub first: PeerSocketAddr,
+        pub reply: oneshot::Sender<PeerResponse>,
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -226,6 +339,8 @@ where
     /// Provides new and deleted peer [`Change`]s to the peer set,
     /// via the [`Discover`] trait implementation.
     discover: D,
+    pub(super) tx_announcers: TxAnnouncers,
+    pub(super) tx_retry_sender: Option<tokio_mpsc::Sender<Retry>>,
 
     /// A channel that asks the peer crawler task to connect to more peers.
     demand_signal: mpsc::Sender<MorePeers>,
@@ -416,6 +531,8 @@ where
         #[cfg(feature = "ycash")]
         let (find_inv_tx, find_inv_rx) = tokio_mpsc::unbounded_channel();
         Self {
+            tx_announcers: TxAnnouncers::default(),
+            tx_retry_sender: None,
             // New peers
             discover,
             demand_signal,
@@ -1438,6 +1555,8 @@ where
     ///
     /// A transaction request whose advertisers are all busy waits for one of them instead, see
     /// [`Self::route_held_tx_requests`]. Another peer usually doesn't have the transaction yet.
+    /// The peer a transaction request names as the advert's sender counts as an advertiser, see
+    /// [`Self::tx_request_source`].
     ///
     /// If all ready peers are missing the inventory,
     /// returns a synthetic [`NotFoundRegistry`](PeerError::NotFoundRegistry) error.
@@ -1448,9 +1567,11 @@ where
         req: Request,
         hash: InventoryHash,
     ) -> <Self as tower::Service<Request>>::Future {
+        let tx_source = self.tx_request_source(&req, hash);
         let advertising_peer_list = self
             .inventory_registry
             .advertising_peers(hash)
+            .chain(tx_source.as_ref())
             .filter(|&addr| self.ready_services.contains_key(addr))
             .copied()
             .collect();
@@ -1485,6 +1606,7 @@ where
                 )),
                 _ => None,
             };
+            let download = self.track_transaction(&req, hash, peer);
             let fut = svc.call(req);
             self.push_unready(peer, svc);
             if let Some((request_id, peer, hash, started)) = trace_context {
@@ -1503,12 +1625,12 @@ where
                 }
                 .boxed();
             }
-            return fut.map_err(Into::into).boxed();
+            return self.transaction_response(peer, download, fut);
         }
 
         if !matches!(hash, InventoryHash::Block(_))
             && self.held_tx_requests.len() < MAX_HELD_TX_REQUESTS
-            && self.has_busy_advertiser(hash)
+            && self.has_busy_advertiser(hash, tx_source)
         {
             return self.hold_tx_request(req, hash);
         }
@@ -1578,6 +1700,7 @@ where
                 )),
                 _ => None,
             };
+            let download = self.track_transaction(&req, hash, peer);
             let fut = svc.call(req);
             self.push_unready(peer, svc);
             if let Some((request_id, peer, hash, started)) = trace_context {
@@ -1596,7 +1719,7 @@ where
                 }
                 .boxed();
             }
-            return fut.map_err(Into::into).boxed();
+            return self.transaction_response(peer, download, fut);
         }
 
         // Split the synthetic registry-miss by cause so a stall can be diagnosed (the two collapse
@@ -1635,17 +1758,138 @@ where
         .boxed()
     }
 
-    /// Returns true if a peer that advertised `hash` is busy with a request.
-    fn has_busy_advertiser(&self, hash: InventoryHash) -> bool {
+    fn track_transaction(
+        &self,
+        request: &Request,
+        hash: InventoryHash,
+        peer: PeerSocketAddr,
+    ) -> Option<tx_retry::Download> {
+        let id = hash.unmined_tx_id()?;
+        let alternate = self
+            .tx_request_source(request, hash)
+            .filter(|addr| *addr != peer)
+            .or_else(|| {
+                self.inventory_registry
+                    .advertising_peers(hash)
+                    .copied()
+                    .find(|addr| *addr != peer)
+            });
+        self.tx_announcers.begin(id, peer, alternate)
+    }
+
+    /// Keep the original response deadline while trying one more known announcer.
+    fn transaction_response(
+        &self,
+        peer: PeerSocketAddr,
+        download: Option<tx_retry::Download>,
+        fut: <LoadTrackedClient as Service<Request>>::Future,
+    ) -> <Self as Service<Request>>::Future {
+        if let (Some(download), Some(retries)) = (download, &self.tx_retry_sender) {
+            let retries = retries.clone();
+            return async move {
+                let error = match fut.await {
+                    Err(error) if error.transaction_source_failed() => error,
+                    result => return result.map_err(Into::into),
+                };
+                let (reply, response) = tokio::sync::oneshot::channel();
+                if retries
+                    .try_send(Retry {
+                        download,
+                        first: peer,
+                        reply,
+                    })
+                    .is_ok()
+                {
+                    if let Ok(second) = response.await {
+                        return second.await.map_err(Into::into);
+                    }
+                }
+                Err(error.into())
+            }
+            .boxed();
+        }
+        fut.map_err(Into::into).boxed()
+    }
+
+    pub(super) fn poll_transaction_retries(
+        &mut self,
+        cx: &mut Context<'_>,
+        retries: &mut tokio_mpsc::Receiver<Retry>,
+    ) -> Result<(), BoxError> {
+        while let Poll::Ready(Some(retry)) = retries.poll_recv(cx) {
+            if retry.reply.is_closed() {
+                continue;
+            }
+            let _ = self.inventory_registry.poll_inventory(cx)?;
+            let id = retry.download.id;
+            let hash = InventoryHash::from(id);
+            let alternate = retry.download.alternate().filter(|peer| {
+                !self
+                    .inventory_registry
+                    .missing_peers(hash)
+                    .any(|missing| missing == peer)
+            });
+            let candidates = self
+                .inventory_registry
+                .advertising_peers(hash)
+                .copied()
+                .chain(alternate)
+                .filter(|peer| *peer != retry.first && self.ready_services.contains_key(peer))
+                .collect();
+            if let Some(peer) = self.select_p2c_peer_from_list(&candidates) {
+                if let Some(mut svc) = self.take_ready_service(&peer) {
+                    let future = svc.call(Request::TransactionsById([id].into()));
+                    self.push_unready(peer, svc);
+                    // Maintenance already polled the peers. Arm readiness for this connection.
+                    cx.waker().wake_by_ref();
+                    let _ = retry.reply.send(future.boxed());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns the legacy peer that a transaction request names as the sender of its advert,
+    /// unless that peer has since said it is missing `hash`.
+    ///
+    /// The mempool learns of an advert from the peer's message, and the inventory registry learns
+    /// of it from a separate channel, so a request can arrive before the registry lists its
+    /// sender. That sender is an advertiser like any other: routing picks it at random among the
+    /// ready advertisers, and a request waits for it while it is busy.
+    ///
+    /// # Security
+    ///
+    /// A peer that answered `notfound` is not named again, so a peer can't hold a request it
+    /// won't answer, and no doomed request is routed to it.
+    fn tx_request_source(&self, req: &Request, hash: InventoryHash) -> Option<PeerSocketAddr> {
+        let Request::TransactionsByIdFrom {
+            source: PeerSource::LegacySocket(addr),
+            ..
+        } = req
+        else {
+            return None;
+        };
+        let missing = self
+            .inventory_registry
+            .missing_peers(hash)
+            .any(|missing| missing == addr);
+        (!missing).then_some(*addr)
+    }
+
+    /// Returns true if a peer that advertised `hash`, or the request's `tx_source`, is busy with a
+    /// request.
+    fn has_busy_advertiser(&self, hash: InventoryHash, tx_source: Option<PeerSocketAddr>) -> bool {
         self.inventory_registry
             .advertising_peers(hash)
+            .chain(tx_source.as_ref())
             .any(|addr| self.cancel_handles.contains_key(addr))
     }
 
-    /// Returns true if a peer that advertised `hash` is ready.
-    fn has_ready_advertiser(&self, hash: InventoryHash) -> bool {
+    /// Returns true if a peer that advertised `hash`, or the request's `tx_source`, is ready.
+    fn has_ready_advertiser(&self, hash: InventoryHash, tx_source: Option<PeerSocketAddr>) -> bool {
         self.inventory_registry
             .advertising_peers(hash)
+            .chain(tx_source.as_ref())
             .any(|addr| self.ready_services.contains_key(addr))
     }
 
@@ -1676,7 +1920,7 @@ where
 
     /// Routes the transaction requests held for busy advertisers that can go now. The peer set's
     /// owner calls this after routing each new request, so a waiting request never takes a peer
-    /// from it, and when no new request is waiting.
+    /// from it. It also calls this when no new request can be routed.
     ///
     /// A held request goes to its advertiser once one is ready. Once it has waited
     /// [`TX_ADVERTISER_WAIT`], or no advertiser is connected, it is routed as if no peer had
@@ -1704,8 +1948,13 @@ where
                 continue;
             }
 
-            let to_advertiser = self.has_ready_advertiser(held.hash);
-            if !to_advertiser && held.deadline > now && self.has_busy_advertiser(held.hash) {
+            // Read again for each pass: the source may have said `notfound` since.
+            let tx_source = self.tx_request_source(&held.req, held.hash);
+            let to_advertiser = self.has_ready_advertiser(held.hash, tx_source);
+            if !to_advertiser
+                && held.deadline > now
+                && self.has_busy_advertiser(held.hash, tx_source)
+            {
                 // Every request waits as long, so the oldest has the earliest deadline.
                 next_deadline.get_or_insert(held.deadline);
                 self.held_tx_requests.push_back(held);
