@@ -845,6 +845,9 @@ impl From<zcash_protocol::consensus::NetworkUpgrade> for NetworkUpgrade {
             zcash_protocol::consensus::NetworkUpgrade::Sapling => Self::Sapling,
             zcash_protocol::consensus::NetworkUpgrade::Ycash => Self::Ycash,
             zcash_protocol::consensus::NetworkUpgrade::Vault => Self::Vault,
+            // Placeholder until kogany has NetworkUpgrade::Yugen (Yugen M5 Y2): never reached for an
+            // activation height, `Parameters::activation_height` answers `None` for Yugen first.
+            zcash_protocol::consensus::NetworkUpgrade::Yugen => Self::Vault,
             zcash_protocol::consensus::NetworkUpgrade::Blossom => Self::Blossom,
             zcash_protocol::consensus::NetworkUpgrade::Heartwood => Self::Heartwood,
             zcash_protocol::consensus::NetworkUpgrade::Canopy => Self::Canopy,
