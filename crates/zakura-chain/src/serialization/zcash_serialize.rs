@@ -10,6 +10,13 @@ use super::{AtLeastOne, CompactSizeMessage};
 /// This value is used to calculate safe preallocation limits for some types
 pub const MAX_PROTOCOL_MESSAGE_LEN: usize = 2 * 1024 * 1024;
 
+/// kogany (Yugen M5, Y4): the largest P2P message a Ycash peer may send, 4 MiB + 256 KiB (ycash6
+/// `MAX_PROTOCOL_MESSAGE_LENGTH`, `src/net.h`): a block of 2,000,000 bytes with a proof
+/// sidecar up to the W3 weight of 4,000,000 bytes fits. It bounds a whole message body in the
+/// Zcash P2P codec; [`MAX_PROTOCOL_MESSAGE_LEN`] still bounds each count and byte string inside
+/// one (a block's transactions stay under `MAX_BLOCK_BYTES`).
+pub const MAX_YCASH_PROTOCOL_MESSAGE_LEN: usize = 4 * 1024 * 1024 + 256 * 1024;
+
 /// The maximum number of block headers in a single `headers` protocol message.
 ///
 /// <https://zips.z.cash/protocol/protocol.pdf#page=108>

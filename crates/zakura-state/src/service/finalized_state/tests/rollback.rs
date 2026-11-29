@@ -545,6 +545,7 @@ pub(super) fn child_block(parent: &Block, transactions: Vec<Arc<Transaction>>) -
     Arc::new(Block {
         header: Arc::new(header),
         transactions,
+        yugen_proofs: Default::default(),
     })
 }
 
@@ -589,6 +590,7 @@ fn sprout_joinsplit_tx() -> Arc<Transaction> {
             sig: zakura_chain::primitives::ed25519::Signature::from([0; 64]),
         })),
         sapling_shielded_data: None,
+        yugen: None,
     })
 }
 

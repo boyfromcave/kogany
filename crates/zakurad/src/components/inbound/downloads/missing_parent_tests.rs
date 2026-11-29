@@ -67,6 +67,7 @@ fn with_parent(block: &Block, parent: block::Hash) -> Arc<Block> {
     Arc::new(Block {
         header: Arc::new(header),
         transactions: block.transactions.clone(),
+        yugen_proofs: Default::default(),
     })
 }
 
@@ -78,6 +79,7 @@ fn sibling_of(block: &Block, nonce_byte: u8) -> Arc<Block> {
     Arc::new(Block {
         header: Arc::new(header),
         transactions: block.transactions.clone(),
+        yugen_proofs: Default::default(),
     })
 }
 

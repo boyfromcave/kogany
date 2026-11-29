@@ -320,6 +320,7 @@ fn mock_transparent_transaction(
             expiry_height,
             joinsplit_data: None,
             sapling_shielded_data: None,
+            yugen: None,
         },
         5 => Transaction::V5 {
             inputs,

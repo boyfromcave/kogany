@@ -325,6 +325,7 @@ fn build_block(
     Ok(Block {
         header: Arc::new(header),
         transactions,
+        yugen_proofs: Default::default(),
     })
 }
 

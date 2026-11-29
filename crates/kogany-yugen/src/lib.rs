@@ -9,7 +9,8 @@
 //! - [`params`]: the upgrade's identity (branch ID, version group) and the pinned revisions.
 //! - [`kind`]: leaf or bundle, from the committed bytes (Y3).
 //! - [`leaf`], [`envelope`]: the structural leaf and envelope rules (Y3).
-//! - [`weight`]: W2 – W5 (Y4, Y7, Y8).
+//! - [`reject`]: a refusal's reason and class (verdict or corruption possible, M5-D7).
+//! - [`weight`]: W3 (Y4) and W5 (Y8); W2 is the stock block size limit.
 //! - [`caps`]: the ratchet value cap and the window's gross cap (Y7).
 //! - [`bundle`]: bundle decoding and the B0 – B9 decisions (Y8).
 //! - [`tree`]: the incremental note-tree frontier (Y6, M5-D6).
@@ -33,6 +34,7 @@ pub mod envelope;
 pub mod kind;
 pub mod leaf;
 pub mod params;
+pub mod reject;
 pub mod tree;
 pub mod verify;
 pub mod weight;

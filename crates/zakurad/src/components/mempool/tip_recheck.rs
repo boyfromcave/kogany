@@ -344,6 +344,7 @@ mod tests {
             expiry_height: Height(expiry),
             joinsplit_data: None,
             sapling_shielded_data: None,
+            yugen: None,
         };
         let spent = transparent::Output {
             value: Amount::try_from(200_000).expect("a valid amount"),

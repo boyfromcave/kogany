@@ -41,6 +41,7 @@ impl CandidateId {
         let bytes = Block {
             header: Arc::new(header),
             transactions: block.transactions.clone(),
+            yugen_proofs: Default::default(),
         }
         .zcash_serialize_to_vec()
         .expect("serialization to memory cannot fail");

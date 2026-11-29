@@ -1423,6 +1423,7 @@ fn local_genesis_nu6_3_activation_has_satisfiable_lockbox_rule() -> Result<(), R
             .header
             .clone(),
         transactions: vec![Arc::new(coinbase)],
+        yugen_proofs: Default::default(),
     };
     let expected_block_subsidy = block_subsidy(height, &network, None)
         .expect("the local activation height has a block subsidy");
@@ -1601,6 +1602,7 @@ fn funding_stream_validation_failure() -> Result<(), Report> {
                 expiry_height: Height(0),
                 joinsplit_data: None,
                 sapling_shielded_data: None,
+                yugen: None,
             }
         })
         .unwrap();
@@ -1610,6 +1612,7 @@ fn funding_stream_validation_failure() -> Result<(), Report> {
     let block = Block {
         header: block.header.clone(),
         transactions,
+        yugen_proofs: Default::default(),
     };
 
     // Validate it
@@ -3357,6 +3360,7 @@ mod zip218_shielded_action_limits {
             expiry_height: Height(100),
             joinsplit_data: joinsplit_data.map(Box::new),
             sapling_shielded_data: None,
+            yugen: None,
         })
     }
 }

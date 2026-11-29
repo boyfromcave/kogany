@@ -260,6 +260,7 @@ fn without_sapling(tx: &Transaction) -> Transaction {
             expiry_height,
             joinsplit_data,
             sapling_shielded_data: None,
+            yugen: None,
         },
         _ => panic!("the mixed shapes are v4"),
     }
@@ -282,6 +283,7 @@ fn with_bad_pq_signature(tx: &Transaction, n: usize) -> Transaction {
         expiry_height,
         joinsplit_data,
         sapling_shielded_data,
+        yugen: _,
     } = tx.clone()
     else {
         panic!("the mixed shapes are v4")
@@ -298,6 +300,7 @@ fn with_bad_pq_signature(tx: &Transaction, n: usize) -> Transaction {
         expiry_height,
         joinsplit_data,
         sapling_shielded_data,
+        yugen: None,
     }
 }
 

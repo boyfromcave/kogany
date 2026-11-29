@@ -1,0 +1,5 @@
+# Byte-identical copies of ycash6's shared Yugen vectors (plan kogany-yugen-m5 package YV, §0.2 rule 4).
+# Source: ycash6 yv/vectors @ 83936376f08e1c9265934495a00020a5cadff1f9, src/gtest/data/yugen-vectors/ (its SHA256SUMS). Never edit; a change is a PIN bump.
+# sha256  kogany-path  ycash6-path
+aba73afb3f12c0e288c945a977748cf4ebd6290df6817331af60dfde37e53715  testdata/yugen/yv/transactions.json  src/gtest/data/yugen-vectors/transactions.json
+4454e09617c22ae8995f3ac62b4fb6c88813b14b27f70941d43e50979e833863  testdata/yugen/yv/blocks.json  src/gtest/data/yugen-vectors/blocks.json

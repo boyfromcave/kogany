@@ -219,6 +219,8 @@ pub fn transaction_reject(error: &TransactionError, context: Context) -> CxxReje
         }
         // main.cpp:2259-2260 (W6-c): the YED module's mempool verdict, DoS 0.
         E::YellowbackRejected { reason } => CxxReject::invalid(format!("bad-yellowback-{reason}")),
+        // kogany (Yugen M5, Y3/Y4): ycashd's own reason (src/yugen/leaf.cpp, main.cpp:1384-1401).
+        E::YugenRejected { reason, .. } => CxxReject::invalid(*reason),
         // main.cpp:6059-6063, 1975 (a loose coinbase), 1870.
         E::CoinbasePosition | E::NotCoinbase => CxxReject::invalid("bad-cb-missing"),
         E::CoinbaseAfterFirst => CxxReject::invalid("bad-cb-multiple"),

@@ -186,6 +186,7 @@ fn coinbase(outputs: Vec<Output>) -> Transaction {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 

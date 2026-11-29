@@ -294,6 +294,7 @@ fn v4_transaction_with_interstitial_anchor(old_anchor_tree: &SproutTree) -> Arc<
                 .expect("the source JoinSplit has a signature"),
         })),
         sapling_shielded_data: None,
+        yugen: None,
     })
 }
 

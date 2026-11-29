@@ -110,6 +110,7 @@ fn chain_value_pool_change_propagates_transaction_value_balance_errors() {
     let block = Block {
         header: Arc::new(header),
         transactions: vec![Arc::new(coinbase)],
+        yugen_proofs: Default::default(),
     };
 
     assert!(
@@ -174,6 +175,7 @@ fn ordered_utxo_value_balances_match_plain_utxo_value_balances() {
     let block = Block {
         header: Arc::new(header),
         transactions: vec![transaction],
+        yugen_proofs: Default::default(),
     };
     assert_eq!(
         block.chain_value_pool_change(&Network::Mainnet, &plain_utxos, None),
@@ -244,6 +246,7 @@ fn ironwood_block_accessors_preserve_pool_and_wire_order() {
             make_transaction(orchard_data.clone(), ironwood_data.clone()),
             make_transaction(ironwood_data, orchard_data),
         ],
+        yugen_proofs: Default::default(),
     };
 
     let expected_orchard_nullifiers: Vec<_> = block
@@ -340,6 +343,7 @@ fn ironwood_transaction_count_is_pool_specific_and_counts_bundles() {
             make_transaction(Some(orchard_data), None),
             make_transaction(None, Some(ironwood_data)),
         ],
+        yugen_proofs: Default::default(),
     };
 
     assert_eq!(block.orchard_transactions_count(), 2);
@@ -437,6 +441,7 @@ fn attributed_memory_size_counts_capacity_and_nested_transparent_allocations() {
         let block = Block {
             header: Arc::new(header),
             transactions,
+            yugen_proofs: Default::default(),
         };
         let expected = allocation_bytes::<Block>(1)
             + allocation_bytes::<Header>(1)

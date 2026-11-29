@@ -169,6 +169,13 @@ impl V4Sighash {
     ) -> Option<Self> {
         let consensus_branch_id = u32::from(branch_id);
 
+        // kogany: a Yugen transaction's ZIP-243 preimage carries `hashYugen` (decision M5-Q2:
+        // the common fork's `zcash_primitives` is kogany's one implementation of it), so it
+        // takes the librustzcash path, never this native one.
+        if transaction.is_yugen() {
+            return None;
+        }
+
         match transaction {
             Transaction::V4 {
                 inputs,

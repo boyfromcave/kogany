@@ -158,6 +158,7 @@ mod tests {
                 expiry_height: Height(0),
                 joinsplit_data: None,
                 sapling_shielded_data: None,
+                yugen: None,
             };
             let conventional = MARGINAL_FEE * input_size.div_ceil(150);
             assert!(conventional > LEGACY_DEFAULT_FEE);

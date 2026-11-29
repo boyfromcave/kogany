@@ -520,6 +520,7 @@ fn doesnt_deserialize_transaction_with_invalid_value_balance() {
         expiry_height: Height(10),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let mut input_bytes = Vec::new();
@@ -680,6 +681,7 @@ fn empty_v4_round_trip() {
         expiry_height: block::Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let data = tx.zcash_serialize_to_vec().expect("tx should serialize");
@@ -3259,6 +3261,7 @@ fn sapling_point_encodings_check_rejects_bad_v4_spend_cv() {
                 },
                 binding_sig: Signature::<Binding>::from([0u8; 64]),
             })),
+            yugen: None,
         }
     };
 

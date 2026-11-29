@@ -126,6 +126,7 @@ impl Transaction {
                         } else {
                             sapling_shielded_data.map(Box::new)
                         },
+                        yugen: None,
                     }
                 },
             )
