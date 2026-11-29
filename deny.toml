@@ -43,6 +43,298 @@ name = "rustls-webpki"
 expression = "ISC"
 license-files = [{ path = "LICENSE", hash = 0x001c7e6c }]
 
+# kogany (Yugen M5, Y0): the crates vendored inside yugen-proof-a (vendor/leanMultisig, leanVM)
+# and yugen-proof-b2 (vendor/binius64) declare no `license` field; both vendor trees are
+# MIT OR Apache-2.0 by their root licence files (each repository's VENDOR.md), which the paths
+# below name relative to each crate.
+[[licenses.clarify]]
+name = "aggregation"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "aggregation_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "binius-circuits"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-compute"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-core"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-field"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-frontend"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-hash"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-hash-prover"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-iop"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-iop-prover"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-ip"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-ip-prover"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-math"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-prover"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-recursion"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-spartan-frontend"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-spartan-prover"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-spartan-verifier"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-transcript"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-utils"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "binius-verifier"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-Apache-2.0.txt", hash = 0xd772ab1a }, { path = "../../LICENSE-MIT.txt", hash = 0xa3d55227 }]
+
+[[licenses.clarify]]
+name = "claims"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "experimental_keccak_gkr"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "experimental_lean_vm_core"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "experimental_parallel"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "experimental_pcs"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "experimental_primitives"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "fiat_shamir_prover"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "fiat_shamir_prover_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "isa"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "isa_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "keccak256"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "lean_da"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "lean_sphincs"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "lean_xmss"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_keccak_gkr"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_keccak_gkr_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_lean_vm_core"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_lean_vm_core_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_parallel"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_pcs"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_pcs_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_primitives"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "stable_primitives_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "verifier"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "verifier_e2"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
+[[licenses.clarify]]
+name = "zkdsl_compiler"
+version = "=0.1.0"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "../../LICENSE-APACHE", hash = 0xde1187fd }, { path = "../../LICENSE-MIT", hash = 0xcdd17e32 }]
+
 # This section is considered when running `cargo deny check bans`.
 # More documentation about the 'bans' section can be found here:
 # https://embarkstudios.github.io/cargo-deny/checks/bans/cfg.html
@@ -85,6 +377,22 @@ skip = [
     # still resolves Rand 0.9. Remove these when the workspace converges.
     { name = "rand", version = "=0.9.4" },
     { name = "rand_chacha", version = "=0.9.0" },
+
+    # kogany (Yugen M5, Y0): second versions the linked Yugen proof crates bring (yugen-proof-a's
+    # vendored leanVM, yugen-proof-b2's vendored binius64, yugen-ref). They are the pinned
+    # revisions' own choices (ycash6 PINS); a Yugen PIN bump revisits them.
+    { name = "aead", version = "=0.5.2" },
+    { name = "chacha20", version = "=0.9.1" },
+    { name = "chacha20poly1305", version = "=0.10.1" },
+    { name = "cipher", version = "=0.4.4" },
+    { name = "constant_time_eq", version = "=0.6.2" },
+    { name = "hybrid-array", version = "=0.2.3" },
+    { name = "inout", version = "=0.1.4" },
+    { name = "itertools", version = "=0.15.0" },
+    { name = "keccak", version = "=0.1.6" },
+    { name = "poly1305", version = "=0.8.0" },
+    { name = "sha3", version = "=0.10.9" },
+    { name = "universal-hash", version = "=0.5.1" },
 ]
 
 # Similarly to `skip` allows you to skip certain crates during duplicate
@@ -172,7 +480,14 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # List of URLs for allowed Git repositories
 # Ycash: the Ycash developers' fork of zakura-core/common (kogany root
 # Cargo.toml [patch.crates-io]).
-allow-git = ["https://github.com/boyfromcave/zakura-common-ycash"]
+allow-git = [
+    "https://github.com/boyfromcave/zakura-common-ycash",
+    # kogany (Yugen M5, Y0): the Yugen crates kogany-yugen links by exact rev (ycash6 PINS).
+    "https://github.com/boyfromcave/yugen-spec.git",
+    "https://github.com/boyfromcave/yugen-falcon.git",
+    "https://github.com/boyfromcave/yugen-proof-a.git",
+    "https://github.com/boyfromcave/yugen-proof-b2.git",
+]
 
 [sources.allow-org]
 github = [

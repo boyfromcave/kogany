@@ -1,0 +1,497 @@
+{
+  "construction": "payment request: key, encoding, payment derivation; per-payment tags (0.4.4) keyed on n_j (0.4.5)",
+  "spec_section": "9",
+  "spec_version": "0.4.5",
+  "vectors": [
+    {
+      "asset": 0,
+      "auth_d": "f99c1fad11470a87cdd99949894fee2dbca38e52059242c180d003171bc73813",
+      "bytes": "800000000000d0070000f99c1fad11470a87cdd99949894fee2dbca38e52059242c180d003171bc73813d90428892e09823c09192d39a06748078e62564a0bfdf59bb92bf47637a881288570c91c2217eac54556993c9e2bc478062b8dc9f80ed321746465cc3fe1454d435e9c61d36fb98a27d12ac18d330814",
+      "c": 0,
+      "conflicting_payment": {
+        "iamt": "745ddf9a2d1d13f0",
+        "v": "3419352660728535239",
+        "v_xor": "599639"
+      },
+      "d": "01d00700000000",
+      "day": 2000,
+      "first_payable_anchor_height": 2304000,
+      "issue": {
+        "day": 2000,
+        "payable": true,
+        "payer_anchor": 2305136,
+        "tip": 2305152,
+        "tip_day": 2001,
+        "tip_day_payable": false
+      },
+      "ivk_req": "e8bf30fdf2d819ee94ffdcba5083f3c2604c48059b1f297267984ade2f06803a",
+      "k": "062b8dc9f80ed321746465cc3fe1454d435e9c61d36fb98a27d12ac18d330814",
+      "last_payable_anchor_height": 2312048,
+      "network": 0,
+      "nkc_d": "d90428892e09823c09192d39a06748078e62564a0bfdf59bb92bf47637a881288570c91c2217eac54556993c9e2bc478",
+      "payment": {
+        "cm": "6b3d081e3cfd13fd2900fb849721a1a8f7d2a5522d922db15d8e45db2883171b3e88d8f9ad6a10d9cea045a8e9520584",
+        "iamt": "237bd69a2d1d13f0",
+        "itag": "72739b7b074b",
+        "j": 1,
+        "n_j": "239ae5d379f55229",
+        "nf_1": "80a28c59efa1ebd8824fec663a00e6da7ff88f39e6c5b4b3eab58c1631c7427c",
+        "rcm": "2aa31b948c4ff759a1a622f9d9829e13e4c354cc212a6d895d951f3b0914af1d",
+        "rho": "54ebbe66fcf2ba605129dd7d606a58845e45b231fe72d9ece79dc42fe0824e5543cc1108cdd3217e5883263d0a5b56aa",
+        "v": "3419352660729134736"
+      },
+      "second_payment": {
+        "cm": "2693dd52dfbbc11efd9acedebc9eea8e22af5abb5c65b2fde99c08aee8e7bd218ac680011a64d90dfddb86c09e08afba",
+        "iamt": "937d3fbab60b0502",
+        "itag": "3ab481cf2970",
+        "j": 1,
+        "n_j": "c874c28148f0c12e",
+        "nf_1": "e2fa2e67661e65193546b7c302f4dae90992b4a84fcbda66f993e358cff3317a",
+        "v": "3419352660728535239"
+      },
+      "single_payer": true,
+      "string": "yugreq1sqqqqqqqqrgqwqqqlxwpltg3gu9g0nwen9ycjnlw9k728rjjqkfy9svq6qp3wx788qfajppg3yhqnq3upyvj6wdqvayq0rnz2e9qhl04nwujharkx75gz2y9wry3cgshatz5245e8j0zh3rcqc4cmj0cpmfjzaryvhxrlc29f4p4a8rp6dhmnz386y4vrrfnpq2qhsxht7"
+    },
+    {
+      "asset": 0,
+      "auth_d": "f726041597d9593b1a532ca567242890d3a667d801d51f54326b7394a23019ae",
+      "bytes": "800100000000d3070000f726041597d9593b1a532ca567242890d3a667d801d51f54326b7394a23019aecc8b7be90ea4e855d5e0f75e9bf3bc792407029ce9f847c405b77e16aacc745602aaecaee830c50e3793d5ee0225b793afa4796c1ffb7a607f0b00d58f0535ae4f5b382cd77507425c195d0c33a89ce2",
+      "c": 5,
+      "conflicting_payment": {
+        "iamt": "68d705ab8943f59d",
+        "v": "14978293130504900269",
+        "v_xor": "869996"
+      },
+      "d": "01d30700000500",
+      "day": 2003,
+      "first_payable_anchor_height": 2307456,
+      "issue": {
+        "day": 2003,
+        "payable": true,
+        "payer_anchor": 2308592,
+        "tip": 2308609,
+        "tip_day": 2004,
+        "tip_day_payable": false
+      },
+      "ivk_req": "c4de752ab5b4494d24ab854c15f27b966128ccae5e57048e775b4bc6ea9d306c",
+      "k": "afa4796c1ffb7a607f0b00d58f0535ae4f5b382cd77507425c195d0c33a89ce2",
+      "last_payable_anchor_height": 2315504,
+      "network": 1,
+      "nkc_d": "cc8b7be90ea4e855d5e0f75e9bf3bc792407029ce9f847c405b77e16aacc745602aaecaee830c50e3793d5ee0225b793",
+      "payment": {
+        "cm": "d467381d438422efbaacc112b8b4156d1a1bac54067b80308d35830bf4623558325f523bc4d9722558be4b38b2c80e7a",
+        "iamt": "049108ab8943f59d",
+        "itag": "b1d140237e19",
+        "j": 2,
+        "n_j": "992a32055d39ed47",
+        "nf_1": "577ede06b9a8636570f080e822e36fab202ffb434dcf51a217c84f6f31557703",
+        "rcm": "214379d3377344319fcab5fa82088fd1bb0641ec8b22ab0e0cc47f0f0e5c254f",
+        "rho": "9ad952523cfcc2dcfc2d64f63ea6baa8e49fe5773cfa4d2611d431e3c429f8e9c14fd598ed96607bd104999b3b7eba7e",
+        "v": "14978293130504587457"
+      },
+      "second_payment": {
+        "cm": "6ee21120d44cd0e1883612a87af41a3c0a10f856c6b4c711b527a06f0e3b8875fa9b0b9887e78fd4d91f6185cc6d1e90",
+        "iamt": "af3ec6baeee4aa32",
+        "itag": "cb8df972e140",
+        "j": 2,
+        "n_j": "3f7fae1d6a95cc01",
+        "nf_1": "26585bc3580f0340a9f513d0134c37f40fba7d9a18e767ca68062a3ba699ebcd",
+        "v": "14978293130504900269"
+      },
+      "single_payer": true,
+      "string": "yugreqtest1sqqsqqqqqrfswqqq7unqg9vhm9vnkxjn9jjkwfpgjrf6ve7cq82374pjddeefg3srxhvezmmay82f6z46hs0wh5m7w78jfq8q2wwn7z8cszmwlsk4tx8g4sz4tk2a6psc58r0y74acpztdun47j8jmqlldaxqlctqr2c7pf44e84kwpv6a6swsjur9wscvagnn3q7st8lw"
+    },
+    {
+      "asset": 0,
+      "auth_d": "0f156397957d776d34678f7a58cd7843762bd58e4889e008b80aa6fcae278ea2",
+      "bytes": "800200000000d60700000f156397957d776d34678f7a58cd7843762bd58e4889e008b80aa6fcae278ea2aa3932305bff719c239ddf35a718a04c657c02c41a738ed389c44b45048c918fe7d41d88cd3779201f3283d04dff4d01516bdc789b6cbf649254eee75369306ee19d7ca7696937b7c466d7d1fb5ad52a",
+      "c": 10,
+      "conflicting_payment": {
+        "iamt": "4df046ef3730dd73",
+        "v": "15654234905237175608",
+        "v_xor": "327803"
+      },
+      "d": "01d60700000a00",
+      "day": 2006,
+      "first_payable_anchor_height": 2310912,
+      "issue": {
+        "day": 2006,
+        "payable": true,
+        "payer_anchor": 2312048,
+        "tip": 2312066,
+        "tip_day": 2007,
+        "tip_day_payable": false
+      },
+      "ivk_req": "abe42c8589396eb7fe211bbd38a9a44d0aaf35108c5d5985017153f3f2325f90",
+      "k": "516bdc789b6cbf649254eee75369306ee19d7ca7696937b7c466d7d1fb5ad52a",
+      "last_payable_anchor_height": 2318960,
+      "network": 2,
+      "nkc_d": "aa3932305bff719c239ddf35a718a04c657c02c41a738ed389c44b45048c918fe7d41d88cd3779201f3283d04dff4d01",
+      "payment": {
+        "cm": "3da7b9eb367456e5ce2a05878dea761f9a94df1773e553d44e50559ff219b12b3aa800e844f44fdae8c17ce63db1be56",
+        "iamt": "36f043ef3730dd73",
+        "itag": "27eead3300b8",
+        "j": 1,
+        "n_j": "723ca856a344f1a3",
+        "nf_1": "aeb2494eb29b6c366c57209f676730925651bc1eb129cf8a95cee87c91449b53",
+        "rcm": "8d2676afc0dda47b9a0209ec5014bde1b6999fe252a96f9077c7cd91b5759a06",
+        "rho": "575fa3e15bdfdeffc50b161e6e151d1b0c5ba6d09bddcb5950ed76b4711825612712aa528af7fc8e02effb937365ada2",
+        "v": "15654234905236979011"
+      },
+      "second_payment": {
+        "cm": "3b929681fd24444e7477a4d640321d04697d0eb1b5417360b2bcb52324230e2f81c811517a4d74c54fe5777c06253bd5",
+        "iamt": "988e820b959d95f5",
+        "itag": "270b73a67d13",
+        "j": 1,
+        "n_j": "8e094fbd598e31c7",
+        "nf_1": "f4d9693fafad0227477aad9ac5dfb01cfc03bda32c5f7ae7cb0faa339276f8b3",
+        "v": "15654234905237175608"
+      },
+      "single_payer": true,
+      "string": "yugreqregtest1sqpqqqqqqrtqwqqqpu2k89u404mk6dr83aa93ntcgdmzh4vwfzy7qz9cp2n0et3836325wfjxpdl7uvuywwa7dd8rzsycetuqtzp5uuw6wyugj69qjxfrrl86swc3nfh0ysp7v5r6pxl7ngp294ac7ymdjlkfyj5amn4x6fsdmse6l98d95n0d7yvmtar766654qsfekws"
+    },
+    {
+      "asset": 0,
+      "auth_d": "68e90d6b8b8eaf1c40e6f84d1a2bf556cab2a09da9123f53cdb7dc327e0e56f4",
+      "bytes": "000000000000d907000068e90d6b8b8eaf1c40e6f84d1a2bf556cab2a09da9123f53cdb7dc327e0e56f4bffa7bb736f81ab2ef600ac6fa34b50314e4a1f6a96e38cde9f32e0521bad6f5010c1d9f8b1da1734302b9558669d8205515967bf7df11b41b13541b1c0ea560412eb47458ebd22a24eaa7ad6512c02d",
+      "c": 15,
+      "conflicting_payment": {
+        "iamt": "cf702d759da673c5",
+        "v": "16542815650313702564",
+        "v_xor": "671298"
+      },
+      "d": "01d90700000f00",
+      "day": 2009,
+      "first_payable_anchor_height": 2314368,
+      "issue": {
+        "day": 2010,
+        "payable": true,
+        "payer_anchor": 2315520,
+        "tip": 2315523,
+        "tip_day": 2010,
+        "tip_day_payable": true
+      },
+      "ivk_req": "21d80fa071b221ed990f58c0ab4863347f4d5117f9c50be77f298a310a76fb34",
+      "k": "5515967bf7df11b41b13541b1c0ea560412eb47458ebd22a24eaa7ad6512c02d",
+      "last_payable_anchor_height": 2322416,
+      "network": 0,
+      "nkc_d": "bffa7bb736f81ab2ef600ac6fa34b50314e4a1f6a96e38cde9f32e0521bad6f5010c1d9f8b1da1734302b9558669d820",
+      "payment": {
+        "cm": "fa20fa2d699cd78dbb73066e034d43d5f4c04a6cbaeb46f7740415dc928b1b2e1e0e6234ba1e76c20d2b9bd79c9965bf",
+        "iamt": "8d4e27759da673c5",
+        "itag": "c54b58ec7105",
+        "j": 2,
+        "n_j": "769e65598b0e85fa",
+        "nf_1": "73137d1f5276b82edf70e53cf45b2f4668132958a50f83b361f42f2edd8bd465",
+        "rcm": "6466ced632d9d774c9610bab58113294e20781380684050e7ca020430e53e076",
+        "rho": "f714892956b2b6aa599a62cf835699423dd8bc4eb84ca3d4b738e65eb3844d42ffd0d09d244c3372fd659f2ebbd75c03",
+        "v": "16542815650313319142"
+      },
+      "second_payment": {
+        "cm": "cd9d5a2399a1028d9baac09289d352eb884e6aa91a5a50998529e862f105e167eaaa5eec43bcc972c1ac5f923528b31c",
+        "iamt": "9ee2e3d3f8381260",
+        "itag": "ef68a54c9980",
+        "j": 2,
+        "n_j": "2cecd282b3973fac",
+        "nf_1": "4320d28d77293b9147fc315490f64acc4994db34f950d9e4818040811747da60",
+        "v": "16542815650313702564"
+      },
+      "single_payer": false,
+      "string": "yugreq1qqqqqqqqqrvswqqqdr5s66ut36h3cs8xlpx352l42m9t9gya4yfr757dklwrylsw2m6tl7nmkum0sx4jaasq43h6xj6sx98y58m2jm3ceh5lxts9yxaddagppswelzca59e5xq4e2krxnkpq252ev7lhmugmgxcn2sd3cr49vpqjadr5tr4ay23ya2n66egjcqksw0elad"
+    },
+    {
+      "asset": 0,
+      "auth_d": "e1738461509a3176b29567f24fcc241e518033e6b9d3012c26ff93983cff038b",
+      "bytes": "800100000000dc070000e1738461509a3176b29567f24fcc241e518033e6b9d3012c26ff93983cff038b9f1f035cc0220c18f8583de4bc68a84c4a3871901ed5ce6100ba01619fc32a8881c4f8d872cd4b8fbf814fa72f723150c88c1c6a2288829c964604513390e695e13ad95b92842a5de30028fba3096e2e",
+      "c": 20,
+      "conflicting_payment": {
+        "iamt": "d2970e88610d9957",
+        "v": "14886298887994301269",
+        "v_xor": "405310"
+      },
+      "d": "01dc0700001400",
+      "day": 2012,
+      "first_payable_anchor_height": 2317824,
+      "issue": {
+        "day": 2013,
+        "payable": true,
+        "payer_anchor": 2318976,
+        "tip": 2318980,
+        "tip_day": 2013,
+        "tip_day_payable": true
+      },
+      "ivk_req": "5e90d4c6a7905c9f431a85680e7fb7792cb09c5a6c4b1f481cdf57c14b46ae98",
+      "k": "c88c1c6a2288829c964604513390e695e13ad95b92842a5de30028fba3096e2e",
+      "last_payable_anchor_height": 2325872,
+      "network": 1,
+      "nkc_d": "9f1f035cc0220c18f8583de4bc68a84c4a3871901ed5ce6100ba01619fc32a8881c4f8d872cd4b8fbf814fa72f723150",
+      "payment": {
+        "cm": "2661c6bf0a9ec353203bdc0abf22c188b31bf5ddbd7e1d22b1b3e36106645a9e96c6bb8504b5b5736d96ef4aa913dd0e",
+        "iamt": "ecb80888610d9957",
+        "itag": "5a67359c5928",
+        "j": 1,
+        "n_j": "6e29132f157baca2",
+        "nf_1": "e7dcd9783cf1ef4324b8b7fb83ef802345d7a1b56a00eb7a089f845358ddd2fb",
+        "rcm": "4000da51f83563eea893ea0b4d57358e696f407e8e303234e08dfb2bbfc5d327",
+        "rho": "662b58539f7df30d00e853561d46d067f1e8ac114f36c4d589f3af5e7e86c68e36ddd3af7902206761b0b270adc26ce6",
+        "v": "14886298887994700907"
+      },
+      "second_payment": {
+        "cm": "2e5843b0e799d684b67fc08d4af285636759ffdfb57ed289662accf466cd8500723070d62326381a9369d892270b12b4",
+        "iamt": "90df924af4f5416a",
+        "itag": "2713838e638c",
+        "j": 1,
+        "n_j": "32f30d8f64de5874",
+        "nf_1": "7342c062334dcd577b9b76b063df74671afd1b2e4c272375de960d41cd991da4",
+        "v": "14886298887994301269"
+      },
+      "single_payer": true,
+      "string": "yugreqtest1sqqsqqqqqrwqwqqqu9ecgc2sngchdv54vleylnpyregcqvlxh8fsztpxl7fes08lqw9e78crtnqzyrqclpvrme9udz5ycj3cwxgpa4wwvyqt5qtpnlpj4zypcnudsukdfw8mlq205uhhyv2sezxpc63z3zpfe9jxq3gn8y8xjhsn4k2mj2zz5h0rqq50hgcfdchq295ynx"
+    },
+    {
+      "asset": 0,
+      "auth_d": "5667d452843cce3c1a1e68b8c2cf2ee6c065f3e752304c3fc4d68a37ca9aed45",
+      "bytes": "800200000000df0700005667d452843cce3c1a1e68b8c2cf2ee6c065f3e752304c3fc4d68a37ca9aed459805d0619deda5306f5a9395dea7cc4b3d3722f09140bc14a77bd5f8502cc659f0b6875bca8e5456bc2ff6150c3bbc12ee6a67f64375d58e77514c626da9d1a88cce80850a0c3fbb7951e2d942ffe622",
+      "c": 25,
+      "conflicting_payment": {
+        "iamt": "be5d16f1200faf10",
+        "v": "2814679455506356270",
+        "v_xor": "609191"
+      },
+      "d": "01df0700001900",
+      "day": 2015,
+      "first_payable_anchor_height": 2321280,
+      "issue": {
+        "day": 2016,
+        "payable": true,
+        "payer_anchor": 2322432,
+        "tip": 2322437,
+        "tip_day": 2016,
+        "tip_day_payable": true
+      },
+      "ivk_req": "40cad82946e33917f64d5d2c1d010a3959ef1c164ee346d64a4b53a8266d1465",
+      "k": "ee6a67f64375d58e77514c626da9d1a88cce80850a0c3fbb7951e2d942ffe622",
+      "last_payable_anchor_height": 2329328,
+      "network": 2,
+      "nkc_d": "9805d0619deda5306f5a9395dea7cc4b3d3722f09140bc14a77bd5f8502cc659f0b6875bca8e5456bc2ff6150c3bbc12",
+      "payment": {
+        "cm": "d428e8ce894a4899b297f42c25d8a03b3c7a3f8eb361ebcad23c20feb78461c4939cda498226a99189a434ce5542e8d0",
+        "iamt": "19161ff1200faf10",
+        "itag": "bdc57f5ab063",
+        "j": 2,
+        "n_j": "26e65dbbb1a10ead",
+        "nf_1": "2239969d7e5b9c20dbbad6308785d9cf4c6b21d14c4206ff95b5dbb741395b2d",
+        "rcm": "91a83be8f6d0f520205e210713afb11837d6fa082b1a1f0c78c072fac7d8098a",
+        "rho": "81f42756b1a5f3cb31ba9c8d481b77599112590a183b160675db0d22540dbac127a744718ce8ff05335db22819a0c94d",
+        "v": "2814679455505748873"
+      },
+      "second_payment": {
+        "cm": "937e07570f4df7baac328a8f637cbbbe39692ad14c36ce55b6813880b10e9271e1836a055684a6ca066f0894feec582d",
+        "iamt": "0a05b21be80701f2",
+        "itag": "c41b9df35390",
+        "j": 2,
+        "n_j": "d822473397154fcc",
+        "nf_1": "3210d7a8811bc360569b4d0094f41cceef2ff4c1334473dd6742b1bbb255f042",
+        "v": "2814679455506356270"
+      },
+      "single_payer": true,
+      "string": "yugreqregtest1sqpqqqqqqr0swqqq2enag55y8n8rcxs7dzuv9newumqxtul82gcyc07y669r0j56a4zespwsvxw7mffsdadf89w75lxyk0fhytcfzs9uzjnhh40c2qkvvk0sk6r4hj5w23ttctlkz5xrh0qjae4x0ajrwh2cua63f33xm2w34zxvaqy9pgxrlwme283djshluc3qfwj5rl"
+    },
+    {
+      "asset": 0,
+      "auth_d": "5a8fe62fad9898853a108d2e8c021d85312c9120b4c58482c70b95e84c395840",
+      "bytes": "800000000000e20700005a8fe62fad9898853a108d2e8c021d85312c9120b4c58482c70b95e84c395840347d6714b74991907a4d56fe48d1972b4007f4fb895fb75d6dff2551f398f8a7cb9a4e4b8929ba33b5b7e36ac38de79a3abfd102ab774c19753565ae7ca634ec4d05953b30768a1c946d99360bd3ebd4",
+      "c": 30,
+      "conflicting_payment": {
+        "iamt": "3fe4b4299b341a17",
+        "v": "362657426197240030",
+        "v_xor": "860297"
+      },
+      "d": "01e20700001e00",
+      "day": 2018,
+      "first_payable_anchor_height": 2324736,
+      "issue": {
+        "day": 2019,
+        "payable": true,
+        "payer_anchor": 2325888,
+        "tip": 2325894,
+        "tip_day": 2019,
+        "tip_day_payable": true
+      },
+      "ivk_req": "24704ded5b5848ec197b194411889a3b608e0f71074c09d234ba1abc097c50d3",
+      "k": "3abfd102ab774c19753565ae7ca634ec4d05953b30768a1c946d99360bd3ebd4",
+      "last_payable_anchor_height": 2332784,
+      "network": 0,
+      "nkc_d": "347d6714b74991907a4d56fe48d1972b4007f4fb895fb75d6dff2551f398f8a7cb9a4e4b8929ba33b5b7e36ac38de79a",
+      "payment": {
+        "cm": "08340820e46e4e9b7e30fa46bf33903cd36ec1bea5943c67cb140b34a9b9bf8e1dfe2740cadd5ea402d00627331d538e",
+        "iamt": "b6c4b9299b341a17",
+        "itag": "9ae0a40d9e96",
+        "j": 1,
+        "n_j": "6acee8846b986888",
+        "nf_1": "e8029a84f3062b452c74c160b5496e6790533362b4f828dd7fd9e87b1adddc60",
+        "rcm": "b4eef0513cc64d6184ff4216f2fc246133b782c36216f7129f93b0cb2f4cf9d2",
+        "rho": "3342c21f1c6db1a7a5f8bb5514751636ac1196b1c4d39ffe8b4d833bcf0f2ff7fe39f2ea9a8e2551f552d849c521ea83",
+        "v": "362657426197575767"
+      },
+      "second_payment": {
+        "cm": "87733b1e2b067c7d5afb41a882ddb7f1ab1a706f6367f175631e4724ae56a871a948139a4c28ffac17430d103f951f3b",
+        "iamt": "0c1c95bd3193cd3a",
+        "itag": "1c289647d77b",
+        "j": 1,
+        "n_j": "5ed15e444c1c12dd",
+        "nf_1": "965ce7bf427c0e75781f02631254c5e293c420818f3d70d83781534dbff9884f",
+        "v": "362657426197240030"
+      },
+      "single_payer": true,
+      "string": "yugreq1sqqqqqqqqr3qwqqqt287vtadnzvg2wss35hgcqsas5cjeyfqknzcfqk8pw27snpetpqrglt8zjm5nyvs0fx4dljg6xtjksq87nacjhaht4kl7f237wv03f7tnf8yhzffhgemtdlrdtpcmeu682lazq4twaxpjaf4vkh8ef35a3xst9fmxpmg58y5dkvnvz7na02qy4tzrl"
+    },
+    {
+      "asset": 0,
+      "auth_d": "b37e377056025de5e3b8ab4d2105800b13b5ea0c2c4339e0168bac4d0862f858",
+      "bytes": "000100000000e5070000b37e377056025de5e3b8ab4d2105800b13b5ea0c2c4339e0168bac4d0862f85831ace451f8440be088e9f0a3501c19845501336413a74e85b45c31452b21ea026d18db698f66bd0697f7fa5868d9b595096fec60661ad22d49d55113d9735a0e8a090878361c82bc92c842191a0081ee",
+      "c": 35,
+      "conflicting_payment": {
+        "iamt": "00035f039c6cd446",
+        "v": "3019917675504878229",
+        "v_xor": "811613"
+      },
+      "d": "01e50700002300",
+      "day": 2021,
+      "first_payable_anchor_height": 2328192,
+      "issue": {
+        "day": 2022,
+        "payable": true,
+        "payer_anchor": 2329344,
+        "tip": 2329351,
+        "tip_day": 2022,
+        "tip_day_payable": true
+      },
+      "ivk_req": "ebd0a2f807c5980e19dd0a5b5be938a5d1a173ae3e3388b1d7e6e7cc201484b1",
+      "k": "096fec60661ad22d49d55113d9735a0e8a090878361c82bc92c842191a0081ee",
+      "last_payable_anchor_height": 2336240,
+      "network": 1,
+      "nkc_d": "31ace451f8440be088e9f0a3501c19845501336413a74e85b45c31452b21ea026d18db698f66bd0697f7fa5868d9b595",
+      "payment": {
+        "cm": "b9574dc46d17405b18f6f77dc5897ffefb452c14de63312f7e817badd9744531cf67b3d4443d8191daabe57e4f7012a9",
+        "iamt": "5d6153039c6cd446",
+        "itag": "4fdc395e4443",
+        "j": 2,
+        "n_j": "e13031f816f379d4",
+        "nf_1": "02960edf65988253aa90c892784f2e1758e2a0bd3bd493e933f96b41c1ccce14",
+        "rcm": "d4740f9ff6cf1cf59e0160a485b288c3ce4583dc545e857721229c78825d61df",
+        "rho": "3624e66019dd520d7ccb85061166000be03a3711e93dac6c6e77c39dccff808c39ee98214f811aca1aecbe78ec05c2db",
+        "v": "3019917675505131720"
+      },
+      "second_payment": {
+        "cm": "73d02f28a8717c021ff1802793954bc7bb39c6c2f8c32ad914b66dbbd540fa4cab4f2c44058cc1fc870c46a355d1f22c",
+        "iamt": "4e6d4ab25d1373eb",
+        "itag": "e8ec4cf33d60",
+        "j": 2,
+        "n_j": "0e48972554a04fc1",
+        "nf_1": "68595f121660e0df0551e3393a8466c9e7eb4f67e2d37bf4d6a5638243e41936",
+        "v": "3019917675504878229"
+      },
+      "single_payer": false,
+      "string": "yugreqtest1qqqsqqqqqrjswqqqkdlrwuzkqfw7tcac4dxjzpvqpvfmt6sv93pnncqk3wky6zrzlpvrrt8y28uygzlq3r5lpg6srsvcg4gpxdjp8f6wsk69cv299vs75qndrrdknrmxh5rf0al6tp5dndv4p9h7ccrxrtfz6jw42yfaju66p69qjzrcxcwg90yjepppjxsqs8hqketxfw"
+    },
+    {
+      "asset": 0,
+      "auth_d": "4ca94242360f388dbc9c88d2460f85e641dab6e5da2e0ebad884240c23d5ffb1",
+      "bytes": "800200000000e80700004ca94242360f388dbc9c88d2460f85e641dab6e5da2e0ebad884240c23d5ffb11522bc6562acef7a0668a64c910512ebb14cf800a079fe61f33d40ba21fa6740191ca20612f4cc2349718d5a39c9ea98bfa9d7ea91db7592f6f267cc4ab5b2537aceaaa117e7b5c498f64c16cde9e1b1",
+      "c": 40,
+      "conflicting_payment": {
+        "iamt": "c716a734d0618fed",
+        "v": "14261992638890633235",
+        "v_xor": "753067"
+      },
+      "d": "01e80700002800",
+      "day": 2024,
+      "first_payable_anchor_height": 2331648,
+      "issue": {
+        "day": 2025,
+        "payable": true,
+        "payer_anchor": 2332800,
+        "tip": 2332808,
+        "tip_day": 2025,
+        "tip_day_payable": true
+      },
+      "ivk_req": "078824a7e68c20b556d8d1abb0b23a6cecda04262ca01940ffb1d7dc37fa132a",
+      "k": "bfa9d7ea91db7592f6f267cc4ab5b2537aceaaa117e7b5c498f64c16cde9e1b1",
+      "last_payable_anchor_height": 2339696,
+      "network": 2,
+      "nkc_d": "1522bc6562acef7a0668a64c910512ebb14cf800a079fe61f33d40ba21fa6740191ca20612f4cc2349718d5a39c9ea98",
+      "payment": {
+        "cm": "b82e116a727e4c69023a52729610b51da4cc04cbaa6fa7bd09ef17ef1314f42170f4db2dc51e1d5a736a1cb4953cef0c",
+        "iamt": "6c6bac34d0618fed",
+        "itag": "54b571b82a40",
+        "j": 1,
+        "n_j": "13330c1632837f47",
+        "nf_1": "605b82fb52a95df3498daa9ce668bdd7869465d810c26c483eb9a3f2ff52cc92",
+        "rcm": "156742771a39fa3f98f47f47bad8ff242d3764b753bd8ba43352620b6d8c3ce9",
+        "rho": "0dba22f13413807a0f30fc6295f1aa2fccc1d6de088f605644df5c430b52b45019c1633a27e5455e2734f5f8c4fd2990",
+        "v": "14261992638889891256"
+      },
+      "second_payment": {
+        "cm": "6e3a7ee1b2a93028d5e4c5288b82c22d3b2fd8d93b88563a1e962f9919d45af2d5112eadd28c877b99ea3ba314eadd7f",
+        "iamt": "af1bc1ec5689b388",
+        "itag": "b283abc7fbb1",
+        "j": 1,
+        "n_j": "aaf9d68f183116be",
+        "nf_1": "edfd27f8a3f762f26f396966a171a46c7fabc0493df0e29c646498d1a6740e84",
+        "v": "14261992638890633235"
+      },
+      "single_payer": true,
+      "string": "yugreqregtest1sqpqqqqqqr5qwqqqfj55ys3kpuugm0yu3rfyvru9ueqa4dh9mghqawkcssjqcg74l7c32g4uv432emm6qe52vny3q5fwhv2vlqq2q707v8en6s96y8axwsqerj3qvyh5es35juvdtguun65ch75a0653md6e9ahjvlxy4ddj2dava24pzlnmt3yc7expdn0fuxcsyeeq69"
+    },
+    {
+      "asset": 0,
+      "auth_d": "098c8872cffdf32b9ab7ee910e88e9448b5dcc441dbe1c27c350b542151b2088",
+      "bytes": "800000000000eb070000098c8872cffdf32b9ab7ee910e88e9448b5dcc441dbe1c27c350b542151b20884478f69567b334de5d3f6ae589a8c802c82c274bb745f37d7528df1ef7ec1dbbc150e598c20d2fca66a4f799d20afa7e5960db890bfaa9fcde1d7c026a06802a91ca66d644a7af8517549b5f174df31e",
+      "c": 45,
+      "conflicting_payment": {
+        "iamt": "f0fce94cd6ca177f",
+        "v": "16424924749843723639",
+        "v_xor": "88363"
+      },
+      "d": "01eb0700002d00",
+      "day": 2027,
+      "first_payable_anchor_height": 2335104,
+      "issue": {
+        "day": 2028,
+        "payable": true,
+        "payer_anchor": 2336256,
+        "tip": 2336265,
+        "tip_day": 2028,
+        "tip_day_payable": true
+      },
+      "ivk_req": "7ae4764f54cd57e75d0b3afba72efad5fdd414fef07f1f822a9621331a8fdc6c",
+      "k": "5960db890bfaa9fcde1d7c026a06802a91ca66d644a7af8517549b5f174df31e",
+      "last_payable_anchor_height": 2343152,
+      "network": 0,
+      "nkc_d": "4478f69567b334de5d3f6ae589a8c802c82c274bb745f37d7528df1ef7ec1dbbc150e598c20d2fca66a4f799d20afa7e",
+      "payment": {
+        "cm": "8731d4de902b16de6a29742b90132c887b8a05b48016e0af2d399ad10118fed56db13523c78c90e7cfbc65814ab20d8b",
+        "iamt": "dba5e84cd6ca177f",
+        "itag": "cc7ea1bb550c",
+        "j": 2,
+        "n_j": "a0088209ef295876",
+        "nf_1": "96bc7490307e7e299911f0588d6543e5b761e2304882def4fa876d1f0a30b886",
+        "rcm": "d8e1e428abf21395d60d62e83b78dac29009eaf2573f7d12d13c2daa7b47af56",
+        "rho": "a038683426025a6aa5ed69ba5ac72df42f6afc64d04773fa5e1196da660aee557bcfd945239f9f26f3af33d831bd4c2f",
+        "v": "16424924749843770460"
+      },
+      "second_payment": {
+        "cm": "c9d96377ee634d1b930623c86590169556de5d0267409a0908bce08bb28095b776b1662d5fc829d59215d70d9e20abe9",
+        "iamt": "e59bf03027c15bec",
+        "itag": "c8897c9f389f",
+        "j": 2,
+        "n_j": "b38c606be0d03f83",
+        "nf_1": "510747ae2073e7abe5382ace5bdd685f3d2fb7d4cadd052b0ad6338eec1dda2b",
+        "v": "16424924749843723639"
+      },
+      "single_payer": true,
+      "string": "yugreq1sqqqqqqqqr4swqqqpxxgsuk0lhejhx4ha6gsaz8fgj94mnzyrklpcf7r2z65y9gmyzyyg78kj4nmxdx7t5lk4evf4ryq9jpvya9mw30n046j3hc77lkpmw7p2rje3ssd9l9xdf8hn8fq47n7t9sdhzgtl25lehsa0spx5p5q92gu5ekkgjn6lpgh2jd4796d7v0qqdqcnn"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+//! The Yugen network upgrade (the post-quantum shielded pool) for kogany.
+//!
+//! Workspace plan `docs/plans/kogany/kogany-yugen-m5-plan.md` (milestone M5). The reference is
+//! ycash6 `upgrade/yugen` (`src/yugen/`, `doc/yugen-node.md`); the rules are those of
+//! `yugen-spec` 0.5.5 and its `yugen-ref` crate, which this crate links at the revisions ycash6
+//! `contrib/yugen-leafverify/PINS` names (M5-D1). Package Y0 creates the skeleton only: each
+//! module below names the package that fills it.
+//!
+//! - [`params`]: the upgrade's identity (branch ID, version group) and the pinned revisions.
+//! - [`kind`]: leaf or bundle, from the committed bytes (Y3).
+//! - [`leaf`], [`envelope`]: the structural leaf and envelope rules (Y3).
+//! - [`weight`]: W2 – W5 (Y4, Y7, Y8).
+//! - [`caps`]: the ratchet value cap and the window's gross cap (Y7).
+//! - [`bundle`]: bundle decoding and the B0 – B9 decisions (Y8).
+//! - [`tree`]: the incremental note-tree frontier (Y6, M5-D6).
+//! - [`cache`]: the verified-proof cache shared by the mempool and block verifiers (Y5).
+//! - [`verify`]: the linked verifiers, System B's root through a child process (Y5, M5-D2).
+
+#![deny(
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::float_arithmetic,
+    clippy::panic,
+    clippy::disallowed_types
+)]
+
+pub mod bundle;
+pub mod cache;
+pub mod caps;
+pub mod envelope;
+pub mod kind;
+pub mod leaf;
+pub mod params;
+pub mod tree;
+pub mod verify;
+pub mod weight;
+
+// The linked proof and reference crates, named once so the skeleton proves they resolve and
+// build at the pinned revisions (Y0 acceptance); Y3 – Y8 use them through these paths.
+pub use binius_core;
+pub use verifier_e2;
+pub use yugen_proof_a;
+pub use yugen_proof_b2;
+pub use yugen_ref;

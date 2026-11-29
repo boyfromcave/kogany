@@ -1,0 +1,916 @@
+{
+  "construction": "the coinbase record run: the last r transparent outputs, first-paid order over a record per proof (0.5.1), aggregated per script, at most RECORD_RUN_MAX entries (0.5.1); a free head (miner, YDF, pool fee, others); a v2 quote tag in the scriptSig is not read",
+  "spec_section": "13.3.12",
+  "spec_version": "0.5.1",
+  "vectors": [
+    {
+      "bundles": [
+        {
+          "applied": [
+            [
+              "200000",
+              "200000"
+            ],
+            [
+              "200000",
+              "200000"
+            ],
+            [
+              "100000",
+              "100000"
+            ],
+            [
+              "100000",
+              "100000"
+            ]
+          ],
+          "tree": {
+            "merge": [
+              {
+                "sub": {
+                  "count": 2,
+                  "records": [
+                    "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2",
+                    "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2",
+                    "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+                  ]
+                }
+              },
+              {
+                "sub": {
+                  "count": 2,
+                  "records": [
+                    "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2",
+                    "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2",
+                    "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+                  ]
+                }
+              }
+            ],
+            "records": [
+              "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887",
+              "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887",
+              "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+            ]
+          }
+        },
+        {
+          "applied": [
+            [
+              "400000",
+              "400000"
+            ],
+            [
+              "100000",
+              "100000"
+            ]
+          ],
+          "tree": {
+            "merge": [
+              {
+                "sub": {
+                  "count": 1,
+                  "records": [
+                    "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2",
+                    "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2",
+                    "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+                  ]
+                }
+              },
+              {
+                "sub": {
+                  "count": 1,
+                  "records": [
+                    "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2",
+                    "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2",
+                    "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+                  ]
+                }
+              }
+            ],
+            "records": [
+              "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac",
+              "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac",
+              "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+            ]
+          }
+        }
+      ],
+      "coinbase_weight": [
+        120,
+        78
+      ],
+      "fees": "1100000",
+      "kf_block": "1000000000000",
+      "kind": "coinbase-run",
+      "miner_income": "418009",
+      "name": "two-bundles-scripts-coincide-with-the-head",
+      "owed": [
+        [
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887",
+          "129484",
+          0
+        ],
+        [
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2",
+          "153675",
+          0
+        ],
+        [
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2",
+          "114365",
+          0
+        ],
+        [
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac",
+          "112345",
+          1
+        ],
+        [
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2",
+          "150122",
+          1
+        ]
+      ],
+      "run": [
+        [
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887",
+          "129484"
+        ],
+        [
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2",
+          "153675"
+        ],
+        [
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2",
+          "114365"
+        ],
+        [
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac",
+          "112345"
+        ],
+        [
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2",
+          "150122"
+        ]
+      ],
+      "values": [
+        "129484",
+        "153675",
+        "114365",
+        "112345",
+        "150122"
+      ]
+    },
+    {
+      "kind": "coinbase",
+      "name": "v2-tag-ydf-pool-fee-records",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "ok",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "no-head-records-only",
+      "outputs": [
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "ok",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430"
+    },
+    {
+      "kind": "coinbase",
+      "name": "sapling-miner-ydf-only",
+      "outputs": [
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "ok",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "free-head-extra-outputs",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "1000",
+          "76a914d4c69b942a269f9b2f0e3be95cf2877933197def88ac"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "0",
+          "6a0100"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "ok",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "pool-fee-before-ydf",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "ok",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-record-merged-into-the-miner-output",
+      "outputs": [
+        [
+          "250129484",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "RecordOutput(0)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-record-missing",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "RecordOutput(0)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-records-out-of-order",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "RecordOutput(0)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-record-one-zatoshi-short",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114364",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "RecordOutput(2)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-record-one-zatoshi-over",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114366",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "RecordOutput(2)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-output-after-the-run",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "1000",
+          "76a914d4c69b942a269f9b2f0e3be95cf2877933197def88ac"
+        ]
+      ],
+      "result": "RecordOutput(0)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-zero-value-record-output",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "114365",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "0",
+          "20773aafcafcf50880e2705d7f14769b0c34e2b6c3690abcee08d2cd7d2f9864c051c2"
+        ]
+      ],
+      "result": "RecordOutput(0)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-same-script-paid-twice",
+      "outputs": [
+        [
+          "250000000",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "31250000",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "2500000",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ],
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ],
+        [
+          "57182",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "57183",
+          "2015c387d06dfc5752cb213fc1405a0a12fdcdc52526a1773ee8b6193028e6b6e151c2"
+        ],
+        [
+          "112345",
+          "76a914ca863acad7f6faec0ad3e12d556a47a2df15ea0f88ac"
+        ],
+        [
+          "150122",
+          "2022d037f7dc93b7e2e5a8329bbd6188f889ee7b359bd73f191051d0c3bdd34e5c52c2"
+        ]
+      ],
+      "result": "RecordOutput(0)",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430003159454421020187d6120000000000030002c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac6"
+    },
+    {
+      "kind": "coinbase",
+      "name": "refused-too-few-outputs",
+      "outputs": [
+        [
+          "129484",
+          "a914f2502ced7046b1f61fe645fb2407db1c6c3449c887"
+        ],
+        [
+          "153675",
+          "20c215de6676c59d9b83e133900ae7066c6c1d79e2569edae52947df13ed910ac652c2"
+        ]
+      ],
+      "result": "RecordsMissing",
+      "run_of": "two-bundles-scripts-coincide-with-the-head",
+      "script_sig": "0300d430"
+    },
+    {
+      "bundles": [
+        {
+          "applied": [
+            [
+              "100000",
+              "100000"
+            ],
+            [
+              "100000",
+              "100000"
+            ]
+          ],
+          "tree": {
+            "merge": [
+              {
+                "sub": {
+                  "count": 1,
+                  "records": [
+                    "",
+                    "",
+                    ""
+                  ]
+                }
+              },
+              {
+                "sub": {
+                  "count": 1,
+                  "records": [
+                    "",
+                    "",
+                    ""
+                  ]
+                }
+              }
+            ],
+            "records": [
+              "",
+              "",
+              ""
+            ]
+          }
+        }
+      ],
+      "coinbase_weight": [
+        0
+      ],
+      "fees": "200000",
+      "kf_block": "1000000000000",
+      "kind": "coinbase-run",
+      "miner_income": "196000",
+      "name": "unclaimed-tree-no-run",
+      "owed": [],
+      "run": [],
+      "values": []
+    },
+    {
+      "bundles": [
+        {
+          "applied": [
+            [
+              "100000",
+              "100000"
+            ],
+            [
+              "200000",
+              "200000"
+            ],
+            [
+              "100000",
+              "100000"
+            ],
+            [
+              "400000",
+              "400000"
+            ]
+          ],
+          "tree": {
+            "merge": [
+              {
+                "sub": {
+                  "count": 3,
+                  "records": [
+                    "204b97c39506aecd52a1405a1bb6417401ef0479e8a8b9d7b5af465638a441cfca51c2",
+                    "76a914a84a1098b76e01e9c086c3a81edb74ad05671e7988ac",
+                    "a91426e63d37ac3b4acd05b0aeb1bbd11b060e2a5e9b87",
+                    "204e90f0ca40768d9dc6935fe9de814e28b9d6513ce0b9addb23faecb8bdbd564052c2"
+                  ]
+                }
+              },
+              {
+                "sub": {
+                  "count": 1,
+                  "records": [
+                    "76a914a84a1098b76e01e9c086c3a81edb74ad05671e7988ac",
+                    "",
+                    "20921ffdeaf8d22d2ac9b9334ffbad542c444921111de75336678db2b6db6af53151c2"
+                  ]
+                }
+              }
+            ],
+            "records": [
+              "202d597248cb5c85671bffa430b98a4855035131f32fc486385377ed5b32c637ba52c2",
+              "204e90f0ca40768d9dc6935fe9de814e28b9d6513ce0b9addb23faecb8bdbd564052c2",
+              "a914c56fa154e95b0bdb8bddd2b17a260736429eed9d87"
+            ]
+          }
+        }
+      ],
+      "coinbase_weight": [
+        274
+      ],
+      "fees": "800000",
+      "kf_block": "1000000000000",
+      "kind": "coinbase-run",
+      "miner_income": "408030",
+      "name": "a-record-per-proof-slot-order",
+      "owed": [
+        [
+          "202d597248cb5c85671bffa430b98a4855035131f32fc486385377ed5b32c637ba52c2",
+          "13374",
+          0
+        ],
+        [
+          "204e90f0ca40768d9dc6935fe9de814e28b9d6513ce0b9addb23faecb8bdbd564052c2",
+          "97584",
+          0
+        ],
+        [
+          "a914c56fa154e95b0bdb8bddd2b17a260736429eed9d87",
+          "60928",
+          0
+        ],
+        [
+          "204b97c39506aecd52a1405a1bb6417401ef0479e8a8b9d7b5af465638a441cfca51c2",
+          "12879",
+          0
+        ],
+        [
+          "76a914a84a1098b76e01e9c086c3a81edb74ad05671e7988ac",
+          "46562",
+          0
+        ],
+        [
+          "a91426e63d37ac3b4acd05b0aeb1bbd11b060e2a5e9b87",
+          "34674",
+          0
+        ],
+        [
+          "20921ffdeaf8d22d2ac9b9334ffbad542c444921111de75336678db2b6db6af53151c2",
+          "109969",
+          0
+        ]
+      ],
+      "run": [
+        [
+          "202d597248cb5c85671bffa430b98a4855035131f32fc486385377ed5b32c637ba52c2",
+          "13374"
+        ],
+        [
+          "204e90f0ca40768d9dc6935fe9de814e28b9d6513ce0b9addb23faecb8bdbd564052c2",
+          "97584"
+        ],
+        [
+          "a914c56fa154e95b0bdb8bddd2b17a260736429eed9d87",
+          "60928"
+        ],
+        [
+          "204b97c39506aecd52a1405a1bb6417401ef0479e8a8b9d7b5af465638a441cfca51c2",
+          "12879"
+        ],
+        [
+          "76a914a84a1098b76e01e9c086c3a81edb74ad05671e7988ac",
+          "46562"
+        ],
+        [
+          "a91426e63d37ac3b4acd05b0aeb1bbd11b060e2a5e9b87",
+          "34674"
+        ],
+        [
+          "20921ffdeaf8d22d2ac9b9334ffbad542c444921111de75336678db2b6db6af53151c2",
+          "109969"
+        ]
+      ],
+      "values": [
+        "13374",
+        "97584",
+        "60928",
+        "12879",
+        "46562",
+        "34674",
+        "109969"
+      ]
+    },
+    {
+      "entries": 5460,
+      "kind": "run-cap",
+      "name": "run-at-the-cap",
+      "record_run_max": 5460,
+      "result": "ok"
+    },
+    {
+      "entries": 5461,
+      "kind": "run-cap",
+      "name": "refused-run-one-above-the-cap",
+      "record_run_max": 5460,
+      "result": "RecordsTooMany"
+    }
+  ]
+}

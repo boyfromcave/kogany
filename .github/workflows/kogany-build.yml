@@ -14,9 +14,9 @@ name: kogany-build
 #   fmt              rustfmt (the rust-toolchain.toml pin) over the kogany-* crates
 on:
   push:
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault, upgrade/yugen, "vaults/**"]
   pull_request:
-    branches: [upgrade/vault, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, upgrade/yugen, "vaults/**", "kc/**"]
   workflow_dispatch:
 
 permissions: {}
@@ -49,7 +49,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-build-check-${{ matrix.ycash && 'ycash' || 'default' }}
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
       - uses: ./.github/actions/setup-zakura-build
       - name: cargo check -p kogany (ycash feature ${{ matrix.ycash && 'on' || 'off' }})
         env:
@@ -93,7 +93,7 @@ jobs:
           components: clippy
           cache-key: kogany-build-clippy-${{ matrix.group }}
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
       - uses: ./.github/actions/setup-zakura-build
       - name: cargo clippy ${{ matrix.group }}
         env:

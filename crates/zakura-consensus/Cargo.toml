@@ -24,6 +24,10 @@ default = []
 # The Ycash network profile (kogany), see zakura-chain's `ycash` feature.
 ycash = ["zakura-chain/ycash", "zakura-header-chain/ycash", "zakura-script/ycash", "zakura-state/ycash", "dep:kogany-vault", "dep:kogany-yellowback", "dep:kogany-pq"]
 
+# kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
+# the vault line's exactly.
+yugen = ["ycash", "zakura-chain/yugen", "zakura-state/yugen", "dep:kogany-yugen"]
+
 # Legacy flags accepted for build compatibility; the progress display is removed.
 progress-bar = ["howudoin", "zakura-state/progress-bar"]
 howudoin = []
@@ -75,6 +79,7 @@ zcash_protocol.workspace = true
 # standardness reads (`transaction::check::ycash_standard`, `ycash` only).
 kogany-vault = { path = "../kogany-vault", optional = true }
 kogany-yellowback = { path = "../kogany-yellowback", optional = true }
+kogany-yugen = { path = "../kogany-yugen", optional = true }
 kogany-pq = { path = "../kogany-pq", optional = true }
 
 

@@ -23,6 +23,7 @@ members = [
         "crates/kogany-vault",
         "crates/kogany-yellowback",
         "crates/kogany-rpc",
+        "crates/kogany-yugen",
 ]
 
 # The asset packaging crate publishes on the release-state cadence rather than with the

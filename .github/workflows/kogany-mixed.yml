@@ -21,9 +21,9 @@ name: kogany-mixed
 # it, for the two gate scripts that drive them.
 on:
   push:
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault, upgrade/yugen, "vaults/**"]
   pull_request:
-    branches: [upgrade/vault, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, upgrade/yugen, "vaults/**", "kc/**"]
   workflow_dispatch:
     inputs:
       ycash6_rev:

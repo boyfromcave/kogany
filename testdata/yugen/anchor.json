@@ -1,0 +1,536 @@
+{
+  "construction": "anchor grid, slots, derived expiry, wallet anchor rule; the forging miner's window and the wallet's dropped rule (0.4.1); the wallet's resubmission and re-make rules (0.4.2), judged transfer by transfer (0.4.3)",
+  "spec_section": "8",
+  "spec_version": "0.4.3",
+  "vectors": [
+    {
+      "block_height": 1,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 1,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 0
+    },
+    {
+      "block_height": 16,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 2,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 0
+    },
+    {
+      "block_height": 17,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 2,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 0
+    },
+    {
+      "block_height": 96,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 7,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 80
+    },
+    {
+      "block_height": 97,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 7,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 80
+    },
+    {
+      "block_height": 112,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 8,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 96
+    },
+    {
+      "block_height": 113,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 8,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 96
+    },
+    {
+      "block_height": 1000,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 63,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 992
+    },
+    {
+      "block_height": 4096,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 1,
+      "valid_anchors": [],
+      "wallet_anchor_for_tip": 4080
+    },
+    {
+      "block_height": 4097,
+      "otag_epoch_of_wallet_anchor": 0,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 1,
+      "valid_anchors": [
+        {
+          "anchor_height": 4096,
+          "expiry_height": 4192,
+          "slot": 0
+        }
+      ],
+      "wallet_anchor_for_tip": 4080
+    },
+    {
+      "block_height": 65536,
+      "otag_epoch_of_wallet_anchor": 8,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 1,
+      "valid_anchors": [
+        {
+          "anchor_height": 65440,
+          "expiry_height": 65536,
+          "slot": 250
+        },
+        {
+          "anchor_height": 65456,
+          "expiry_height": 65552,
+          "slot": 251
+        },
+        {
+          "anchor_height": 65472,
+          "expiry_height": 65568,
+          "slot": 252
+        },
+        {
+          "anchor_height": 65488,
+          "expiry_height": 65584,
+          "slot": 253
+        },
+        {
+          "anchor_height": 65504,
+          "expiry_height": 65600,
+          "slot": 254
+        },
+        {
+          "anchor_height": 65520,
+          "expiry_height": 65616,
+          "slot": 255
+        }
+      ],
+      "wallet_anchor_for_tip": 65520
+    },
+    {
+      "block_height": 3100949,
+      "otag_epoch_of_wallet_anchor": 384,
+      "resolve_unresolvable": null,
+      "unresolvable_slot": 18,
+      "valid_anchors": [
+        {
+          "anchor_height": 3100864,
+          "expiry_height": 3100960,
+          "slot": 12
+        },
+        {
+          "anchor_height": 3100880,
+          "expiry_height": 3100976,
+          "slot": 13
+        },
+        {
+          "anchor_height": 3100896,
+          "expiry_height": 3100992,
+          "slot": 14
+        },
+        {
+          "anchor_height": 3100912,
+          "expiry_height": 3101008,
+          "slot": 15
+        },
+        {
+          "anchor_height": 3100928,
+          "expiry_height": 3101024,
+          "slot": 16
+        },
+        {
+          "anchor_height": 3100944,
+          "expiry_height": 3101040,
+          "slot": 17
+        }
+      ],
+      "wallet_anchor_for_tip": 3100944
+    },
+    {
+      "anchor_window": 96,
+      "honest_blocks": 95,
+      "kind": "forgery-window",
+      "reorg_depth": 0,
+      "reorg_depth_max": 99
+    },
+    {
+      "anchor_window": 96,
+      "honest_blocks": 96,
+      "kind": "forgery-window",
+      "reorg_depth": 1,
+      "reorg_depth_max": 99
+    },
+    {
+      "anchor_window": 96,
+      "honest_blocks": 194,
+      "kind": "forgery-window",
+      "reorg_depth": 99,
+      "reorg_depth_max": 99
+    },
+    {
+      "anchor_window": 96,
+      "honest_blocks": 194,
+      "kind": "forgery-window",
+      "reorg_depth": 149,
+      "reorg_depth_max": 99
+    },
+    {
+      "anchor_window": 3,
+      "honest_blocks": 2,
+      "kind": "forgery-window",
+      "reorg_depth": 0,
+      "reorg_depth_max": 99
+    },
+    {
+      "anchor_window": 3,
+      "honest_blocks": 4,
+      "kind": "forgery-window",
+      "reorg_depth": 2,
+      "reorg_depth_max": 99
+    },
+    {
+      "anchor": 0,
+      "anchor_window": 3,
+      "attacker_blocks": [
+        3,
+        4,
+        5
+      ],
+      "forgery_at": 3,
+      "fork_after": 2,
+      "honest_blocks_before_release": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "honest_blocks_of_time": 4,
+      "honest_blocks_of_time_without_reorganisation": 2,
+      "kind": "forgery-window-trace",
+      "name": "models-withhold-wa3-r2",
+      "reorg_depth": 2
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": true,
+      "dropped_by_mempool_reading": false,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": true,
+      "name": "anchor-block-replaced-mempool-keeps-it",
+      "on_chain": false,
+      "resubmit": false,
+      "tip": 4257
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": false,
+      "dropped_by_mempool_reading": false,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": true,
+      "name": "anchor-block-kept",
+      "on_chain": false,
+      "resubmit": false,
+      "tip": 4259
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": true,
+      "dropped_by_mempool_reading": true,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": false,
+      "name": "expired",
+      "on_chain": false,
+      "resubmit": false,
+      "tip": 4352
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": false,
+      "dropped_by_mempool_reading": false,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": false,
+      "name": "on-chain",
+      "on_chain": true,
+      "resubmit": false,
+      "tip": 4259
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": null,
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": false,
+      "dropped_by_mempool_reading": false,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": true,
+      "name": "chain-shorter-than-anchor",
+      "on_chain": false,
+      "resubmit": false,
+      "tip": 4255
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": false,
+      "dropped_by_mempool_reading": true,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": false,
+      "name": "valid-again-after-expiry-eviction",
+      "on_chain": false,
+      "resubmit": true,
+      "tip": 4351
+    },
+    {
+      "anchor_height": 4256,
+      "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dropped": false,
+      "dropped_by_mempool_reading": true,
+      "kind": "wallet-dropped",
+      "mempool_holds_it": false,
+      "name": "valid-after-disconnect-eviction-same-block-back",
+      "on_chain": false,
+      "resubmit": true,
+      "tip": 4259
+    },
+    {
+      "dropped": [
+        false,
+        true
+      ],
+      "kind": "wallet-remake",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4272,
+          "chain_block_hash_at_anchor": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "committed_block_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "on_chain": false
+        }
+      ],
+      "name": "earlier-version-valid-again",
+      "remake": false,
+      "remake_if_any_dropped": true,
+      "tip": 4276
+    },
+    {
+      "dropped": [
+        true,
+        true
+      ],
+      "kind": "wallet-remake",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4272,
+          "chain_block_hash_at_anchor": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "committed_block_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "on_chain": false
+        }
+      ],
+      "name": "every-version-dropped",
+      "remake": true,
+      "remake_if_any_dropped": true,
+      "tip": 4276
+    },
+    {
+      "dropped": [
+        true,
+        false
+      ],
+      "kind": "wallet-remake",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4272,
+          "chain_block_hash_at_anchor": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "committed_block_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "on_chain": false
+        }
+      ],
+      "name": "later-version-waiting",
+      "remake": false,
+      "remake_if_any_dropped": true,
+      "tip": 4276
+    },
+    {
+      "dropped": [
+        true,
+        true
+      ],
+      "kind": "wallet-remake",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4272,
+          "chain_block_hash_at_anchor": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "committed_block_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "on_chain": false
+        }
+      ],
+      "name": "every-version-expired",
+      "remake": true,
+      "remake_if_any_dropped": true,
+      "tip": 4368
+    },
+    {
+      "kind": "wallet-remake-transfers",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "1111111111111111111111111111111111111111111111111111111111111111",
+          "on_chain": true
+        },
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "2222222222222222222222222222222222222222222222222222222222222222",
+          "on_chain": false
+        }
+      ],
+      "name": "one-transfer-on-chain-the-other-dropped",
+      "remake": [
+        "2222222222222222222222222222222222222222222222222222222222222222"
+      ],
+      "remake_payment_reading": false,
+      "tip": 4276
+    },
+    {
+      "kind": "wallet-remake-transfers",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "1111111111111111111111111111111111111111111111111111111111111111",
+          "on_chain": true
+        },
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "2222222222222222222222222222222222222222222222222222222222222222",
+          "on_chain": false
+        }
+      ],
+      "name": "one-transfer-on-chain-the-other-waiting",
+      "remake": [],
+      "remake_payment_reading": false,
+      "tip": 4276
+    },
+    {
+      "kind": "wallet-remake-transfers",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "1111111111111111111111111111111111111111111111111111111111111111",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "2222222222222222222222222222222222222222222222222222222222222222",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4272,
+          "chain_block_hash_at_anchor": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "committed_block_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "nf_1": "2222222222222222222222222222222222222222222222222222222222222222",
+          "on_chain": false
+        }
+      ],
+      "name": "second-transfer-two-versions-one-valid-again",
+      "remake": [],
+      "remake_payment_reading": false,
+      "tip": 4276
+    },
+    {
+      "kind": "wallet-remake-transfers",
+      "made": [
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "1111111111111111111111111111111111111111111111111111111111111111",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4256,
+          "chain_block_hash_at_anchor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committed_block_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "nf_1": "2222222222222222222222222222222222222222222222222222222222222222",
+          "on_chain": false
+        },
+        {
+          "anchor_height": 4272,
+          "chain_block_hash_at_anchor": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "committed_block_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "nf_1": "2222222222222222222222222222222222222222222222222222222222222222",
+          "on_chain": false
+        }
+      ],
+      "name": "second-transfer-every-version-dropped",
+      "remake": [
+        "2222222222222222222222222222222222222222222222222222222222222222"
+      ],
+      "remake_payment_reading": false,
+      "tip": 4276
+    }
+  ]
+}

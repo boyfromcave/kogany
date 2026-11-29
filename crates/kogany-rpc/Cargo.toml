@@ -18,6 +18,10 @@ publish = false
 # zakura-rpc's `ycash` hooks.
 ycash = ["zakura-chain/ycash", "zakura-rpc/ycash", "zakura-script/ycash", "zakura-state/ycash"]
 
+# kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
+# the vault line's exactly.
+yugen = ["ycash", "zakura-chain/yugen", "zakura-rpc/yugen", "zakura-state/yugen"]
+
 [dependencies]
 async-trait = { workspace = true }
 hex = { workspace = true }

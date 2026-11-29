@@ -13,8 +13,8 @@
 #
 # `qa/kogany_audit.py workflows` (kogany-audit.yml, blocking) fails when a workflow file is not
 # listed here or not in its state's directory, and when any file in .github/workflows/ has a
-# trigger outside the policy (pushes only to upgrade/vault and vaults/**, pull requests only into
-# upgrade/vault, vaults/** and kc/**, events only push, pull_request, schedule, workflow_dispatch
+# trigger outside the policy (pushes only to upgrade/vault, upgrade/yugen and vaults/**, pull
+# requests only into upgrade/vault, upgrade/yugen, vaults/** and kc/**, events only push, pull_request, schedule, workflow_dispatch
 # and workflow_call), so a workflow an upstream sync adds cannot run unclassified or unfiltered.
 
 kept    lint.yml                       K-15: clippy, rustfmt, cargo deny/vet, zizmor; without the nightly unused-deps run

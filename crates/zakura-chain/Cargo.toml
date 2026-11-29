@@ -29,6 +29,10 @@ ycash = [
     "dep:kogany-yellowback",
 ]
 
+# kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
+# the vault line's exactly.
+yugen = ["ycash"]
+
 # Production features that activate extra functionality
 
 # Consensus-critical conversion from JSON to Zcash types
