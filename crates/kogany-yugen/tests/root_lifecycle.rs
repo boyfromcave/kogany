@@ -44,11 +44,33 @@ fn main() {
             real_without_plan,
         ),
     ];
-    for (name, t) in tests {
-        t();
-        println!("test {name} ... ok");
+    // The libtest protocol cargo-nextest speaks to a `harness = false` binary: `--list`
+    // (`--ignored` lists nothing: no test here is ignored) and one exact name per run.
+    let rest: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    if rest.iter().any(|a| a == "--list") {
+        if !rest.iter().any(|a| a == "--ignored") {
+            for (name, _) in tests {
+                println!("{name}: test");
+            }
+            println!("heavy_real_root: test");
+        }
+        return;
     }
-    heavy();
+    let filter = rest.iter().find(|a| !a.starts_with("--"));
+    let selected = |name: &str| filter.is_none_or(|f| f == name);
+    for (name, t) in tests {
+        if selected(name) {
+            t();
+            println!("test {name} ... ok");
+        }
+    }
+    if selected("heavy_real_root") {
+        heavy();
+    }
     println!("root_lifecycle: all passed");
 }
 
