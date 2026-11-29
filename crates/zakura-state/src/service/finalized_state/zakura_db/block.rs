@@ -858,7 +858,7 @@ impl ZakuraDb {
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn write_block_with<C>(
         &mut self,
-        finalized: FinalizedBlock,
+        #[cfg_attr(not(feature = "yugen"), allow(unused_mut))] mut finalized: FinalizedBlock,
         prev_note_commitment_trees: Option<NoteCommitmentTrees>,
         network: &Network,
         source: &str,
@@ -875,6 +875,26 @@ impl ZakuraDb {
             .enumerate()
             .map(|(index, hash)| (*hash, index))
             .collect();
+
+        // kogany (Yugen M5, Y8): the block's Yugen transition over the finalized tip, once; its
+        // bundles' record outputs are new outputs of the block and the coins its deposits took
+        // are spent by it (ycash6 `ConnectBundleCoins`), so the UTXO set, the address index and
+        // the value pools take them as they take any transaction's.
+        #[cfg(feature = "yugen")]
+        let deposit_outpoints: Vec<transparent::OutPoint> = {
+            let transition = super::yugen::finalized_block_transition(self, &finalized);
+            let mut deposits = Vec::new();
+            for bundle in &transition.bundles {
+                for (outpoint, utxo) in &bundle.created {
+                    finalized.new_outputs.insert(*outpoint, utxo.clone());
+                }
+                deposits.extend(bundle.spent.iter().map(|(outpoint, _, _)| *outpoint));
+            }
+            finalized.yugen = Some(Arc::new(transition));
+            deposits
+        };
+        #[cfg(not(feature = "yugen"))]
+        let deposit_outpoints: Vec<transparent::OutPoint> = Vec::new();
 
         // Get a list of the new UTXOs in the format we need for database updates.
         //
@@ -899,6 +919,7 @@ impl ZakuraDb {
             .iter()
             .flat_map(|tx| tx.inputs().iter())
             .flat_map(|input| input.outpoint())
+            .chain(deposit_outpoints)
             .collect();
 
         // Serialize the raw transaction bytes for `tx_by_loc` concurrently with the

@@ -571,6 +571,10 @@ pub struct FinalizedBlock {
     pub(super) treestate: Treestate,
     /// This block's deferred pool value balance change.
     pub(super) deferred_pool_balance_change: Option<DeferredPoolBalanceChange>,
+    /// kogany (Yugen M5, Y8): the block's Yugen transition over the finalized tip, computed
+    /// once by the write path (its bundles' coins join `new_outputs` and the spent coins).
+    #[cfg(feature = "yugen")]
+    pub(super) yugen: Option<Arc<crate::service::finalized_state::yugen::BlockTransition>>,
 }
 
 impl FinalizedBlock {
@@ -597,6 +601,8 @@ impl FinalizedBlock {
             transaction_hashes: block.transaction_hashes,
             treestate,
             deferred_pool_balance_change: block.deferred_pool_balance_change,
+            #[cfg(feature = "yugen")]
+            yugen: None,
         }
     }
 }

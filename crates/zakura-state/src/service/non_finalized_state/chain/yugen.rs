@@ -11,15 +11,19 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use kogany_yugen::state::{AnchorRecord, BlockRecord, Nullifier, PoolRead, PoolTip, YugenBlock};
-use zakura_chain::block::Height;
+use zakura_chain::{block::Height, transparent};
 
-use crate::{service::finalized_state::ZakuraDb, ValidateContextError};
+use crate::{
+    service::finalized_state::{yugen::BundleCoins, ZakuraDb},
+    ValidateContextError,
+};
 
 use super::{Chain, RevertPosition, UpdateWith};
 
-/// A block's Yugen transition over its parent's state (`None` below the activation height).
+/// A block's Yugen transition over its parent's state (`None` below the activation height),
+/// and its bundles' coin movements (package Y8: record outputs created, deposit coins spent).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct YugenDelta(pub Option<Arc<YugenBlock>>);
+pub struct YugenDelta(pub Option<Arc<YugenBlock>>, pub Arc<Vec<BundleCoins>>);
 
 /// The Yugen transitions of a chain's blocks, over the finalized state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,12 +83,92 @@ impl UpdateWith<YugenDelta> for Chain {
         if let Some(yugen) = &delta.0 {
             self.yugen_state.push(yugen);
         }
+        for bundle in delta.1.iter() {
+            self.update_chain_tip_with(bundle)?;
+        }
         Ok(())
     }
 
-    fn revert_chain_with(&mut self, delta: &YugenDelta, _position: RevertPosition) {
+    fn revert_chain_with(&mut self, delta: &YugenDelta, position: RevertPosition) {
+        for bundle in delta.1.iter().rev() {
+            self.revert_chain_with(bundle, position);
+        }
         if let Some(yugen) = &delta.0 {
             self.yugen_state.pop(yugen);
+        }
+    }
+}
+
+/// A deposit coin's spend as a transparent input (the address index records spends by input).
+fn deposit_input(outpoint: &transparent::OutPoint, script_sig: &[u8]) -> transparent::Input {
+    transparent::Input::PrevOut {
+        outpoint: *outpoint,
+        unlock_script: transparent::Script::new(script_sig),
+        sequence: u32::MAX,
+    }
+}
+
+/// Package Y8: a bundle's coins move in the chain as a transaction's do (ycash6
+/// `ConnectBundleCoins`): its record outputs join the created UTXOs at the bundle's txid, the
+/// coins its deposits took join the spent ones, and the address index follows both (M5-Q5:
+/// kogany indexes record coins).
+impl UpdateWith<BundleCoins> for Chain {
+    fn update_chain_tip_with(&mut self, bundle: &BundleCoins) -> Result<(), ValidateContextError> {
+        for (outpoint, utxo) in &bundle.created {
+            let previous = self.created_utxos.insert(*outpoint, Arc::new(utxo.clone()));
+            assert_eq!(previous, None, "a record output is created once");
+            if let Some(address) = utxo.utxo.output.address(&self.network) {
+                self.partial_transparent_transfers
+                    .get_or_insert_mut(address)
+                    .update_chain_tip_with(&(outpoint, utxo))?;
+            }
+        }
+        for (outpoint, utxo, script_sig) in &bundle.spent {
+            #[cfg(feature = "indexer")]
+            let value = bundle.txid;
+            #[cfg(not(feature = "indexer"))]
+            let value = ();
+            let fresh = self.spent_utxos.insert(*outpoint, value).is_none();
+            assert!(fresh, "a deposit coin is unspent where the bundle stands");
+            if let Some(address) = utxo.utxo.output.address(&self.network) {
+                let input = deposit_input(outpoint, script_sig);
+                self.partial_transparent_transfers
+                    .get_or_insert_mut(address)
+                    .update_chain_tip_with(&(&input, &bundle.txid, utxo))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn revert_chain_with(&mut self, bundle: &BundleCoins, position: RevertPosition) {
+        for (outpoint, utxo, script_sig) in bundle.spent.iter().rev() {
+            let removed = self.spent_utxos.remove(outpoint).is_some();
+            assert!(removed, "a deposit coin's spend is reverted once");
+            if let Some(address) = utxo.utxo.output.address(&self.network) {
+                let input = deposit_input(outpoint, script_sig);
+                let transfers = self
+                    .partial_transparent_transfers
+                    .get_mut(&address)
+                    .expect("the bundle has been applied to the chain");
+                transfers.revert_chain_with(&(&input, &bundle.txid, utxo), position);
+                if transfers.is_empty() {
+                    self.partial_transparent_transfers.remove(&address);
+                }
+            }
+        }
+        for (outpoint, utxo) in bundle.created.iter().rev() {
+            let removed = self.created_utxos.remove(outpoint);
+            assert!(removed.is_some(), "a record output is reverted once");
+            if let Some(address) = utxo.utxo.output.address(&self.network) {
+                let transfers = self
+                    .partial_transparent_transfers
+                    .get_mut(&address)
+                    .expect("the bundle has been applied to the chain");
+                transfers.revert_chain_with(&(outpoint, utxo), position);
+                if transfers.is_empty() {
+                    self.partial_transparent_transfers.remove(&address);
+                }
+            }
         }
     }
 }
@@ -137,8 +221,8 @@ impl PoolRead for ChainYugenView<'_> {
 }
 
 impl crate::service::finalized_state::yugen::YugenChainRead for ChainYugenView<'_> {
-    fn has_block_record(&self, height: Height) -> bool {
-        self.block_record(height).is_some()
+    fn record(&self, height: Height) -> Option<BlockRecord> {
+        self.block_record(height)
     }
 }
 

@@ -1006,12 +1006,28 @@ impl NonFinalizedState {
         // pushed onto the chain with the block; a refused transfer rejects the block.
         #[cfg(feature = "yugen")]
         {
-            contextual.yugen_delta = Arc::new(check::yugen::block_yugen_delta(
+            let yugen_delta = check::yugen::block_yugen_delta(
                 &self.network,
                 &new_chain,
                 finalized_state,
                 &contextual,
-            )?);
+            )?;
+            // Package Y8: the bundles' record outputs and deposit coins move the transparent
+            // chain value pool, as the finalized write path's (`prepare_chain_value_pools_batch`).
+            if !yugen_delta.1.is_empty() {
+                contextual.chain_value_pool_change = (contextual.chain_value_pool_change
+                    + check::yugen::bundle_value_pool_change(&yugen_delta))
+                .map_err(|value_balance_error| {
+                    ValidateContextError::CalculateBlockChainValueChange {
+                        value_balance_error,
+                        height: contextual.height,
+                        block_hash: contextual.hash,
+                        transaction_count: contextual.block.transactions.len(),
+                        spent_utxo_count: contextual.spent_outputs.len(),
+                    }
+                })?;
+            }
+            contextual.yugen_delta = Arc::new(yugen_delta);
         }
 
         // kogany (W5-e, W5-f): the block's YED effect over the parent fork's index state, pushed

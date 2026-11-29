@@ -737,6 +737,18 @@ impl YedSnapshot {
         self.params.is_some()
     }
 
+    /// kogany (Yugen M5, Y8; N-D12): does the module track `outpoint` after this snapshot's
+    /// block (a token, a vault, an intent or a bond)? ycash6 `TracksAtParent`, whose answer is
+    /// always known here (M5-D9); nothing is tracked where Yellowback is not live (ycash6 leaves
+    /// `g_moduleTracks` unset then).
+    pub fn tracks(&self, outpoint: &kogany_vault::OutPoint) -> bool {
+        self.is_live()
+            && (self.token(outpoint).is_some()
+                || self.vault(outpoint).is_some()
+                || self.intent(outpoint).is_some()
+                || self.get(&YedKey::BondIndex(*outpoint)).is_some())
+    }
+
     /// `CChainParams::NetworkIDString`.
     pub fn network(&self) -> &'static str {
         self.network

@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use kogany_yugen::{
     leaf::transparent_delta,
-    state::{canary_commitment, PoolTip, YugenBlock},
-    yugen_ref::{transfer::Transfer, tree::Tree},
+    state::{canary_commitment, registry_root, PoolTip, YugenBlock},
+    yugen_ref::{bundle::Outpoint, transfer::Transfer, tree::Tree},
 };
 use tempfile::TempDir;
 use zakura_chain::{
-    amount::NonNegative,
+    amount::{Amount, NonNegative},
     block::{self, Block, Height},
     parameters::{
         testnet::{ConfiguredActivationHeights, RegtestParameters},
@@ -23,6 +23,7 @@ use zakura_chain::{
     },
     serialization::ZcashDeserializeInto,
     transaction::{self, Transaction},
+    transparent,
     value_balance::ValueBalance,
 };
 
@@ -32,7 +33,10 @@ use crate::{
     request::{CheckpointVerifiedBlock, FinalizedBlock, Treestate},
     service::{
         finalized_state::{
-            yugen::{block_transition, TransitionError},
+            yugen::{
+                block_transition, zakura_outpoint, BlockTransition, NoCoins, TransitionError,
+                YugenCoinsRead,
+            },
             ZakuraDb, STATE_COLUMN_FAMILIES_IN_CODE,
         },
         non_finalized_state::{chain::RevertPosition, Chain},
@@ -208,9 +212,10 @@ fn push(
     let parent_root = parent
         .as_ref()
         .and_then(|p| view.block_record(Height(p.height)).map(|r| r.root_after));
-    let (yugen, skipped) = block_transition(
+    let BlockTransition { yugen, skipped, .. } = block_transition(
         network,
         &view,
+        &NoCoins,
         parent.as_ref(),
         parent_root,
         &b.2,
@@ -221,7 +226,7 @@ fn push(
     )
     .expect("the corpus block is valid");
     assert!(skipped.is_empty());
-    let delta = YugenDelta(yugen.map(Arc::new));
+    let delta = YugenDelta(yugen.map(Arc::new), Default::default());
     chain.update_chain_tip_with(&delta).expect("pushes");
     delta
 }
@@ -389,6 +394,7 @@ fn a_spent_nullifier_refuses_the_block_and_the_write_path_skips_it() {
     let strict = block_transition(
         &network,
         &view,
+        &NoCoins,
         parent.as_ref(),
         None,
         &again.2,
@@ -452,6 +458,7 @@ fn an_anchor_off_the_chain_refuses_the_block() {
     let parent = block_transition(
         &network,
         &view,
+        &NoCoins,
         None,
         None,
         &activation.2,
@@ -461,13 +468,14 @@ fn an_anchor_off_the_chain_refuses_the_block() {
         true,
     )
     .expect("the empty activation block applies")
-    .0
+    .yugen
     .expect("at activation");
     let mut tip = parent.tip.clone();
     tip.height = ACTIVATION;
     let strict = block_transition(
         &network,
         &view,
+        &NoCoins,
         Some(&tip),
         Some(parent.record.root_after),
         &orphan.2,
@@ -489,4 +497,371 @@ fn an_anchor_off_the_chain_refuses_the_block() {
     write(&db, &network, &activation);
     write(&db, &network, &orphan);
     assert_eq!(db.yugen_block_record(orphan.0).unwrap().cms_added, 2);
+}
+
+// Package Y8: a bundle's coins where it stands in its block, in the chain and in a reorg.
+
+/// A P2PKH script (`DepositScriptOk`).
+const P2PKH: [u8; 25] = {
+    let mut s = [7u8; 25];
+    s[0] = 0x76;
+    s[1] = 0xa9;
+    s[2] = 0x14;
+    s[23] = 0x88;
+    s[24] = 0xac;
+    s
+};
+
+/// The parent chain's coins and the YED module's tracked set, for a bundle's decisions.
+#[derive(Default)]
+struct TestCoins {
+    coins: std::collections::HashMap<transparent::OutPoint, transparent::OrderedUtxo>,
+    tracked: std::collections::HashSet<transparent::OutPoint>,
+}
+
+impl YugenCoinsRead for TestCoins {
+    fn parent_utxo(&self, outpoint: &transparent::OutPoint) -> Option<transparent::OrderedUtxo> {
+        self.coins.get(outpoint).cloned()
+    }
+    fn module_tracks(&self, outpoints: &[Outpoint]) -> Vec<bool> {
+        outpoints
+            .iter()
+            .map(|p| self.tracked.contains(&zakura_outpoint(p)))
+            .collect()
+    }
+}
+
+fn coin_outpoint(i: u8) -> transparent::OutPoint {
+    transparent::OutPoint {
+        hash: transaction::Hash([0xc0 ^ i; 32]),
+        index: u32::from(i),
+    }
+}
+
+fn p2pkh_coin(value: u64) -> transparent::OrderedUtxo {
+    transparent::OrderedUtxo::new(
+        transparent::Output {
+            value: Amount::try_from(i64::try_from(value).unwrap()).unwrap(),
+            lock_script: transparent::Script::new(&P2PKH),
+        },
+        Height(20),
+        1,
+    )
+}
+
+/// The YV `bundle-records` transaction (a deposit of two coins with change, a withdrawal, a
+/// plain transfer) for a block at `height` on `chain`: anchored at its last grid height, fresh
+/// nullifiers and commitments from `seed`, and the deposit spending [`coin_outpoint`] 1 and 2,
+/// whose values balance it. Returns the coins too.
+fn bundle_records(
+    chain: &Chain,
+    db: &ZakuraDb,
+    height: u32,
+    seed: u8,
+) -> (Arc<Transaction>, TestCoins) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/yugen/yv/transactions.json");
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+    let v = doc["transactions"]
+        .as_array()
+        .expect("transactions")
+        .iter()
+        .find(|v| v["name"] == "bundle-records")
+        .expect("the vector exists");
+    let mut tx: Transaction = hex::decode(v["encoding"].as_str().expect("hex"))
+        .expect("hex")
+        .zcash_deserialize_into()
+        .expect("the vector deserializes");
+    let ha = (height - 1) / 16 * 16;
+    let record = ChainYugenView { chain, db }
+        .block_record(Height(ha))
+        .expect("the anchor block is on the chain");
+    let slot = ((ha / 16) & 0xff) as u8;
+    let mut coins = TestCoins::default();
+    if let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut tx
+    {
+        let mut b = kogany_yugen::bundle::decode(&field.transfer).expect("the vector decodes");
+        for a in &mut b.anchors {
+            a.slot = slot;
+            a.anchor_root = record.root_after;
+            a.reg_root = registry_root();
+            a.block_hash = record.hash;
+        }
+        b.anchors.truncate(1);
+        for (j, r) in b.records.iter_mut().enumerate() {
+            r.transfer.anchor_slot = slot;
+            for (i, nf) in r.transfer.nf.iter_mut().enumerate() {
+                *nf = [seed; 32];
+                nf[0] = j as u8;
+                nf[1] = i as u8;
+            }
+            for (i, cm) in r.transfer.cm.iter_mut().enumerate() {
+                *cm = [seed; 48];
+                cm[0] = j as u8;
+                cm[1] = i as u8;
+            }
+        }
+        let deposit = b
+            .records
+            .iter_mut()
+            .find(|r| r.transfer.value_balance < 0)
+            .expect("a deposit");
+        let owed = deposit.transfer.value_balance.unsigned_abs()
+            + kogany_yugen::bundle::record_vout(deposit)
+                .iter()
+                .map(|(value, _)| value)
+                .sum::<u64>();
+        assert_eq!(deposit.vin.len(), 2);
+        for (i, input) in deposit.vin.iter_mut().enumerate() {
+            let outpoint = coin_outpoint(i as u8 + 1);
+            input.prevout = Outpoint {
+                txid: outpoint.hash.0,
+                index: outpoint.index,
+            };
+            let value = if i == 0 { owed - 1_000 } else { 1_000 };
+            coins.coins.insert(outpoint, p2pkh_coin(value));
+        }
+        field.transfer = b.encode();
+        kogany_yugen::bundle::decode(&field.transfer).expect("the rewritten bundle decodes");
+    }
+    (Arc::new(tx), coins)
+}
+
+/// A transaction spending `outpoint` (the YV `leaf-deposit` with its first input moved).
+fn spender(outpoint: transparent::OutPoint, seed: u32, height: u32) -> Arc<Transaction> {
+    let mut tx = (*leaf("leaf-deposit", seed, height)).clone();
+    if let Transaction::V4 { inputs, .. } = &mut tx {
+        if let Some(transparent::Input::PrevOut { outpoint: o, .. }) = inputs.first_mut() {
+            *o = outpoint;
+        }
+    }
+    Arc::new(tx)
+}
+
+/// The leaf corpus to `ACTIVATION + 40` on a chain, and the bundle block's height.
+fn chain_for_bundles(network: &Network, db: &ZakuraDb) -> (Chain, u32) {
+    let mut chain = empty_chain(network);
+    for b in &corpus(ACTIVATION - 3, ACTIVATION + 40, 3) {
+        push(network, db, &mut chain, b);
+    }
+    (chain, ACTIVATION + 40)
+}
+
+fn transition(
+    network: &Network,
+    db: &ZakuraDb,
+    chain: &Chain,
+    coins: &TestCoins,
+    block: &(Height, block::Hash, Arc<Block>),
+    strict: bool,
+) -> Result<BlockTransition, TransitionError> {
+    let view = ChainYugenView { chain, db };
+    let parent = view.tip();
+    let parent_root = parent
+        .as_ref()
+        .and_then(|p| view.block_record(Height(p.height)).map(|r| r.root_after));
+    block_transition(
+        network,
+        &view,
+        coins,
+        parent.as_ref(),
+        parent_root,
+        &block.2,
+        block.0,
+        block.1,
+        &hashes(&block.2),
+        strict,
+    )
+}
+
+/// `Yugen.BundleVbRecordsConnect`'s node half: an applied deposit spends its coins, the record
+/// outputs are created at the bundle's txid with indices across every record, `B` moves by
+/// every transfer, and the strict and the total transitions agree; the chain takes the coins
+/// and a reorg gives them back.
+#[test]
+fn a_bundle_moves_its_coins_and_a_reorg_restores_them() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (mut chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle, coins) = bundle_records(&chain, &empty, h, 0xb1);
+    let txid = bundle.hash();
+    let block = (Height(h), hash_at(h, 3), block_of(vec![bundle.clone()]));
+
+    let strict = transition(&network, &empty, &chain, &coins, &block, true).expect("applies");
+    let total = transition(&network, &empty, &chain, &coins, &block, false).expect("applies");
+    assert_eq!(strict, total);
+    assert_eq!(strict.bundles.len(), 1);
+    let bc = &strict.bundles[0];
+    assert_eq!(bc.applied, vec![true, true, true]);
+    assert_eq!(bc.skipped_fees, 0);
+    assert_eq!(
+        bc.spent.iter().map(|s| s.0).collect::<Vec<_>>(),
+        vec![coin_outpoint(1), coin_outpoint(2)]
+    );
+    assert_eq!(
+        bc.created.iter().map(|c| c.0).collect::<Vec<_>>(),
+        vec![
+            transparent::OutPoint {
+                hash: txid,
+                index: 0
+            },
+            transparent::OutPoint {
+                hash: txid,
+                index: 1
+            },
+        ]
+    );
+    // Created (change and the withdrawal's output) less spent (the deposit and its change).
+    assert_eq!(bc.transparent_delta, 400_000 - 3_500_000);
+    let yugen = strict.yugen.clone().expect("above activation");
+    assert_eq!(yugen.record.masks, vec![(txid.0, vec![true, true, true])]);
+    assert_eq!(yugen.record.nfs_added.len(), 6);
+    assert_eq!(yugen.commitments.len(), 6);
+    let parent_balance = ChainYugenView {
+        chain: &chain,
+        db: &empty,
+    }
+    .tip()
+    .unwrap()
+    .balance;
+    // A deposit raises B by its amount; every transfer pays its fee out of B.
+    assert_eq!(
+        yugen.tip.balance,
+        parent_balance + 3_500_000 - 400_000 - 3 * 100_000
+    );
+
+    // The chain takes the coins with the block, and gives them back when it is popped.
+    let delta = YugenDelta(
+        strict.yugen.clone().map(Arc::new),
+        Arc::new(strict.bundles.clone()),
+    );
+    let before = chain.yugen_state.clone();
+    chain.update_chain_tip_with(&delta).expect("pushes");
+    for (outpoint, utxo) in &bc.created {
+        assert_eq!(chain.created_utxo(outpoint), Some(utxo.utxo.clone()));
+    }
+    for (outpoint, _, _) in &bc.spent {
+        assert!(chain.spent_utxos.contains_key(outpoint));
+    }
+    chain.revert_chain_with(&delta, RevertPosition::Tip);
+    assert_eq!(chain.yugen_state, before);
+    for (outpoint, _) in &bc.created {
+        assert_eq!(chain.created_utxo(outpoint), None);
+    }
+    for (outpoint, _, _) in &bc.spent {
+        assert!(!chain.spent_utxos.contains_key(outpoint));
+    }
+    // Pushed again after the reorg, the same block gives the same transition.
+    let again = transition(&network, &empty, &chain, &coins, &block, true).expect("applies");
+    assert_eq!(again, strict);
+}
+
+/// S2 where the bundle stands: a deposit coin missing, spent by an earlier transaction of the
+/// block, or tracked by the YED module (N-D12) is a skip (its fee is not the block's, its
+/// record outputs are never created and their indices do not move); a later transaction may not
+/// spend a coin a deposit took.
+#[test]
+fn deposit_coins_are_decided_where_the_bundle_stands() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle, coins) = bundle_records(&chain, &empty, h, 0xb2);
+    let txid = bundle.hash();
+    let skipped = |coins: &TestCoins, txs: Vec<Arc<Transaction>>| {
+        let block = (Height(h), hash_at(h, 3), block_of(txs));
+        let t = transition(&network, &empty, &chain, coins, &block, true).expect("applies");
+        let bc = t.bundles.into_iter().next().expect("the bundle");
+        assert_eq!(bc.applied, vec![false, true, true]);
+        assert_eq!(bc.skipped_fees, 100_000);
+        assert!(bc.spent.is_empty());
+        assert_eq!(
+            bc.created.iter().map(|c| c.0).collect::<Vec<_>>(),
+            vec![transparent::OutPoint {
+                hash: txid,
+                index: 1
+            }]
+        );
+        assert_eq!(bc.transparent_delta, 400_000);
+    };
+
+    let mut missing = TestCoins::default();
+    missing
+        .coins
+        .insert(coin_outpoint(1), coins.coins[&coin_outpoint(1)].clone());
+    skipped(&missing, vec![bundle.clone()]);
+
+    let mut tracked = TestCoins {
+        coins: coins.coins.clone(),
+        ..Default::default()
+    };
+    tracked.tracked.insert(coin_outpoint(2));
+    skipped(&tracked, vec![bundle.clone()]);
+
+    let earlier = spender(coin_outpoint(2), 0xe0, h);
+    skipped(&coins, vec![earlier, bundle.clone()]);
+
+    let later = spender(coin_outpoint(2), 0xe1, h);
+    let block = (
+        Height(h),
+        hash_at(h, 3),
+        block_of(vec![bundle, later.clone()]),
+    );
+    match transition(&network, &empty, &chain, &coins, &block, true) {
+        Err(TransitionError::Rejected(by, reject)) => {
+            assert_eq!(by, later.hash());
+            assert_eq!(reject.reason, "bad-txns-inputs-missingorspent");
+        }
+        other => panic!("a deposited coin is spent: {other:?}"),
+    }
+}
+
+/// B2 and B6 at the node: a bundle anchored at a root the chain does not hold, or whose deposit
+/// coin is no P2PKH or `TX_PQPKH` output, refuses the block; the total path skips it whole.
+#[test]
+fn a_refused_bundle_refuses_the_block_and_the_write_path_skips_it() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle, mut coins) = bundle_records(&chain, &empty, h, 0xb3);
+    let block = (Height(h), hash_at(h, 3), block_of(vec![bundle.clone()]));
+
+    let mut bad_root = (*bundle).clone();
+    if let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut bad_root
+    {
+        let mut b = kogany_yugen::bundle::decode(&field.transfer).unwrap();
+        b.anchors[0].anchor_root[0] ^= 1;
+        field.transfer = b.encode();
+    }
+    let bad = (Height(h), hash_at(h, 3), block_of(vec![Arc::new(bad_root)]));
+    match transition(&network, &empty, &chain, &coins, &bad, true) {
+        Err(TransitionError::Rejected(_, reject)) => {
+            assert_eq!(reject.reason, "bad-yugen-bundle-anchor-root")
+        }
+        other => panic!("the anchor root is not the chain's: {other:?}"),
+    }
+    let total = transition(&network, &empty, &chain, &coins, &bad, false).expect("total");
+    assert!(total.bundles.is_empty());
+    assert_eq!(total.skipped.len(), 1);
+    assert_eq!(total.yugen.unwrap().record.nfs_added.len(), 0);
+
+    let mut utxo = coins.coins[&coin_outpoint(1)].clone();
+    utxo.utxo.output.lock_script = transparent::Script::new(&[0x51]);
+    coins.coins.insert(coin_outpoint(1), utxo);
+    match transition(&network, &empty, &chain, &coins, &block, true) {
+        Err(TransitionError::Rejected(_, reject)) => {
+            assert_eq!(reject.reason, "bad-yugen-bundle-deposit-coin")
+        }
+        other => panic!("the deposit coin is no template: {other:?}"),
+    }
 }

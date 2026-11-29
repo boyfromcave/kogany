@@ -17,18 +17,27 @@
 //! | `yugen_commitment` | position (BE64; cm* at 0) | commitment |
 //! | `yugen_proofs` | block hash | the block's proof sidecar (wire form) |
 
+use std::collections::HashSet;
+
 use kogany_yugen::{
+    bundle::{
+        decide, decode as decode_bundle, record_outputs, Coin, DecideError, DepositCoins,
+        ModuleAnswer,
+    },
     leaf::decode_transfer,
     reject::Reject,
     state::{
-        AnchorRecord, BlockRecord, Nullifier, PoolRead, PoolTip, Root, Transition, YugenBlock,
+        AnchorRecord, BlockRecord, BundleApplyError, Nullifier, PoolRead, PoolTip, Root,
+        Transition, YugenBlock,
     },
+    yugen_ref::bundle::Outpoint,
 };
 use zakura_chain::{
+    amount::Amount,
     block::{self, Block, Height, YugenSidecar},
     parameters::Network,
     serialization::{ZcashDeserialize, ZcashSerialize},
-    transaction,
+    transaction, transparent,
 };
 
 use crate::{
@@ -69,21 +78,225 @@ fn raw(bytes: impl Into<Vec<u8>>) -> RawBytes {
     RawBytes::new_raw_bytes(bytes.into())
 }
 
+/// One bundle's coin movements where it stands in its block (ycash6 `ConnectBundleCoins`,
+/// package Y8; mapping rows B6, "coins move at the bundle's place").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BundleCoins {
+    /// The bundle's txid.
+    pub txid: transaction::Hash,
+    /// Its index in the block.
+    pub tx_index: usize,
+    /// The applied mask (B9), one flag a record.
+    pub applied: Vec<bool>,
+    /// The resolved anchor heights, in table order (the bundle verifier's input, B5).
+    pub anchor_heights: Vec<u32>,
+    /// The record outputs created at the bundle's txid, indexed across every record in list
+    /// order; a skipped record's indices are not created (§15.5).
+    pub created: Vec<(transparent::OutPoint, transparent::OrderedUtxo)>,
+    /// The coins the applied deposits spent, in record and input order, with the deposit
+    /// input's `scriptSig`.
+    pub spent: Vec<(transparent::OutPoint, transparent::OrderedUtxo, Vec<u8>)>,
+    /// The fees of the skipped transfers (ycash6 `skippedFees`: not fees of the block).
+    pub skipped_fees: u64,
+    /// The transparent value the bundle moves: record outputs created less coins spent.
+    pub transparent_delta: i64,
+}
+
+/// A block's Yugen transition and its bundles' coin movements.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockTransition {
+    /// The pool transition (`None` below activation).
+    pub yugen: Option<YugenBlock>,
+    /// The bundles' coin movements, in block order.
+    pub bundles: Vec<BundleCoins>,
+    /// The transfers not applied (the total write path only).
+    pub skipped: Vec<(transaction::Hash, Reject)>,
+}
+
+impl BlockTransition {
+    /// The transparent value the block's bundles move (ycash6 `transparentValueDelta`).
+    pub fn transparent_delta(&self) -> i64 {
+        self.bundles
+            .iter()
+            .fold(0i64, |acc, b| acc.saturating_add(b.transparent_delta))
+    }
+}
+
+/// What a block's bundles read of the transparent state (package Y8): the parent chain's
+/// unspent coins, and the YED module's answer (N-D12), always known here (M5-D9).
+pub(crate) trait YugenCoinsRead {
+    /// The parent chain's unspent coin at `outpoint` (the block's own coins are not asked).
+    fn parent_utxo(&self, outpoint: &transparent::OutPoint) -> Option<transparent::OrderedUtxo>;
+    /// One flag per outpoint: does the YED module track it after the parent?
+    fn module_tracks(&self, outpoints: &[Outpoint]) -> Vec<bool>;
+}
+
+/// No coins and no module: a test of the leaf rules.
+#[cfg(test)]
+pub(crate) struct NoCoins;
+
+#[cfg(test)]
+impl YugenCoinsRead for NoCoins {
+    fn parent_utxo(&self, _: &transparent::OutPoint) -> Option<transparent::OrderedUtxo> {
+        None
+    }
+    fn module_tracks(&self, outpoints: &[Outpoint]) -> Vec<bool> {
+        vec![false; outpoints.len()]
+    }
+}
+
+/// The Yugen outpoint as Zakura's (both carry the txid in internal byte order).
+pub(crate) fn zakura_outpoint(p: &Outpoint) -> transparent::OutPoint {
+    transparent::OutPoint {
+        hash: transaction::Hash(p.txid),
+        index: p.index,
+    }
+}
+
+/// ycash6 `BundleFailure`'s N-D12 shapes: a record output the vault primitive or the YED module
+/// would read (an act, a V- or an I-shaped script, malformed or not).
+fn reads_output(script: &[u8]) -> bool {
+    use kogany_vault::template::{match_intent, match_vault, Shape};
+    kogany_vault::act::is_act_output(script)
+        || !matches!(match_vault(script), Shape::NotTemplate)
+        || !matches!(match_intent(script), Shape::NotTemplate)
+}
+
+/// The coins a deposit may spend where the bundle stands: the parent chain's, less those the
+/// block's earlier transactions and bundles spent. A coin the block created is missing here,
+/// an S2 skip either way (ycash6 skips a coin of this block whatever it is).
+struct AtBundle<'a, C> {
+    coins: &'a C,
+    spent: &'a HashSet<transparent::OutPoint>,
+}
+
+impl<C: YugenCoinsRead> DepositCoins for AtBundle<'_, C> {
+    fn coin(&self, p: &Outpoint) -> Option<Coin> {
+        let outpoint = zakura_outpoint(p);
+        if self.spent.contains(&outpoint) {
+            return None;
+        }
+        let utxo = self.coins.parent_utxo(&outpoint)?.utxo;
+        Some(Coin {
+            value: u64::try_from(i64::from(utxo.output.value)).ok()?,
+            script: utxo.output.lock_script.as_raw_bytes().to_vec(),
+            height: utxo.height.0,
+            coinbase: utxo.from_coinbase,
+        })
+    }
+}
+
+/// One bundle at its place in the block: ycash6 `ConnectBundleCoins` ([`decide`]) then
+/// `ApplyBlockInner`'s bundle rules ([`Transition::apply_bundle`]), all or nothing.
+#[allow(clippy::too_many_arguments)]
+fn connect_bundle(
+    t: &mut Transition,
+    view: &impl YugenChainRead,
+    coins: &impl YugenCoinsRead,
+    spent_in_block: &HashSet<transparent::OutPoint>,
+    transfer: &[u8],
+    txid: transaction::Hash,
+    tx_index: usize,
+    height: Height,
+    activation: Height,
+) -> Result<BundleCoins, BundleApplyError> {
+    let bundle = decode_bundle(transfer)?;
+    let k = kogany_yugen::caps::gross_cap(height.0, activation.0);
+    let cap = kogany_yugen::caps::value_cap(height.0, activation.0);
+    let at = AtBundle {
+        coins,
+        spent: spent_in_block,
+    };
+    let decision = decide(
+        &bundle,
+        height.0,
+        k,
+        cap,
+        &t.pool_at(view),
+        &at,
+        &reads_output,
+        // K-1 (package YK1, ycash6 WP-1 `LockedAt`): no coin is locked until YK1.
+        &|_| false,
+        |asked| ModuleAnswer::Known(coins.module_tracks(asked)),
+    )
+    .map_err(|e| match e {
+        DecideError::Rejected(r) => BundleApplyError::Rejected(r),
+        // M5-D9: kogany's module answer is always known.
+        DecideError::ModuleUnknown => BundleApplyError::State("yugen-module-unknown"),
+    })?;
+    let anchor_heights = t.apply_bundle(view, txid.0, &bundle, &decision, |ha| {
+        view.record(Height(ha)).map(|r| (r.root_after, r.hash))
+    })?;
+
+    let mut created = Vec::new();
+    for (index, output) in record_outputs(&bundle, &decision.applied)
+        .into_iter()
+        .enumerate()
+    {
+        let Some((value, script)) = output else {
+            continue;
+        };
+        let value = i64::try_from(value)
+            .ok()
+            .and_then(|v| Amount::try_from(v).ok())
+            .ok_or(Reject::consensus("bad-txns-vout-toolarge", 100))?;
+        created.push((
+            transparent::OutPoint {
+                hash: txid,
+                index: u32::try_from(index).map_err(|_| BundleApplyError::State("record index"))?,
+            },
+            transparent::OrderedUtxo::new(
+                transparent::Output {
+                    value,
+                    lock_script: transparent::Script::new(&script),
+                },
+                height,
+                tx_index,
+            ),
+        ));
+    }
+    let mut spent = Vec::new();
+    for (record, coins_spent) in bundle.records.iter().zip(&decision.spent) {
+        for ((p, _), input) in coins_spent.iter().zip(&record.vin) {
+            let outpoint = zakura_outpoint(p);
+            let utxo = coins
+                .parent_utxo(&outpoint)
+                .ok_or(BundleApplyError::State("yugen-bundle-coins: spent coins"))?;
+            spent.push((outpoint, utxo, input.script_sig.clone()));
+        }
+    }
+    Ok(BundleCoins {
+        txid,
+        tx_index,
+        applied: decision.applied,
+        anchor_heights,
+        created,
+        spent,
+        skipped_fees: decision.skipped_fees,
+        transparent_delta: decision.transparent_delta,
+    })
+}
+
 /// A block's Yugen transition over its parent's state, in block order.
 ///
 /// `strict`: the first refused transfer refuses the block (contextual validation). Otherwise
 /// the transition is total (the finalized write path, M24-13): a refused transfer applies
-/// nothing and is returned in the list of skipped transactions. `Ok(None)` below activation.
+/// nothing and is returned in the list of skipped transactions. No pool transition below
+/// activation.
 ///
 /// Leaves follow ycash6 `ApplyBlockInner`'s leaf rules ([`Transition::apply_leaf`], package
 /// Y7): the anchor on this chain, the nullifiers, `K`, the turnstile and `cap(h)`, in that
-/// order. Their proofs are the semantic block verifier's (M5-D4). Bundles: the semantic verifier
-/// refuses them until the bundle rules (Y8), which pass each bundle's applied transfers and its
-/// mask through the same [`Transition`].
+/// order. Their proofs are the semantic block verifier's (M5-D4). A bundle (package Y8) is
+/// decided where it stands (ycash6 `ConnectBundleCoins` after `UpdateCoins`): its deposits
+/// see the parent chain's coins less those the block's earlier transactions and bundles spent,
+/// and a later transaction may not spend a coin a deposit took
+/// (`bad-txns-inputs-missingorspent`, ycash6 `CheckTxInputs`). Its proofs, deposit scripts and
+/// the record run are not checked here.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn block_transition(
     network: &Network,
     view: &impl YugenChainRead,
+    coins: &impl YugenCoinsRead,
     parent: Option<&PoolTip>,
     parent_root: Option<Root>,
     block: &Block,
@@ -91,19 +304,62 @@ pub(crate) fn block_transition(
     hash: block::Hash,
     transaction_hashes: &[transaction::Hash],
     strict: bool,
-) -> Result<(Option<YugenBlock>, Vec<(transaction::Hash, Reject)>), TransitionError> {
+) -> Result<BlockTransition, TransitionError> {
     let Some(activation) = network.yugen_activation_height() else {
-        return Ok((None, Vec::new()));
+        return Ok(BlockTransition::default());
     };
     if height < activation {
-        return Ok((None, Vec::new()));
+        return Ok(BlockTransition::default());
     }
     let mut t = Transition::begin(parent, height.0, hash.0, activation.0)
         .map_err(|e| TransitionError::State(format!("{e:?}")))?;
-    let mut skipped = Vec::new();
-    for (tx, txid) in block.transactions.iter().zip(transaction_hashes) {
+    let mut out = BlockTransition::default();
+    let mut spent_in_block: HashSet<transparent::OutPoint> = HashSet::new();
+    let mut deposited: HashSet<transparent::OutPoint> = HashSet::new();
+    for (tx_index, (tx, txid)) in block
+        .transactions
+        .iter()
+        .zip(transaction_hashes)
+        .enumerate()
+    {
+        let inputs = tx.inputs().iter().filter_map(|input| input.outpoint());
+        for outpoint in inputs {
+            if strict && deposited.contains(&outpoint) {
+                return Err(TransitionError::Rejected(
+                    *txid,
+                    Reject::consensus("bad-txns-inputs-missingorspent", 100),
+                ));
+            }
+            spent_in_block.insert(outpoint);
+        }
         let Some(field) = tx.yugen() else { continue };
         if field.is_bundle() {
+            match connect_bundle(
+                &mut t,
+                view,
+                coins,
+                &spent_in_block,
+                &field.transfer,
+                *txid,
+                tx_index,
+                height,
+                activation,
+            ) {
+                Ok(bundle) => {
+                    for (outpoint, _, _) in &bundle.spent {
+                        deposited.insert(*outpoint);
+                        spent_in_block.insert(*outpoint);
+                    }
+                    out.bundles.push(bundle);
+                }
+                Err(BundleApplyError::Rejected(reject)) if strict => {
+                    return Err(TransitionError::Rejected(*txid, reject));
+                }
+                Err(BundleApplyError::Rejected(reject)) => out.skipped.push((*txid, reject)),
+                Err(BundleApplyError::State(why)) => {
+                    return Err(TransitionError::State(why.to_owned()))
+                }
+            }
             continue;
         }
         let applied = decode_transfer(&field.transfer).and_then(|transfer| {
@@ -115,17 +371,22 @@ pub(crate) fn block_transition(
             if strict {
                 return Err(TransitionError::Rejected(*txid, reject));
             }
-            skipped.push((*txid, reject));
+            out.skipped.push((*txid, reject));
         }
     }
-    Ok((Some(t.finish(parent_root)), skipped))
+    out.yugen = Some(t.finish(parent_root));
+    Ok(out)
 }
 
 /// What the leaf rules read from a chain: the nullifier set and the per-block records (a
 /// transfer's anchor block must be on the chain, ycash6 `s.blocks.count(ha)`).
 pub(crate) trait YugenChainRead: PoolRead {
     /// Does the chain hold the Yugen record of its block at `height`?
-    fn has_block_record(&self, height: Height) -> bool;
+    fn has_block_record(&self, height: Height) -> bool {
+        self.record(height).is_some()
+    }
+    /// The Yugen record of the chain's block at `height` (B2 reads its root and hash).
+    fn record(&self, height: Height) -> Option<BlockRecord>;
 }
 
 /// Why a block's Yugen transition failed.
@@ -215,8 +476,65 @@ impl PoolRead for FinalizedYugen<'_> {
 }
 
 impl YugenChainRead for FinalizedYugen<'_> {
-    fn has_block_record(&self, height: Height) -> bool {
-        self.0.yugen_block_record(height).is_some()
+    fn record(&self, height: Height) -> Option<BlockRecord> {
+        self.0.yugen_block_record(height)
+    }
+}
+
+/// The finalized state as a block's bundles read it, the finalized tip being the block's
+/// parent: its UTXO set and the YED state after it.
+pub(crate) struct FinalizedCoins<'a>(pub(crate) &'a ZakuraDb);
+
+impl YugenCoinsRead for FinalizedCoins<'_> {
+    fn parent_utxo(&self, outpoint: &transparent::OutPoint) -> Option<transparent::OrderedUtxo> {
+        self.0.utxo(outpoint)
+    }
+
+    fn module_tracks(&self, outpoints: &[Outpoint]) -> Vec<bool> {
+        let yed = crate::service::yed::finalized_yed_snapshot(self.0);
+        outpoints
+            .iter()
+            .map(|p| {
+                yed.tracks(&kogany_vault::OutPoint {
+                    txid: kogany_vault::Hash32(p.txid),
+                    n: p.index,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The block's Yugen transition over the finalized tip's state (the total write path,
+/// M24-13), computed once per commit: the bundles' coins join the block's UTXO changes before
+/// the batch is prepared, and the pool writes use the same transition.
+pub fn finalized_block_transition(
+    zakura_db: &ZakuraDb,
+    finalized: &FinalizedBlock,
+) -> BlockTransition {
+    let parent = zakura_db.yugen_tip();
+    let parent_root = parent.as_ref().and_then(|p| {
+        zakura_db
+            .yugen_block_record(Height(p.height))
+            .map(|r| r.root_after)
+    });
+    match block_transition(
+        &zakura_db.network(),
+        &FinalizedYugen(zakura_db),
+        &FinalizedCoins(zakura_db),
+        parent.as_ref(),
+        parent_root,
+        &finalized.block,
+        finalized.height,
+        finalized.hash,
+        &finalized.transaction_hashes,
+        false,
+    ) {
+        Ok(transition) => transition,
+        Err(error) => panic!(
+            "the Yugen pool state cannot take finalized block {:?} {}: {error:?}; \
+             delete the state and resync",
+            finalized.height, finalized.hash
+        ),
     }
 }
 
@@ -226,56 +544,40 @@ impl DiskWriteBatch {
     pub fn prepare_yugen_batch(
         &mut self,
         zakura_db: &ZakuraDb,
-        network: &Network,
+        _network: &Network,
         finalized: &FinalizedBlock,
     ) {
-        let parent = zakura_db.yugen_tip();
-        let parent_root = parent.as_ref().and_then(|p| {
-            zakura_db
-                .yugen_block_record(Height(p.height))
-                .map(|r| r.root_after)
-        });
-        let result = block_transition(
-            network,
-            &FinalizedYugen(zakura_db),
-            parent.as_ref(),
-            parent_root,
-            &finalized.block,
-            finalized.height,
-            finalized.hash,
-            &finalized.transaction_hashes,
-            false,
-        );
-        match result {
-            Ok((Some(yugen), skipped)) => {
-                for (txid, reject) in skipped {
-                    tracing::warn!(
-                        height = ?finalized.height,
-                        hash = %finalized.hash,
-                        %txid,
-                        %reject,
-                        "yugen: a finalized block's transfer was not applied",
-                    );
-                }
-                self.prepare_yugen_block_batch(zakura_db, &yugen);
-                if !finalized.block.yugen_proofs.is_empty() {
-                    let sidecar = finalized
-                        .block
-                        .yugen_proofs
-                        .zcash_serialize_to_vec()
-                        .expect("serializing to a vector never fails");
-                    let _ = zakura_db
-                        .yugen_cf(YUGEN_PROOFS)
-                        .with_batch_for_writing(self)
-                        .zs_insert(&raw(finalized.hash.0.to_vec()), &raw(sidecar));
-                }
+        let computed;
+        let transition = match &finalized.yugen {
+            Some(transition) => transition.as_ref(),
+            None => {
+                computed = finalized_block_transition(zakura_db, finalized);
+                &computed
             }
-            Ok((None, _)) => {}
-            Err(error) => panic!(
-                "the Yugen pool state cannot take finalized block {:?} {}: {error:?}; \
-                 delete the state and resync",
-                finalized.height, finalized.hash
-            ),
+        };
+        let Some(yugen) = &transition.yugen else {
+            return;
+        };
+        for (txid, reject) in &transition.skipped {
+            tracing::warn!(
+                height = ?finalized.height,
+                hash = %finalized.hash,
+                %txid,
+                %reject,
+                "yugen: a finalized block's transfer was not applied",
+            );
+        }
+        self.prepare_yugen_block_batch(zakura_db, yugen);
+        if !finalized.block.yugen_proofs.is_empty() {
+            let sidecar = finalized
+                .block
+                .yugen_proofs
+                .zcash_serialize_to_vec()
+                .expect("serializing to a vector never fails");
+            let _ = zakura_db
+                .yugen_cf(YUGEN_PROOFS)
+                .with_batch_for_writing(self)
+                .zs_insert(&raw(finalized.hash.0.to_vec()), &raw(sidecar));
         }
     }
 
