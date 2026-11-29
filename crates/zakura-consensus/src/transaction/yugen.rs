@@ -93,7 +93,19 @@ fn check_active(
         height.0,
         activation.0,
     )
-    .map_err(to_error)
+    .map_err(to_error)?;
+    // The bundle rules' decisions are in `kogany_yugen::bundle` (Y8); until the node applies
+    // them (the coins, the proofs, the record run: Y8's node wiring), a bundle that passes the
+    // structural rules and the envelope is refused without a score, so kogany never accepts a
+    // bundle ycashd would refuse. No network schedules Yugen until then.
+    if field.is_bundle() {
+        return Err(TransactionError::YugenRejected {
+            reason: "bad-yugen-bundle-unsupported",
+            score: 0,
+            corruption_possible: false,
+        });
+    }
+    Ok(())
 }
 
 /// Without the `yugen` feature no network schedules Yugen (package Y2), so this is not reached;
@@ -315,7 +327,7 @@ mod tests {
             Some(("bad-yugen-leaf-locktime", 100, false))
         );
 
-        // Bundles wait for the bundle rules (Y8).
+        // A well-formed bundle waits for the node wiring of the bundle rules (Y8).
         assert_eq!(
             reason(check(&vector("bundle-plain"), &network, height, false)),
             Some(("bad-yugen-bundle-unsupported", 0, false))

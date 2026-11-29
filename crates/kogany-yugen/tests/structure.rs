@@ -1,8 +1,8 @@
 //! Package Y3: the kind marker, the structural leaf rules and the envelope, with the Rust
 //! counterparts of ycash6's gtests `Yugen.TransferVectors`, `Yugen.KindFromCommittedBytes`,
 //! `Yugen.KindMarkerIsFirstByte`, `Yugen.KindOfSpecVectors`, `Yugen.LeafEnvelopeIsFixed` and
-//! `Yugen.BundleEnvelopeIsFixed` (testdata/yugen/CHECKLIST.md). Bundle decoding (Y8) is not
-//! here: every bundle is refused by `bundle::check_encoding` until then.
+//! `Yugen.BundleEnvelopeIsFixed` (testdata/yugen/CHECKLIST.md). Bundle decoding and the bundle
+//! rules are package Y8's (`bundle_rules.rs`).
 
 use kogany_yugen::{
     envelope::{self, Envelope},
@@ -134,13 +134,25 @@ fn kind_from_committed_bytes() {
     assert_eq!(stripped.misbehavior_score(), 0);
     let half = leaf::check_structure(&fields(&leaf, 10, 0)).expect_err("one proof");
     assert_eq!(half.reason, "bad-yugen-proof-missing");
-    // A bundle stays a bundle whatever its proof fields say (the bundle rules are Y8's).
-    let mut bundle = vec![BUNDLE_VERSION];
-    bundle.extend_from_slice(&[0u8; 40]);
+    // A bundle stays a bundle whatever its proof fields say: an honest one passes, a padded
+    // one is refused with corruption possible (its proofs are sidecar data), a malformed one is
+    // a verdict on its committed bytes (Y8).
+    let bundle = vectors("bundle.json")
+        .into_iter()
+        .find(|x| x["kind"] == "bundle")
+        .map(|x| hex::decode(x["encoding"].as_str().expect("hex")).expect("hex decodes"))
+        .expect("a bundle vector");
     assert_eq!(kind(&bundle), Kind::Bundle);
-    let refused = leaf::check_structure(&fields(&bundle, 1, 0)).expect_err("bundles before Y8");
-    assert_eq!(refused.reason, "bad-yugen-bundle-unsupported");
-    assert!(!refused.is_verdict() || refused.misbehavior_score() == 0);
+    assert!(leaf::check_structure(&fields(&bundle, 0, 0)).is_ok());
+    let padded = leaf::check_structure(&fields(&bundle, 1, 0)).expect_err("inline proofs");
+    assert_eq!(padded.reason, "bad-yugen-bundle-inline-proofs");
+    assert_eq!(padded.class, Class::CorruptionPossible);
+    let mut malformed = vec![BUNDLE_VERSION];
+    malformed.extend_from_slice(&[0u8; 40]);
+    assert_eq!(kind(&malformed), Kind::Bundle);
+    let refused = leaf::check_structure(&fields(&malformed, 0, 0)).expect_err("malformed");
+    assert_eq!(refused.reason, "bad-yugen-bundle-encoding");
+    assert_eq!(refused.misbehavior_score(), 100);
 }
 
 #[test]
