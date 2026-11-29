@@ -58,6 +58,12 @@ impl GetBlockchainInfoBalance {
             id: id.to_string(),
             chain_value: Zec::from(amount),
             chain_value_zat: amount,
+            // Ycash (Y13, KY-21): ycashd's `monitored` says whether the value is known
+            // (`ValuePoolDesc`, ycash6 `src/rpc/blockchain.cpp:107`); kogany knows every pool's
+            // value of every block it writes, so it is true, a zero balance included.
+            #[cfg(feature = "ycash")]
+            monitored: true,
+            #[cfg(not(feature = "ycash"))]
             monitored: amount.zatoshis() != 0,
             value_delta: delta_amount.map(Zec::from),
             value_delta_zat: delta_amount,
@@ -233,5 +239,22 @@ impl YugenValuePool {
     /// The block's change to `B`, in zatoshis, if written.
     pub fn value_delta_zat(&self) -> Option<Amount> {
         self.value_delta_zat
+    }
+}
+
+#[cfg(all(test, feature = "ycash"))]
+mod tests {
+    use super::*;
+
+    /// kogany (Y13, KY-21): every pool kogany writes is monitored, a zero balance included, as
+    /// ycashd's `ValuePoolDesc` reports a known value.
+    #[test]
+    fn a_zero_pool_is_monitored_as_on_ycashd() {
+        for pool in GetBlockchainInfoBalance::zero_pools() {
+            assert!(pool.monitored(), "{}", pool.id());
+        }
+        let json = serde_json::to_value(GetBlockchainInfoBalance::sprout(Amount::zero(), None))
+            .expect("a balance serializes");
+        assert_eq!(json["monitored"], serde_json::json!(true));
     }
 }

@@ -683,11 +683,23 @@ const STORAGE_CACHED_CONSENSUS: &str =
     "the transaction will be rejected from the mempool until the \
     next chain tip block: transaction did not pass consensus validation: ";
 
+/// The prefix `TransactionError::YugenRejected` renders before ycashd's reason.
+const YUGEN_RULE_VIOLATION: &str = "yugen rule violation: ";
+
 /// A storage text without a row (beta4, REPORT item 7): a cached consensus failure says that the
 /// transaction is invalid, as the downloader's first answer did, instead of upstream's "will be
 /// rejected ... until the next chain tip block", which read as an invitation to retry; every other
 /// text is kept. (The coinbase rules have rows above: their resend gets ycashd's reason.)
 fn unmapped_storage_text(text: String) -> CxxReject {
+    // kogany (Y13, KY-25): a cached Yugen refusal answers with ycashd's reason, as the first
+    // answer did (`TransactionError::YugenRejected` renders "yugen rule violation: <reason>").
+    if let Some(reason) = text
+        .strip_prefix(STORAGE_CACHED_CONSENSUS)
+        .and_then(|rest| rest.strip_prefix(YUGEN_RULE_VIOLATION))
+        .filter(|reason| !reason.is_empty())
+    {
+        return CxxReject::invalid(reason.to_owned());
+    }
     match text.strip_prefix(STORAGE_CACHED_CONSENSUS) {
         Some(rest) => CxxReject::Unmapped(format!(
             "the transaction is invalid at the current chain tip (it failed consensus validation): \

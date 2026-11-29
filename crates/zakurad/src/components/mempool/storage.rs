@@ -1206,6 +1206,17 @@ impl Storage {
                 },
                 ..
             } => {}
+            // kogany (Y13, KY-25): a bundle refused because this node holds no proofs for it (a
+            // peer relayed it) is refused for the node's proof store, not for its bytes:
+            // `submitbundle` fills the store and must have the transaction judged again. ycashd's
+            // `sendrawtransaction` never reads `recentRejects`, so its `submitbundle` accepts it.
+            TransactionDownloadVerifyError::Invalid {
+                error: zakura_consensus::error::TransactionError::YugenRejected {
+                    reason: "bad-yugen-bundle-proofs-missing",
+                    ..
+                },
+                ..
+            } => {}
             TransactionDownloadVerifyError::Invalid { error, .. }  => {
                 self.reject(tx_id, ExactTipRejectionError::FailedVerification(error).into())
             }

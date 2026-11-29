@@ -756,3 +756,35 @@ fn standard_script_kind_rejects_nonstandard() {
         "non-standard script should be classified as None"
     );
 }
+
+/// kogany (Y13, KY-25): a bundle a peer relayed without proofs is refused for this node's proof
+/// store; the refusal must not keep out the `submitbundle` copy that brings the proofs. Another
+/// Yugen pre-check refusal (no proof dependence) is kept until the next tip, as ycashd's
+/// `recentRejects` keeps it.
+#[test]
+#[cfg(feature = "yugen")]
+fn a_bundle_refused_for_missing_proofs_is_not_kept_out() {
+    use zakura_chain::transaction::{self, UnminedTxId};
+    use zakura_consensus::error::TransactionError;
+
+    let refused = |reason: &'static str| TransactionDownloadVerifyError::Invalid {
+        error: TransactionError::YugenRejected {
+            reason,
+            score: 0,
+            corruption_possible: false,
+        },
+        advertiser_addr: None,
+        tip_height: Some(Height(160)),
+        transaction_version: 4,
+        transaction_network_upgrade: None,
+        retried_after_tip_reset: false,
+    };
+    let mut storage = Storage::new(&config::Config::default());
+    let bundle = UnminedTxId::from_legacy_id(transaction::Hash([0x25; 32]));
+    storage.reject_if_needed(bundle, refused("bad-yugen-bundle-proofs-missing"));
+    assert!(!storage.contains_rejected(&bundle));
+
+    let other = UnminedTxId::from_legacy_id(transaction::Hash([0x26; 32]));
+    storage.reject_if_needed(other, refused("bad-yugen-anchor"));
+    assert!(storage.contains_rejected(&other));
+}

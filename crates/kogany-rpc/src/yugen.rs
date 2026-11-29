@@ -490,9 +490,52 @@ where
             hash.to_string()
         } else {
             zakura_consensus::transaction::yugen_mempool::put_proofs(hash, bytes);
-            send_raw(tx_hex.clone()).await?
+            match send_raw(tx_hex.clone()).await {
+                Ok(txid) => txid,
+                Err(error) => return Err(self.mined_bundle_reason(&tx, error).await),
+            }
         };
         Ok(json!({"accepted": true, "txid": txid, "transfers": records}))
+    }
+}
+
+impl<Tip> YugenRpcImpl<Tip>
+where
+    Tip: ChainTip + Clone + Send + Sync + 'static,
+{
+    /// kogany (Y13, KY-23): `sendrawtransaction`'s `-27 "transaction already in block chain"`
+    /// for a bundle in the best chain, answered as ycashd answers it. ycashd says `-27` only when
+    /// the transaction has an unspent output (`fHaveChain`, ycash6 `src/rpc/rawtransaction.cpp`
+    /// `sendrawtransaction`); otherwise `AcceptToMemoryPool` refuses it in
+    /// `PreCheckMempoolTx` (the anchors, then the chain's nullifiers: a mined bundle's are
+    /// spent). Any other error, or a pre-check that passes, is returned unchanged.
+    async fn mined_bundle_reason(&self, tx: &Transaction, error: ErrorObject) -> ErrorObject {
+        if error.code() != LegacyCode::VerifyAlreadyInChain as i32 {
+            return error;
+        }
+        for index in 0..tx.outputs().len() {
+            let Ok(index) = u32::try_from(index) else {
+                return error;
+            };
+            let outpoint = zakura_chain::transparent::OutPoint {
+                hash: tx.hash(),
+                index,
+            };
+            match self.read(ReadRequest::UnspentBestChainUtxo(outpoint)).await {
+                Ok(ReadResponse::UnspentBestChainUtxo(None)) => {}
+                _ => return error,
+            }
+        }
+        match self
+            .read(ReadRequest::YugenMempoolTrial(Arc::new(tx.clone())))
+            .await
+        {
+            Ok(ReadResponse::YugenMempoolTrial(zakura_state::yugen::YugenMempoolTrial {
+                outcome: zakura_state::yugen::YugenTrialOutcome::PreCheck(reason),
+                ..
+            })) => rpc_error(LegacyCode::VerifyRejected, format!("16: {reason}")),
+            _ => error,
+        }
     }
 }
 
@@ -623,6 +666,55 @@ mod tests {
             (e.code(), e.message()),
             (-8, "not a Yugen bundle transaction")
         );
+    }
+
+    /// KY-23: `submitbundle` of a mined bundle answers ycashd's `PreCheckMempoolTx` reason in
+    /// place of `-27` (a bundle with no unspent output); other errors pass unchanged.
+    #[tokio::test]
+    async fn a_mined_bundle_resubmitted_gets_ycashd_s_reason() {
+        let state = tower::service_fn(|request: ReadRequest| async move {
+            Ok::<_, BoxError>(match request {
+                ReadRequest::UnspentBestChainUtxo(_) => ReadResponse::UnspentBestChainUtxo(None),
+                ReadRequest::YugenMempoolTrial(_) => {
+                    ReadResponse::YugenMempoolTrial(zakura_state::yugen::YugenMempoolTrial {
+                        network: Network::new_regtest(Default::default()),
+                        tip: None,
+                        outcome: zakura_state::yugen::YugenTrialOutcome::PreCheck(
+                            "bad-yugen-nullifier-spent",
+                        ),
+                    })
+                }
+                _ => return Err("unexpected request".into()),
+            })
+        });
+        let rpc = YugenRpcImpl::new(
+            Network::new_regtest(Default::default()),
+            zakura_chain::chain_tip::NoChainTip,
+            BoxCloneSyncService::new(state),
+        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: Value = serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let hex_text = doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == "bundle-plain")
+            .and_then(|v| v["encoding"].as_str())
+            .expect("the bundle vector");
+        let tx = decode_tx(hex_text).expect("the vector parses");
+        let in_chain = rpc_error(
+            LegacyCode::VerifyAlreadyInChain,
+            "transaction already in block chain",
+        );
+        let e = rpc.mined_bundle_reason(&tx, in_chain).await;
+        assert_eq!(
+            (e.code(), e.message()),
+            (-26, "16: bad-yugen-nullifier-spent")
+        );
+        let other = rpc_error(LegacyCode::VerifyRejected, "16: bad-yugen-anchor");
+        let e = rpc.mined_bundle_reason(&tx, other).await;
+        assert_eq!((e.code(), e.message()), (-26, "16: bad-yugen-anchor"));
     }
 
     #[test]

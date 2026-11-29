@@ -596,6 +596,14 @@ fn mempool_rejections_render_from_the_type_or_the_storage_text() {
          could not contextually validate transaction on best chain: some other rule"
     );
     assert!(!other.contains("until the next chain tip block"), "{other}");
+    // kogany (Y13, KY-25): a cached Yugen refusal gets ycashd's reason.
+    assert_eq!(
+        storage(
+            "the transaction will be rejected from the mempool until the next chain tip block: \
+             transaction did not pass consensus validation: yugen rule violation: bad-yugen-anchor"
+        ),
+        "16: bad-yugen-anchor"
+    );
     let in_mempool: Box<dyn StdError + Send + Sync> =
         "transaction already exists in mempool".into();
     assert!(send_raw_transaction_error(in_mempool.as_ref()).is_none());
