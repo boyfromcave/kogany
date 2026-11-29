@@ -48,6 +48,9 @@ mod tests;
 pub mod vault_mempool;
 /// kogany (Yugen M5, Y3): the Yugen transaction rules that need no chain state.
 pub mod yugen;
+/// kogany (Yugen M5, Y9): ycashd's Yugen mempool check and relay policy.
+#[cfg(feature = "yugen")]
+pub mod yugen_mempool;
 
 /// A timeout applied to UTXO lookup requests.
 ///

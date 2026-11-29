@@ -26,9 +26,9 @@ replays the transactions and blocks).
 | `Yugen.SighashVector` | Y1, Y3 | — | pending |
 | `Yugen.LeafEnvelopeIsFixed` | Y3 | `kogany-yugen` `tests/structure.rs` `leaf_envelope_is_fixed` | done |
 | `Yugen.LeafWeightClass` | Y7 | `kogany-yugen` `tests/structure.rs` `leaf_weight_class` | done |
-| `Yugen.PeerVerifyBudget` | Y9 | — | pending |
-| `Yugen.PeerVerifyBudgetFairShare` | Y9 | — | pending |
-| `Yugen.RefusalBackoffDoubles` | Y9 | — | pending |
+| `Yugen.PeerVerifyBudget` | Y9 | `kogany-yugen` `relay::tests::peer_verify_budget`; `zakura-consensus` `transaction::yugen_mempool::tests::no_token_defers` | done |
+| `Yugen.PeerVerifyBudgetFairShare` | Y9 | `kogany-yugen` `relay::tests::peer_verify_budget_fair_share` | done |
+| `Yugen.RefusalBackoffDoubles` | Y9 | `kogany-yugen` `relay::tests::refusal_backoff_doubles`, `backoff_table_defers_until_the_end` | done |
 | `Yugen.BlockSizeExcludesSidecar` | Y4, Y7 | — | pending |
 | `Yugen.DoubleSpendBlockIsAVerdict` | Y7 | `kogany-yugen` `tests/leaf_rules.rs` `double_spend_block_is_a_verdict`; `zakura-state` `chain::yugen::tests::a_spent_nullifier_refuses_the_block_and_the_write_path_skips_it` | done |
 | `Yugen.HelperFailureRetriesAreBounded` | Y4, Y5 | — | pending |
@@ -40,11 +40,11 @@ replays the transactions and blocks).
 | `Yugen.BundleVbRecordsConnect` | Y8 | — | pending |
 | `Yugen.BundleRecordInputTrackedByModule` | Y8 | `tests/bundle_rules.rs` `a_coin_the_module_tracks_is_skipped` (the decision; the YED state read with the node wiring) | partial |
 | `Yugen.BundlePreScanStopsAtFailingTransfer` | Y8 | `tests/bundle_rules.rs` `the_pre_scan_stops_at_a_failing_transfer` (the decision; the block counterpart with the node wiring) | partial |
-| `Yugen.MempoolHelperFailureIsRemembered` | Y9 | — | pending |
-| `Yugen.MempoolModuleFaultIsNotJudged` | Y9 | — | pending |
-| `Yugen.MempoolLocalHelperFaultIsNotRemembered` | Y9 | — | pending |
+| `Yugen.MempoolHelperFailureIsRemembered` | Y9 | `kogany-yugen` `relay::tests::judgement_follows_ycashd` (the policy; the helper run in the mixed topology, Y13) | partial |
+| `Yugen.MempoolModuleFaultIsNotJudged` | Y9 | `zakura-consensus` `transaction::yugen_mempool::tests::a_node_fault_is_not_judged` | done |
+| `Yugen.MempoolLocalHelperFaultIsNotRemembered` | Y9 | `kogany-yugen` `relay::tests::judgement_follows_ycashd` (`HELPER_NOT_RUN`, timeout) | partial |
 | `Yugen.MempoolOwnTxSkipsRefusalCache` | Y9 | — | pending |
-| `Yugen.MempoolBundleSkipsIsRemembered` | Y9 | — | pending |
+| `Yugen.MempoolBundleSkipsIsRemembered` | Y9 | `zakura-consensus` `transaction::yugen_mempool::tests::a_refusal_is_remembered_at_its_tip_for_peers_only` (the skip from the state trial: `zakura-state` `service::yugen::mempool_trial`) | done |
 | `Yugen.BundleDepositSpentNullifier` | Y8 | `tests/bundle_rules.rs` `spent_nullifiers_and_spent_coins_skip` (the decision) | partial |
 | `Yugen.BundleImmatureCoinbaseDeposit` | Y8 | `tests/bundle_rules.rs` `coinbase_and_same_block_coins_are_skipped` (the decision) | partial |
 | `Yugen.BundleCoinbaseDepositSkipped` | Y8 | `tests/bundle_rules.rs` `coinbase_and_same_block_coins_are_skipped` (the decision) | partial |
@@ -91,8 +91,9 @@ part 3): the coins in `zakura-state` (`block_transition`), B5 in the semantic bl
 (`check::yugen::bundle_block_rules`: the masked pay, the deposit scripts through `zakura_script::
 verify_deposit_input`, the record run and coinbase, W5, the coinbase bound without the skipped fees),
 record-output sigops, the transparent pools index, a later spend of a record output in the same block. A
-block's bundles are no longer refused; the mempool still refuses a bundle as `bad-yugen-bundle-unsupported`,
-score 0, until package Y9. "Decision" in the kogany
+block's bundles are no longer refused. Since package Y9 the mempool checks a bundle as ycashd does (its
+proofs from the mempool's proof store, filled by `yugen_submitbundle` in Y11b; without them
+`bad-yugen-bundle-proofs-missing`, score 0). "Decision" in the kogany
 column names where the decision is made; the "node" column says where it will be enforced.
 
 | Reason | ycash6 (place, DoS/class) | kogany (decision, score/class) | Test |

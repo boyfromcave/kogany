@@ -548,6 +548,14 @@ pub enum ReadResponse {
     #[cfg(feature = "yugen")]
     YugenAnchor(Option<kogany_yugen::state::AnchorRecord>),
 
+    /// kogany (Yugen M5, Y9): response to [`ReadRequest::YugenMempoolTrial`].
+    #[cfg(feature = "yugen")]
+    YugenMempoolTrial(crate::service::yugen::YugenMempoolTrial),
+
+    /// kogany (Yugen M5, Y9): response to [`ReadRequest::YugenStale`]: the stale transactions.
+    #[cfg(feature = "yugen")]
+    YugenStale(Vec<zakura_chain::transaction::Hash>),
+
     /// kogany (S5, F-S5-19): response to [`ReadRequest::OffChainBlock`]: the block and its
     /// height.
     OffChainBlock(Option<(Arc<Block>, block::Height)>),
@@ -854,7 +862,9 @@ impl TryFrom<ReadResponse> for Response {
                 Err("there is no corresponding Response for this ReadResponse")
             }
             #[cfg(feature = "yugen")]
-            ReadResponse::YugenSnapshot(_) => {
+            ReadResponse::YugenSnapshot(_)
+            | ReadResponse::YugenMempoolTrial(_)
+            | ReadResponse::YugenStale(_) => {
                 Err("there is no corresponding Response for this ReadResponse")
             }
             #[cfg(feature = "yugen")]

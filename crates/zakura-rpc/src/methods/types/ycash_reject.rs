@@ -560,6 +560,18 @@ pub const STORAGE_TEXTS: &[(&str, u16, &str)] = &[
         REJECT_CONFLICT,
         "txn-mempool-conflict",
     ),
+    // kogany (Yugen M5, Y9) SameEffectsTipRejectionError::YugenConflict: ycash6
+    // `PreCheckMempoolTx` (src/yugen/state.cpp:1369-1408), REJECT_DUPLICATE.
+    (
+        "bad-yugen-nullifier-in-mempool",
+        REJECT_DUPLICATE,
+        "bad-yugen-nullifier-in-mempool",
+    ),
+    (
+        "bad-yugen-bundle-deposit-in-mempool",
+        REJECT_DUPLICATE,
+        "bad-yugen-bundle-deposit-in-mempool",
+    ),
     // MissingOutput: an unconfirmed parent that is not there.
     ("spends missing outputs from", 0, ""),
     // Too many ancestors or a too large package: main.cpp:2178.

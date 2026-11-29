@@ -305,6 +305,35 @@ pub(crate) fn block_transition(
     transaction_hashes: &[transaction::Hash],
     strict: bool,
 ) -> Result<BlockTransition, TransitionError> {
+    transactions_transition(
+        network,
+        view,
+        coins,
+        parent,
+        parent_root,
+        &block.transactions,
+        height,
+        hash,
+        transaction_hashes,
+        strict,
+    )
+}
+
+/// [`block_transition`] over a block's transactions alone (package Y9: the mempool's trial of
+/// a candidate at the next height, ycash6 `Trial` of a one-transaction block).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn transactions_transition(
+    network: &Network,
+    view: &impl YugenChainRead,
+    coins: &impl YugenCoinsRead,
+    parent: Option<&PoolTip>,
+    parent_root: Option<Root>,
+    transactions: &[std::sync::Arc<zakura_chain::transaction::Transaction>],
+    height: Height,
+    hash: block::Hash,
+    transaction_hashes: &[transaction::Hash],
+    strict: bool,
+) -> Result<BlockTransition, TransitionError> {
     let Some(activation) = network.yugen_activation_height() else {
         return Ok(BlockTransition::default());
     };
@@ -316,12 +345,7 @@ pub(crate) fn block_transition(
     let mut out = BlockTransition::default();
     let mut spent_in_block: HashSet<transparent::OutPoint> = HashSet::new();
     let mut deposited: HashSet<transparent::OutPoint> = HashSet::new();
-    for (tx_index, (tx, txid)) in block
-        .transactions
-        .iter()
-        .zip(transaction_hashes)
-        .enumerate()
-    {
+    for (tx_index, (tx, txid)) in transactions.iter().zip(transaction_hashes).enumerate() {
         let inputs = tx.inputs().iter().filter_map(|input| input.outpoint());
         for outpoint in inputs {
             if strict && deposited.contains(&outpoint) {

@@ -67,7 +67,7 @@ pub fn configure(root: RootConfig, stub_proofs: bool) -> bool {
     CONFIG.set((root, stub_proofs)).is_ok()
 }
 
-fn config() -> &'static (RootConfig, bool) {
+pub(crate) fn config() -> &'static (RootConfig, bool) {
     CONFIG.get_or_init(|| {
         let root = RootConfig::own_binary(None).unwrap_or(RootConfig {
             program: std::path::PathBuf::new(),
@@ -80,7 +80,7 @@ fn config() -> &'static (RootConfig, bool) {
 
 /// The node's leaf and bundle verifiers and their verified-proof cache (Y5), shared by every
 /// block verification.
-fn verifiers() -> &'static Verifiers {
+pub(crate) fn verifiers() -> &'static Verifiers {
     static VERIFIERS: OnceLock<Verifiers> = OnceLock::new();
     VERIFIERS.get_or_init(|| Verifiers::new(Config::new(config().0.clone())))
 }
@@ -96,7 +96,7 @@ fn not_a_verdict(reason: &'static str) -> BlockError {
 
 /// ycash6's network byte in the proofs' context (`NetworkByte`: 0 mainnet, 2 regtest, 1 any
 /// testnet).
-fn network_byte(network: &Network) -> u8 {
+pub(crate) fn network_byte(network: &Network) -> u8 {
     match network.kind() {
         NetworkKind::Mainnet => 0,
         NetworkKind::Regtest => 2,

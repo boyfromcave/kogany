@@ -86,3 +86,343 @@ pub fn yugen_anchor_by_parent<'a>(
         .then(|| db.yugen_anchor(height))
         .flatten()
 }
+
+pub use crate::service::finalized_state::yugen::BundleCoins;
+
+/// How the mempool's trial of a Yugen candidate at the next height ended (package Y9; ycash6
+/// `PreCheckMempoolTx` and the state half of `CheckMempoolTx`'s `CoinsAtTip` and `Trial`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum YugenTrialOutcome {
+    /// Not a Yugen transaction, or Yugen is not active at the next height.
+    NotYugen,
+    /// ycash6 `PreCheckMempoolTx`: an anchor that does not resolve on the chain
+    /// (`bad-yugen-anchor`) or a nullifier the chain spent (`bad-yugen-nullifier-spent`); cheap,
+    /// before any verification token.
+    PreCheck(&'static str),
+    /// A refusal by the pool rules at the tip (the leaf rules, a bundle's decisions,
+    /// `bad-yugen-bundle-skips`).
+    Refused(kogany_yugen::reject::Reject),
+    /// The pool state could not take the candidate (node-local, never a verdict).
+    NodeFault(String),
+    /// The pool rules pass; the proofs are next.
+    Pass {
+        /// A leaf's anchor height and record (its proofs verify against it).
+        leaf_anchor: Option<(u32, AnchorRecord)>,
+        /// A bundle's decision (every record applied).
+        bundle: Option<Box<BundleCoins>>,
+    },
+}
+
+/// The response to [`ReadRequest::YugenMempoolTrial`](crate::ReadRequest::YugenMempoolTrial):
+/// the best chain tip the trial ran on and its outcome.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct YugenMempoolTrial {
+    /// The state's network (the proofs' context reads it).
+    pub network: zakura_chain::parameters::Network,
+    /// The best chain tip (`None`: an empty state).
+    pub tip: Option<(Height, block::Hash)>,
+    /// The outcome at the height after `tip`.
+    pub outcome: YugenTrialOutcome,
+}
+
+/// The Yugen transfers of a transaction (a leaf's one, a bundle's records') and the anchor
+/// slots it names (a leaf's, a bundle's table); `None` if it is not Yugen, `Some(Err)` if they
+/// do not decode.
+fn transfers_and_slots(
+    tx: &zakura_chain::transaction::Transaction,
+) -> Option<
+    Result<
+        (Vec<kogany_yugen::yugen_ref::transfer::Transfer>, Vec<u8>),
+        kogany_yugen::reject::Reject,
+    >,
+> {
+    let field = tx.yugen()?;
+    Some(if field.is_bundle() {
+        kogany_yugen::bundle::decode(&field.transfer).map(|b| {
+            (
+                b.records.into_iter().map(|r| r.transfer).collect(),
+                b.anchors.iter().map(|a| a.slot).collect(),
+            )
+        })
+    } else {
+        kogany_yugen::leaf::decode_transfer(&field.transfer).map(|t| {
+            let slot = t.anchor_slot;
+            (vec![t], vec![slot])
+        })
+    })
+}
+
+/// The trial over one chain view (see [`mempool_trial`]).
+#[allow(clippy::too_many_arguments)]
+fn trial_over(
+    network: &zakura_chain::parameters::Network,
+    view: &impl crate::service::finalized_state::yugen::YugenChainRead,
+    coins: &impl crate::service::finalized_state::yugen::YugenCoinsRead,
+    pool_tip: Option<PoolTip>,
+    anchor: impl Fn(Height) -> Option<AnchorRecord>,
+    tip: (Height, block::Hash),
+    tx: &Arc<zakura_chain::transaction::Transaction>,
+) -> YugenTrialOutcome {
+    use crate::service::finalized_state::yugen::{transactions_transition, TransitionError};
+    use kogany_yugen::{envelope::resolve_anchor, reject::Reject};
+
+    let (Some(activation), Ok(height)) = (network.yugen_activation_height(), tip.0.next()) else {
+        return YugenTrialOutcome::NotYugen;
+    };
+    if height < activation {
+        return YugenTrialOutcome::NotYugen;
+    }
+    let (transfers, slots) = match transfers_and_slots(tx) {
+        None => return YugenTrialOutcome::NotYugen,
+        Some(Err(reject)) => return YugenTrialOutcome::Refused(reject),
+        Some(Ok(parts)) => parts,
+    };
+    // ycash6 `PreCheckMempoolTx`: the anchors, then the chain's nullifiers.
+    let mut leaf_height = None;
+    for slot in slots {
+        match resolve_anchor(slot, height.0, activation.0)
+            .filter(|ha| view.has_block_record(Height(*ha)))
+        {
+            Some(ha) => leaf_height = Some(ha),
+            None => return YugenTrialOutcome::PreCheck("bad-yugen-anchor"),
+        }
+    }
+    if transfers
+        .iter()
+        .flat_map(|t| t.nf.iter())
+        .any(|nf| view.nullifier_height(nf).is_some())
+    {
+        return YugenTrialOutcome::PreCheck("bad-yugen-nullifier-spent");
+    }
+    let parent_root = pool_tip
+        .as_ref()
+        .and_then(|p| view.record(Height(p.height)).map(|r| r.root_after));
+    let txid = tx.hash();
+    let is_bundle = tx.yugen().is_some_and(|f| f.is_bundle());
+    match transactions_transition(
+        network,
+        view,
+        coins,
+        pool_tip.as_ref(),
+        parent_root,
+        std::slice::from_ref(tx),
+        height,
+        // A trial's own block: no anchor reads its record (ycash6 `Trial`, review M-4).
+        block::Hash([0; 32]),
+        &[txid],
+        true,
+    ) {
+        Ok(transition) if is_bundle => match transition.bundles.into_iter().next() {
+            // ycash6: every transfer must apply in the pool.
+            Some(bundle) if bundle.applied.iter().all(|a| *a) => YugenTrialOutcome::Pass {
+                leaf_anchor: None,
+                bundle: Some(Box::new(bundle)),
+            },
+            Some(_) => YugenTrialOutcome::Refused(Reject::consensus("bad-yugen-bundle-skips", 0)),
+            None => YugenTrialOutcome::NodeFault("no bundle decision".to_owned()),
+        },
+        Ok(_) => match leaf_height.and_then(|ha| anchor(Height(ha)).map(|a| (ha, a))) {
+            Some(leaf_anchor) => YugenTrialOutcome::Pass {
+                leaf_anchor: Some(leaf_anchor),
+                bundle: None,
+            },
+            None => YugenTrialOutcome::NodeFault("anchor record missing".to_owned()),
+        },
+        Err(TransitionError::Rejected(_, reject)) => YugenTrialOutcome::Refused(reject),
+        Err(TransitionError::State(why)) => YugenTrialOutcome::NodeFault(why),
+    }
+}
+
+/// kogany (Yugen M5, package Y9): the pool rules of a mempool candidate `tx` at the height
+/// after the best chain tip.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd checks a Yugen candidate's anchors and the
+/// chain's nullifiers early (`PreCheckMempoolTx`), and its pool rules, a bundle's coins and
+/// masks included, as a one-transaction block at the next height (`CoinsAtTip`, `Trial`),
+/// refusing a bundle with any skip (ycash6 `src/yugen/state.cpp:1369-1551` at `upgrade/yugen`
+/// `2e17f797b`). Zakura's mempool verifier reads no Yugen state. So the adaptation is the block
+/// transition of package Y8 over the best chain, strict, for that one transaction; the proofs
+/// follow in the caller (`zakura-consensus`). Rung: policy over the existing rules.
+pub fn mempool_trial(
+    network: &zakura_chain::parameters::Network,
+    best: Option<&Arc<Chain>>,
+    db: &ZakuraDb,
+    tx: &Arc<zakura_chain::transaction::Transaction>,
+) -> YugenMempoolTrial {
+    use crate::service::{
+        check::yugen::ChainCoins,
+        finalized_state::yugen::{FinalizedCoins, FinalizedYugen},
+    };
+    let (tip, outcome) = match best {
+        Some(chain) => {
+            let view = ChainYugenView { chain, db };
+            let tip = (
+                chain.non_finalized_tip_height(),
+                chain.non_finalized_tip_hash(),
+            );
+            let outcome = trial_over(
+                network,
+                &view,
+                &ChainCoins { chain, db },
+                view.tip(),
+                |h| view.anchor(h),
+                tip,
+                tx,
+            );
+            (Some(tip), outcome)
+        }
+        None => match db.tip() {
+            Some(tip) => (
+                Some(tip),
+                trial_over(
+                    network,
+                    &FinalizedYugen(db),
+                    &FinalizedCoins(db),
+                    db.yugen_tip(),
+                    |h| db.yugen_anchor(h),
+                    tip,
+                    tx,
+                ),
+            ),
+            None => (None, YugenTrialOutcome::NotYugen),
+        },
+    };
+    YugenMempoolTrial {
+        network: network.clone(),
+        tip,
+        outcome,
+    }
+}
+
+/// ycash6 `StaleInPool` over one chain view (see [`stale_in_pool`]).
+fn stale_over(
+    network: &zakura_chain::parameters::Network,
+    view: &impl crate::service::finalized_state::yugen::YugenChainRead,
+    coins: &impl crate::service::finalized_state::yugen::YugenCoinsRead,
+    balance: i64,
+    next_height: Height,
+    disconnected: Option<Height>,
+    tx: &zakura_chain::transaction::Transaction,
+) -> bool {
+    use kogany_yugen::envelope::resolve_anchor;
+    let Some(activation) = network.yugen_activation_height() else {
+        return false;
+    };
+    let (transfers, slots) = match transfers_and_slots(tx) {
+        None => return false,
+        Some(Err(_)) => return true,
+        Some(Ok(parts)) => parts,
+    };
+    if transfers.is_empty() {
+        return true;
+    }
+    for slot in slots {
+        let Some(ha) = resolve_anchor(slot, next_height.0, activation.0) else {
+            return true;
+        };
+        // The anchor block left the chain.
+        if disconnected.is_some_and(|d| ha >= d.0) {
+            return true;
+        }
+    }
+    if transfers
+        .iter()
+        .flat_map(|t| t.nf.iter())
+        .any(|nf| view.nullifier_height(nf).is_some())
+    {
+        return true;
+    }
+    // §15.6 S2: a deposit whose coin the next block cannot spend would be skipped; N-D13: a
+    // coinbase coin always is. K-1 hook (package YK1, ycash6 WP-1): a coin `LockedAt` the next
+    // height is stale too.
+    if let Some(field) = tx.yugen().filter(|f| f.is_bundle()) {
+        let Ok(bundle) = kogany_yugen::bundle::decode(&field.transfer) else {
+            return true;
+        };
+        for input in bundle.records.iter().flat_map(|r| r.vin.iter()) {
+            let outpoint = crate::service::finalized_state::yugen::zakura_outpoint(&input.prevout);
+            match coins.parent_utxo(&outpoint) {
+                Some(utxo) if !utxo.utxo.from_coinbase => {}
+                _ => return true,
+            }
+        }
+    }
+    // §13.3.2: after a reorganisation the pool may no longer hold what the transaction takes.
+    let debit = transfers.iter().fold(0i64, |acc, t| {
+        acc.saturating_add(t.value_balance)
+            .saturating_add(i64::try_from(t.fee()).unwrap_or(i64::MAX))
+    });
+    let after = balance.saturating_sub(debit);
+    let is_bundle = tx.yugen().is_some_and(|f| f.is_bundle());
+    let cap = kogany_yugen::caps::value_cap(next_height.0, activation.0);
+    if !is_bundle && debit < 0 && u64::try_from(after).is_ok_and(|a| a > cap) {
+        return true;
+    }
+    !(0..=kogany_yugen::params::MAX_MONEY).contains(&after)
+}
+
+/// kogany (Yugen M5, package Y9): the mempool's Yugen transactions the block after the best
+/// chain tip cannot hold.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd removes from its pool, on every connect, the
+/// Yugen transactions whose anchor left the window, whose nullifier the chain spent, whose
+/// deposit coin the next block cannot spend, or whose pool debit the turnstile or the cap no
+/// longer allows; and on a disconnect those anchored at or above the disconnected height
+/// (`removeYugenStale` with `StaleInPool`, ycash6 `src/yugen/state.cpp:1553-1581`,
+/// `src/main.cpp:4941-5004` at `upgrade/yugen` `2e17f797b`). Zakura re-checks its mempool on a
+/// `Grow` only for the vault rules (W6-c), and on a `Reset` re-verifies it. So the adaptation is
+/// this rule over the best chain, asked by the mempool on both. Rung: policy only.
+pub fn stale_in_pool(
+    network: &zakura_chain::parameters::Network,
+    best: Option<&Arc<Chain>>,
+    db: &ZakuraDb,
+    transactions: &[Arc<zakura_chain::transaction::Transaction>],
+    disconnected: Option<Height>,
+) -> Vec<zakura_chain::transaction::Hash> {
+    use crate::service::{
+        check::yugen::ChainCoins,
+        finalized_state::yugen::{FinalizedCoins, FinalizedYugen},
+    };
+    let stale =
+        |tip: Option<(Height, block::Hash)>,
+         balance: i64,
+         check: &dyn Fn(i64, Height, &zakura_chain::transaction::Transaction) -> bool| {
+            let Some(next) = tip.and_then(|(h, _)| h.next().ok()) else {
+                return Vec::new();
+            };
+            transactions
+                .iter()
+                .filter(|tx| check(balance, next, tx))
+                .map(|tx| tx.hash())
+                .collect()
+        };
+    match best {
+        Some(chain) => {
+            let view = ChainYugenView { chain, db };
+            let coins = ChainCoins { chain, db };
+            let balance = view.tip().map_or(0, |t| t.balance);
+            stale(
+                Some((
+                    chain.non_finalized_tip_height(),
+                    chain.non_finalized_tip_hash(),
+                )),
+                balance,
+                &|b, next, tx| stale_over(network, &view, &coins, b, next, disconnected, tx),
+            )
+        }
+        None => {
+            let balance = db.yugen_tip().map_or(0, |t| t.balance);
+            stale(db.tip(), balance, &|b, next, tx| {
+                stale_over(
+                    network,
+                    &FinalizedYugen(db),
+                    &FinalizedCoins(db),
+                    b,
+                    next,
+                    disconnected,
+                    tx,
+                )
+            })
+        }
+    }
+}

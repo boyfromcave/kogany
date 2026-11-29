@@ -17,6 +17,7 @@
 //! - [`state`]: the pool state, its stored forms and a block's transition (Y6, M5-D5).
 //! - [`cache`]: the verified-proof cache shared by the mempool and block verifiers (Y5).
 //! - [`verify`]: the linked verifiers, System B's root through a child process (Y5, M5-D2).
+//! - [`relay`]: the mempool relay policy: verify budget, back-off, judged refusals (Y9).
 
 #![deny(
     clippy::arithmetic_side_effects,
@@ -36,6 +37,7 @@ pub mod kind;
 pub mod leaf;
 pub mod params;
 pub mod reject;
+pub mod relay;
 pub mod state;
 pub mod tree;
 pub mod verify;

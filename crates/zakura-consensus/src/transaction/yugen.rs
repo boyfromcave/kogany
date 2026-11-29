@@ -95,17 +95,9 @@ fn check_active(
         activation.0,
     )
     .map_err(to_error)?;
-    // Package Y8: a block's bundles are checked by the bundle rules (decisions and coins in the
-    // state, B5 in the block verifier, the masked rules in contextual validation). The mempool
-    // has no bundle decisions at the tip until package Y9, so a bundle that passes the
-    // structural rules and the envelope is refused there without a score.
-    if mempool && field.is_bundle() {
-        return Err(TransactionError::YugenRejected {
-            reason: "bad-yugen-bundle-unsupported",
-            score: 0,
-            corruption_possible: false,
-        });
-    }
+    // Package Y9: a bundle's pool rules, proofs and masked rules at the tip are the mempool's
+    // Yugen check (`yugen_mempool`), after this verifier.
+    let _ = mempool;
     Ok(())
 }
 
@@ -355,15 +347,13 @@ mod tests {
             Some(("bad-yugen-leaf-locktime", 100, false))
         );
 
-        // A well-formed bundle passes in a block (the bundle rules follow, Y8) and waits for
-        // the mempool's bundle decisions (Y9).
-        assert_eq!(
-            reason(check(&vector("bundle-plain"), &network, height, false)),
-            None
-        );
-        assert_eq!(
-            reason(check(&vector("bundle-plain"), &network, height, true)),
-            Some(("bad-yugen-bundle-unsupported", 0, false))
-        );
+        // A well-formed bundle passes the structural rules in a block and in the mempool (the
+        // bundle rules follow: Y8 in a block, the mempool's Yugen check, Y9).
+        for mempool in [false, true] {
+            assert_eq!(
+                reason(check(&vector("bundle-plain"), &network, height, mempool)),
+                None
+            );
+        }
     }
 }

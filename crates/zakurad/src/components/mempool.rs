@@ -1275,7 +1275,9 @@ impl Service<Request> for Mempool {
                                         }
                                         continue;
                                     }
-                                    if state_retry::is_kept(tx_error) {
+                                    if state_retry::is_kept(tx_error)
+                                        && state_retry::keeps_orphan(&tx, tx_error)
+                                    {
                                         self.state_retries.keep_orphan((tx, source));
                                     }
                                 }

@@ -1807,6 +1807,26 @@ pub enum ReadRequest {
         height: block::Height,
     },
 
+    /// kogany (Yugen M5, Y9): the pool rules of a mempool candidate at the height after the best
+    /// chain tip (ycash6 `PreCheckMempoolTx` and the state half of `CheckMempoolTx`).
+    ///
+    /// Returns [`ReadResponse::YugenMempoolTrial`].
+    #[cfg(feature = "yugen")]
+    YugenMempoolTrial(Arc<zakura_chain::transaction::Transaction>),
+
+    /// kogany (Yugen M5, Y9): which of these mempool transactions the block after the best
+    /// chain tip cannot hold (ycash6 `StaleInPool`); `disconnected`: the lowest height a
+    /// reorganisation disconnected.
+    ///
+    /// Returns [`ReadResponse::YugenStale`].
+    #[cfg(feature = "yugen")]
+    YugenStale {
+        /// The candidates (non-Yugen ones are never stale).
+        transactions: Vec<Arc<zakura_chain::transaction::Transaction>>,
+        /// The lowest disconnected height, after a reorganisation.
+        disconnected: Option<block::Height>,
+    },
+
     /// kogany (S5, F-S5-19): the block `hash` off the best chain: in a non-finalized side
     /// chain, in an `invalidateblock` record, or (Ycash build) a block contextual validation
     /// rejected recently. ycashd's block index keeps every such block, and `getblock` answers it
@@ -2345,6 +2365,10 @@ impl ReadRequest {
             ReadRequest::YugenSnapshot { .. } => "yugen_snapshot",
             #[cfg(feature = "yugen")]
             ReadRequest::YugenAnchor { .. } => "yugen_anchor",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenMempoolTrial(_) => "yugen_mempool_trial",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenStale { .. } => "yugen_stale",
             ReadRequest::YedSnapshot { .. } => "yed_snapshot",
             ReadRequest::BestChainYedMempoolCheck(_) => "best_chain_yed_mempool_check",
             ReadRequest::OffChainBlock(_) => "off_chain_block",

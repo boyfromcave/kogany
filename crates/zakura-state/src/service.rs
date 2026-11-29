@@ -3117,6 +3117,26 @@ impl Service<ReadRequest> for ReadStateService {
                 height,
             ))),
 
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenMempoolTrial(tx) => {
+                Ok(ReadResponse::YugenMempoolTrial(yugen::mempool_trial(
+                    &state.network,
+                    state.latest_best_chain().as_ref(),
+                    &state.db,
+                    &tx,
+                )))
+            }
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenStale {
+                transactions,
+                disconnected,
+            } => Ok(ReadResponse::YugenStale(yugen::stale_in_pool(
+                &state.network,
+                state.latest_best_chain().as_ref(),
+                &state.db,
+                &transactions,
+                disconnected,
+            ))),
             ReadRequest::BestChainYedSnapshot => Ok(ReadResponse::YedSnapshot(Some(
                 yed::tip_yed_snapshot(state.latest_best_chain().as_ref(), &state.db),
             ))),

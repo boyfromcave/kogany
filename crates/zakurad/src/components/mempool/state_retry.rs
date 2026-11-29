@@ -51,6 +51,9 @@ pub fn is_tip_state_dependent(error: &TransactionError) -> bool {
         VaultTemplateSetState { .. } => true,
         // A failed evaluation (`yellowback-check-error`) is refused once, as ycashd's.
         YellowbackRejected { .. } => !error.is_yellowback_check_error(),
+        // kogany (Yugen M5, Y9): a deferral (no token, the peer's back-off) and a node-local
+        // fault of the pool state say nothing about the transaction.
+        YugenRejected { reason, .. } => is_yugen_retry(reason),
         ValidateContextError(error) => matches!(
             **error,
             ContextError::UnsatisfiedSequenceLock { .. }
@@ -96,7 +99,22 @@ pub fn is_stale(
 /// a parent arrives or the tip changes: a missing input (ycashd's orphan), or a tip that moved
 /// during the verification (the best tip this node reports can still be the one it verified at).
 pub fn is_kept(error: &TransactionError) -> bool {
-    is_missing_input(error) || is_tip_moved(error)
+    is_missing_input(error)
+        || is_tip_moved(error)
+        || matches!(error, TransactionError::YugenRejected { reason, .. } if is_yugen_retry(reason))
+}
+
+/// kogany (Yugen M5, Y9): the Yugen mempool answers that are asked again later (ycashd's
+/// `AskFor` after `yugen-verify-deferred`; a pool state that could not answer).
+fn is_yugen_retry(reason: &str) -> bool {
+    reason == "yugen-verify-deferred" || reason == "yugen-state-unavailable"
+}
+
+/// kogany (Yugen M5, Y9): ycashd keeps no Yugen orphan (`src/main.cpp:9084-9090`): a Yugen
+/// transaction missing an input is dropped, never kept for its parent, so its proofs are never
+/// verified outside a peer's budget.
+pub fn keeps_orphan(tx: &UnminedTx, error: &TransactionError) -> bool {
+    !(tx.transaction().is_yugen() && is_missing_input(error))
 }
 
 /// A transaction to verify again, and the peer that relayed it.

@@ -20,9 +20,9 @@ use crate::{
 
 /// The parent fork's transparent state as a block's bundles read it (package Y8): the chain's
 /// unspent coins over the finalized UTXO set, and the YED state after the chain's tip.
-struct ChainCoins<'a> {
-    chain: &'a Chain,
-    db: &'a ZakuraDb,
+pub(crate) struct ChainCoins<'a> {
+    pub(crate) chain: &'a Chain,
+    pub(crate) db: &'a ZakuraDb,
 }
 
 impl YugenCoinsRead for ChainCoins<'_> {
@@ -179,6 +179,22 @@ pub fn bundle_block_rules(
     block: &ContextuallyVerifiedBlock,
     bundles: &[BundleCoins],
 ) -> Result<(), kogany_yugen::reject::Reject> {
+    let skipped_fees = bundle_masked_rules(network, &block.block, block.height, bundles)?;
+    if skipped_fees > 0 {
+        check_coinbase_without_skipped_fees(network, block, skipped_fees)?;
+    }
+    Ok(())
+}
+
+/// [`bundle_block_rules`] without the coinbase bound, over `block` at `height` (package Y9: the
+/// mempool's trial block, whose first transaction is the candidate, not a coinbase, so the
+/// coinbase's records are not checked, as in ycash6's `Trial`). Returns the skipped fees.
+pub fn bundle_masked_rules(
+    network: &Network,
+    block: &zakura_chain::block::Block,
+    height: zakura_chain::block::Height,
+    bundles: &[BundleCoins],
+) -> Result<u64, kogany_yugen::reject::Reject> {
     use kogany_yugen::{
         reject::Reject,
         verify::{bundle::BundleInput, root::RootConfig, Outcome, VERIFIER_FAILED},
@@ -188,7 +204,6 @@ pub fn bundle_block_rules(
         parameters::NetworkUpgrade, serialization::ZcashSerialize, transaction::Transaction,
     };
 
-    let height = block.height;
     let activation = network
         .yugen_activation_height()
         .expect("a block with bundles is at or above activation");
@@ -208,11 +223,7 @@ pub fn bundle_block_rules(
     let (mut w5_weight, mut w5_bytes, mut skipped_fees) = (0u64, 0u64, 0u64);
     let mut pays: Vec<(Vec<u8>, u64)> = Vec::new();
     for coins in bundles {
-        let tx = block
-            .block
-            .transactions
-            .get(coins.tx_index)
-            .ok_or_else(fault)?;
+        let tx = block.transactions.get(coins.tx_index).ok_or_else(fault)?;
         let Transaction::V4 {
             yugen: Some(field), ..
         } = tx.as_ref()
@@ -222,7 +233,6 @@ pub fn bundle_block_rules(
         let bundle = kogany_yugen::bundle::decode(&field.transfer)?;
         // The semantic verifier found this bundle's proofs in the block's sidecar (B5).
         let proofs = block
-            .block
             .yugen_proofs
             .entries
             .iter()
@@ -307,7 +317,7 @@ pub fn bundle_block_rules(
         w5_bytes,
         kogany_yugen::bundle::record_run_bytes(&run),
     )?;
-    let coinbase = block.block.transactions.first().ok_or_else(fault)?;
+    let coinbase = block.transactions.first().ok_or_else(fault)?;
     if coinbase.is_coinbase() {
         let outputs = coinbase.outputs();
         kogany_yugen::bundle::check_coinbase(
@@ -317,10 +327,7 @@ pub fn bundle_block_rules(
             &run,
         )?;
     }
-    if skipped_fees > 0 {
-        check_coinbase_without_skipped_fees(network, block, skipped_fees)?;
-    }
-    Ok(())
+    Ok(skipped_fees)
 }
 
 /// ycash6 `nFees -= skippedFees` before the coinbase bound: the coinbase pays at most the
