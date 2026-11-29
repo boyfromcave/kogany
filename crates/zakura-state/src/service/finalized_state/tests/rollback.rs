@@ -959,6 +959,7 @@ fn modern_rollback_network() -> Network {
             shadow: None,
             ycash: None,
             vault: None,
+            yugen: None,
             pq_falcon: None,
             before_overwinter: Some(1),
             overwinter: Some(2),

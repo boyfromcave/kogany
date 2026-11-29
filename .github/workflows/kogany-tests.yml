@@ -91,6 +91,12 @@ jobs:
         run: cargo clippy --locked -p kogany-yugen --all-targets -- -D warnings
       - name: check koganyd --features yugen
         run: cargo check --locked -p kogany --features yugen --bin koganyd
+      - name: nextest the Yugen upgrade's tests (Y2; zakura-chain, zakura-network, zakura-rpc, --features yugen)
+        run: >-
+          cargo nextest run --locked --no-fail-fast --profile kogany-ycash
+          -p zakura-chain -p zakura-network -p zakura-rpc
+          --features zakura-chain/yugen,zakura-network/yugen,zakura-rpc/yugen
+          -E 'test(yugen)'
 
   upstream:
     name: ${{ matrix.crate }} (feature off)

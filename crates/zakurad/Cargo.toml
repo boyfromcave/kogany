@@ -110,7 +110,7 @@ ycash = ["zakura-chain/ycash", "zakura-consensus/ycash", "zakura-header-chain/yc
 
 # kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
 # the vault line's exactly.
-yugen = ["ycash", "zakura-chain/yugen", "zakura-consensus/yugen", "zakura-rpc/yugen", "zakura-state/yugen", "kogany-rpc/yugen"]
+yugen = ["ycash", "zakura-chain/yugen", "zakura-consensus/yugen", "zakura-network/yugen", "zakura-rpc/yugen", "zakura-state/yugen", "kogany-rpc/yugen"]
 
 # The indexer gRPC server, started when `rpc.indexer_listen_addr` is configured
 indexer-rpc = ["zakura-rpc/indexer-rpc"]

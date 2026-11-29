@@ -4750,6 +4750,7 @@ fn configured_network_with_nu7(nu7: Option<Height>) -> Network {
             shadow: None,
             ycash: None,
             vault: None,
+            yugen: None,
             pq_falcon: None,
             before_overwinter: Some(1),
             overwinter: Some(2),

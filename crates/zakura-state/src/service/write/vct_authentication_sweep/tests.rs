@@ -106,6 +106,7 @@ fn parameters(checkpoint_blocks: Option<&[Arc<Block>]>) -> Network {
             shadow: None,
             ycash: None,
             vault: None,
+            yugen: None,
             pq_falcon: None,
             before_overwinter: Some(1),
             overwinter: Some(2),
@@ -193,7 +194,8 @@ fn generate_chain(network: &Network) -> Vec<Arc<Block>> {
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
-            | NetworkUpgrade::Vault => Transaction::V4 {
+            | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen => Transaction::V4 {
                 inputs: vec![input],
                 outputs: Vec::new(),
                 lock_time: LockTime::unlocked(),

@@ -37,3 +37,5 @@ mod tests;
 mod vault_tests;
 #[cfg(all(test, not(feature = "ycash")))]
 mod ycash_dormancy_tests;
+#[cfg(test)]
+mod yugen_tests;

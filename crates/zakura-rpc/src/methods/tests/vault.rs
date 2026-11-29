@@ -109,3 +109,38 @@ fn templates_across_the_vault_activation_commit_to_the_chain_history_root() {
         );
     }
 }
+
+/// kogany (Yugen M5 Y2): templates across the Yugen activation (Vault 16, Yugen 32, the ycash6
+/// `yugen_activation.py` schedule) keep Canopy's ZIP-221 chain history root (the `proposal.rs`
+/// arm) and a v4 coinbase (the common fork's `suggested_for_branch(Yugen)`).
+#[cfg(feature = "yugen")]
+#[test]
+fn templates_across_the_yugen_activation_commit_to_the_chain_history_root() {
+    let _init_guard = zakura_test::init();
+    let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        vault: Some(16),
+        yugen: Some(32),
+        ..Default::default()
+    }));
+
+    for (tip, upgrade) in [
+        (Height(30), NetworkUpgrade::Vault),
+        (Height(31), NetworkUpgrade::Yugen),
+        (Height(32), NetworkUpgrade::Yugen),
+    ] {
+        let template = template_after(&network, tip);
+        let height = Height(template.height);
+        assert_eq!(NetworkUpgrade::current(&network, height), upgrade);
+
+        let block = proposal_block_from_template(&template, None, &network)
+            .expect("Zakura generates Vault and Yugen templates");
+        assert_eq!(
+            *block.header.commitment_bytes, CHAIN_HISTORY_ROOT,
+            "{height:?}"
+        );
+        assert!(
+            matches!(*block.transactions[0], Transaction::V4 { .. }),
+            "{height:?}: the coinbase is v4 under {upgrade:?}"
+        );
+    }
+}

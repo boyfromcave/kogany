@@ -68,6 +68,18 @@ pub enum ParametersBuilderError {
     #[non_exhaustive]
     VaultWithNu5OrLater,
 
+    #[error("the Yugen network upgrade can only be scheduled in a `yugen` build")]
+    #[non_exhaustive]
+    YugenUpgradeNeedsYugenBuild,
+
+    #[error("The Yugen upgrade requires Vault active at or below its height")]
+    #[non_exhaustive]
+    YugenWithoutVault,
+
+    #[error("The Yugen activation height must be a multiple of 16 (spec 0.5.1 §2)")]
+    #[non_exhaustive]
+    YugenHeightOffGrid,
+
     #[error("difficulty limits are valid expanded values")]
     #[non_exhaustive]
     InvaildDifficultyLimits,

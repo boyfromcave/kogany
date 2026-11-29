@@ -322,6 +322,7 @@ fn generated_nu5_graph_matches_full_state_before_finalization() {
                 shadow: None,
                 ycash: None,
                 vault: None,
+                yugen: None,
                 pq_falcon: None,
                 before_overwinter: Some(1),
                 overwinter: Some(10),

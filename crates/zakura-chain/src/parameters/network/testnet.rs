@@ -194,6 +194,7 @@ impl From<&BTreeMap<Height, NetworkUpgrade>> for ConfiguredActivationHeights {
                 NetworkUpgrade::Canopy => &mut configured_activation_heights.canopy,
                 NetworkUpgrade::Shadow => &mut configured_activation_heights.shadow,
                 NetworkUpgrade::Vault => &mut configured_activation_heights.vault,
+                NetworkUpgrade::Yugen => &mut configured_activation_heights.yugen,
                 NetworkUpgrade::Nu5 => &mut configured_activation_heights.nu5,
                 NetworkUpgrade::Nu6 => &mut configured_activation_heights.nu6,
                 NetworkUpgrade::Nu6_1 => &mut configured_activation_heights.nu6_1,
@@ -206,6 +207,12 @@ impl From<&BTreeMap<Height, NetworkUpgrade>> for ConfiguredActivationHeights {
             };
 
             *field = Some(height.0)
+        }
+
+        // kogany (Yugen M5 Y2): a Vault collapsed into Yugen's height has no key of its own;
+        // it is active there (`Network::vault_activation_height`), so it is configured there.
+        if configured_activation_heights.vault.is_none() {
+            configured_activation_heights.vault = configured_activation_heights.yugen;
         }
 
         configured_activation_heights
@@ -577,6 +584,37 @@ fn check_vault_schedule(
     Ok(())
 }
 
+/// kogany (Yugen M5 Y2): Yugen's anchor grid (yugen-spec 0.5.1 section 2, ycash6
+/// `yugen::ANCHOR_GRID`); the activation height must lie on it.
+const YUGEN_ANCHOR_GRID: u32 = 16;
+
+/// kogany (Yugen M5 Y2): the Yugen upgrade's schedule refusals, ycashd's start-up checks
+/// (`ycash6 src/init.cpp`, "Yugen (doc/yugen-node.md, activation)"):
+///
+/// - Yugen requires Vault active at or below its height (an explicit Vault height: Vault is
+///   never back-filled);
+/// - its height is a multiple of 16, the anchor grid.
+///
+/// With Vault's own refusals this also keeps NU5..NU7 off any Yugen schedule. Vault and Yugen at
+/// one height collapse into Yugen's key (one upgrade per height), and
+/// [`Network::vault_activation_height`](crate::parameters::Network::vault_activation_height)
+/// reads Vault as active there.
+fn check_yugen_schedule(
+    yugen: Option<u32>,
+    vault: Option<u32>,
+) -> Result<(), ParametersBuilderError> {
+    let Some(yugen) = yugen else {
+        return Ok(());
+    };
+    if !vault.is_some_and(|vault| vault <= yugen) {
+        return Err(ParametersBuilderError::YugenWithoutVault);
+    }
+    if yugen % YUGEN_ANCHOR_GRID != 0 {
+        return Err(ParametersBuilderError::YugenHeightOffGrid);
+    }
+    Ok(())
+}
+
 /// Configurable activation heights for Regtest and configured Testnets.
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
@@ -605,6 +643,11 @@ pub struct ConfiguredActivationHeights {
     /// `-nuparams=6d5b7a31:<h>`). Default `None`: Regtest never back-fills it.
     #[serde(rename = "Vault", default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<u32>,
+    /// Activation height for the Ycash `Yugen` network upgrade (branch ID `0x59474e30`, ycashd's
+    /// `-nuparams=59474e30:<h>`). Default `None`: Regtest never back-fills it. Only a `yugen`
+    /// build accepts one; it needs Vault at or below it and a multiple of 16.
+    #[serde(rename = "Yugen", default, skip_serializing_if = "Option::is_none")]
+    pub yugen: Option<u32>,
     /// kogany: the post-quantum Falcon height (ycashd `-pqfalconheight=<h>`, `-pqfalcon=1` = 0;
     /// ycash6 `Consensus::Params::pqFalconHeight`), from which `OP_CHECKPQSIG` admits scheme 0x02
     /// (FN-DSA-512) where Vault is active. Not a network upgrade: no branch ID, no place in the
@@ -655,6 +698,7 @@ impl ConfiguredActivationHeights {
             canopy,
             shadow,
             vault,
+            yugen,
             pq_falcon,
             nu5,
             nu6,
@@ -682,6 +726,7 @@ impl ConfiguredActivationHeights {
             canopy,
             shadow,
             vault,
+            yugen,
             pq_falcon,
             nu5,
             nu6,
@@ -706,6 +751,7 @@ impl ConfiguredActivationHeights {
             self.canopy,
             self.shadow,
             self.vault,
+            self.yugen,
             self.nu5,
             self.nu6,
             self.nu6_1,
@@ -732,6 +778,7 @@ impl ConfiguredActivationHeights {
             canopy: self.canopy.or(base.canopy),
             shadow: self.shadow.or(base.shadow),
             vault: self.vault.or(base.vault),
+            yugen: self.yugen.or(base.yugen),
             pq_falcon: self.pq_falcon.or(base.pq_falcon),
             nu5: self.nu5.or(base.nu5),
             nu6: self.nu6.or(base.nu6),
@@ -1007,6 +1054,7 @@ impl ParametersBuilder {
             canopy,
             shadow,
             vault,
+            yugen,
             pq_falcon,
             nu5,
             nu6,
@@ -1035,6 +1083,16 @@ impl ParametersBuilder {
         if pq_falcon.is_some() {
             return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
         }
+
+        // kogany (Yugen M5 Y2): only a `yugen` build schedules Yugen.
+        #[cfg(not(feature = "yugen"))]
+        if yugen.is_some() {
+            return Err(ParametersBuilderError::YugenUpgradeNeedsYugenBuild);
+        }
+
+        // kogany: Yugen's start-up refusals (ycashd init.cpp), before any upgrade can be
+        // collapsed away.
+        check_yugen_schedule(yugen, vault)?;
 
         // kogany: Vault's start-up refusals (U-26), before any upgrade can be collapsed away.
         check_vault_schedule(
@@ -1068,6 +1126,7 @@ impl ParametersBuilder {
                 .chain(canopy.into_iter().map(|h| (h, Canopy)))
                 .chain(shadow.into_iter().map(|h| (h, Shadow)))
                 .chain(vault.into_iter().map(|h| (h, Vault)))
+                .chain(yugen.into_iter().map(|h| (h, Yugen)))
                 .chain(nu5.into_iter().map(|h| (h, Nu5)))
                 .chain(nu6.into_iter().map(|h| (h, Nu6)))
                 .chain(nu6_1.into_iter().map(|h| (h, Nu6_1)))

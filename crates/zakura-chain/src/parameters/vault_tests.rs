@@ -472,7 +472,8 @@ fn vault_takes_canopy_behaviour_in_every_match() {
     // network_upgrade.rs: spacing and averaging window.
     assert_eq!(Vault.target_spacing(), Canopy.target_spacing());
     assert_eq!(Vault.averaging_window(), Canopy.averaging_window());
-    assert_eq!(Vault.next_upgrade(), Some(Nu5));
+    // kogany (Yugen M5 Y2): Yugen sits between Vault and NU5.
+    assert_eq!(Vault.next_upgrade(), Some(Yugen));
     assert_eq!(Canopy.next_upgrade(), Some(Shadow));
     assert_eq!(Shadow.next_upgrade(), Some(Vault));
     assert_eq!(Shadow.target_spacing(), Canopy.target_spacing());
@@ -621,7 +622,7 @@ fn only_is_vault_active_asks_whether_vault_is_on() {
 
 /// Whether `text` ends (`before`) or starts (`!before`) with `<`, `<=`, `>` or `>=` used as a
 /// comparison, not as part of `=>`, `->`, `<<`, `>>` or a generic bracket next to a word.
-fn is_ordinal_operator(text: &str, before: bool) -> bool {
+pub(super) fn is_ordinal_operator(text: &str, before: bool) -> bool {
     let chars: Vec<char> = if before {
         text.chars().rev().take(3).collect()
     } else {

@@ -1210,6 +1210,7 @@ where
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
             | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen
             | NetworkUpgrade::Nu5
             | NetworkUpgrade::Nu6
             | NetworkUpgrade::Nu6_1
@@ -1327,8 +1328,10 @@ where
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
-            // kogany: v4 only under Vault (U-26, ycash6 `bad-vault-tx-version-group-id`).
-            | NetworkUpgrade::Vault => Err(TransactionError::UnsupportedByNetworkUpgrade(
+            // kogany: v4 only under Vault (U-26, ycash6 `bad-vault-tx-version-group-id`), and so
+            // under Yugen, which runs on a Vault chain.
+            | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen => Err(TransactionError::UnsupportedByNetworkUpgrade(
                 transaction.version(),
                 network_upgrade,
             )),

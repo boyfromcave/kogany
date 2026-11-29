@@ -67,6 +67,15 @@ pub enum NetworkUpgrade {
     /// [`Network::is_vault_active`], never `current(..) >= Vault` or `Vault.activation_height(..)`
     /// (the fallback would read it as active from NU5's height on Zcash networks).
     Vault,
+    /// The Ycash Yugen upgrade (branch ID `0x59474e30`): the post-quantum shielded pool, on a
+    /// Vault chain (v4 transactions, the Yugen ones under their own version group).
+    ///
+    /// Present in every build, right after Vault and before NU5 (ycash6 `UPGRADE_YUGEN` after
+    /// `UPGRADE_VAULT`), so every ordinal gate reads it as Canopy-era, as Vault. Only explicit
+    /// membership activates it, and only a `yugen` build accepts a height: ask
+    /// [`Network::is_yugen_active`], never `current(..) >= Yugen` or
+    /// `Yugen.activation_height(..)` (the fallback would read NU5's height on Zcash networks).
+    Yugen,
     /// The Zcash protocol after the NU5 upgrade.
     #[serde(rename = "NU5")]
     Nu5,
@@ -102,6 +111,7 @@ const NETWORK_UPGRADES: &[NetworkUpgrade] = &[
     Canopy,
     Shadow,
     Vault,
+    Yugen,
     Nu5,
     Nu6,
     Nu6_1,
@@ -301,6 +311,8 @@ pub(crate) const CONSENSUS_BRANCH_IDS: &[(NetworkUpgrade, ConsensusBranchId)] = 
     (Canopy, ConsensusBranchId(0xe9ff75a6)),
     // Inert in this build: no Zcash network schedules the Vault upgrade.
     (Vault, ConsensusBranchId(0x6d5b7a31)),
+    // Inert in this build: no Zcash network schedules the Yugen upgrade.
+    (Yugen, ConsensusBranchId(0x59474e30)),
     (Nu5, ConsensusBranchId(0xc2d6d0b4)),
     (Nu6, ConsensusBranchId(0xc8e71055)),
     (Nu6_1, ConsensusBranchId(0x4dec4df0)),
@@ -329,6 +341,8 @@ pub(crate) const CONSENSUS_BRANCH_IDS: &[(NetworkUpgrade, ConsensusBranchId)] = 
     (Heartwood, ConsensusBranchId(0x66314da3)),
     (Canopy, ConsensusBranchId(0x19bd2d2f)),
     (Vault, ConsensusBranchId(0x6d5b7a31)),
+    // ycash6 `UPGRADE_YUGEN` (ASCII "YGN0"); the common fork's `BranchId::Yugen`.
+    (Yugen, ConsensusBranchId(0x59474e30)),
     (Nu5, ConsensusBranchId(0xf919a198)),
     (Nu6, ConsensusBranchId(0xc8e71055)),
     (Nu6_1, ConsensusBranchId(0x4dec4df0)),
@@ -488,12 +502,14 @@ impl Network {
     /// kogany: whether `nu`, if it is one of Ycash's own upgrades, is scheduled on this network.
     /// Zcash's upgrades are always `true` (upstream's implicit activations are unchanged).
     ///
-    /// `Vault` needs explicit membership ([`Network::vault_activation_height`]); `Ycash` is
+    /// `Vault` and `Yugen` need explicit membership ([`Network::vault_activation_height`],
+    /// [`Network::yugen_activation_height`]); `Ycash` is
     /// implicit in a `ycash` build (Regtest may collapse it into a later upgrade at one height,
     /// kogany plan §2.2) and never scheduled in a Zcash build.
     pub(crate) fn is_kogany_upgrade_scheduled(&self, nu: NetworkUpgrade) -> bool {
         match nu {
             Vault => self.vault_activation_height().is_some(),
+            Yugen => self.yugen_activation_height().is_some(),
             // Only where the activation map lists it. The fallback in `activation_height`
             // would otherwise read the next upgrade's height.
             Shadow => self
@@ -516,6 +532,34 @@ impl Network {
             .into_iter()
             .find(|&(_, nu)| nu == Vault)
             .map(|(height, _)| height)
+            // kogany (Yugen M5 Y2): Yugen requires Vault at or below it (the builder refuses
+            // anything else), so a Yugen without a Vault key is a Vault collapsed into Yugen at
+            // the same height (one upgrade per height, M24-6): Vault is active from there, as
+            // ycashd's -nuparams with equal heights makes it.
+            .or_else(|| self.yugen_activation_height())
+    }
+
+    /// Returns the activation height of the Yugen upgrade on this network, if this network
+    /// schedules it explicitly (only a `yugen` build can).
+    ///
+    /// As [`Network::vault_activation_height`], this never falls back to a later upgrade's
+    /// height: an unscheduled Yugen has no height.
+    pub fn yugen_activation_height(&self) -> Option<block::Height> {
+        self.activation_list()
+            .into_iter()
+            .find(|&(_, nu)| nu == Yugen)
+            .map(|(height, _)| height)
+    }
+
+    /// Returns `true` if the Yugen upgrade's rules apply at `height` on this network: Yugen is
+    /// **present** in [`Network::activation_list`] and `height` is at or above its key.
+    ///
+    /// This is the only way kogany asks "is Yugen on" (kogany Yugen M5 plan section 2.1, the grep
+    /// guard in `parameters::yugen_tests`), as [`Network::is_vault_active`] is for Vault. It is
+    /// `false` on every network at every height unless a `yugen` build configured a height.
+    pub fn is_yugen_active(&self, height: block::Height) -> bool {
+        self.yugen_activation_height()
+            .is_some_and(|activation| height >= activation)
     }
 
     /// kogany: the height from which `OP_CHECKPQSIG` admits scheme 0x02 (FN-DSA-512), given
@@ -666,9 +710,8 @@ impl NetworkUpgrade {
             Genesis | BeforeOverwinter | Overwinter | Sapling | Ycash => {
                 PRE_BLOSSOM_POW_TARGET_SPACING
             }
-            Blossom | Heartwood | Canopy | Shadow | Vault | Nu5 | Nu6 | Nu6_1 | Nu6_2 | Nu6_3 => {
-                POST_BLOSSOM_POW_TARGET_SPACING.into()
-            }
+            Blossom | Heartwood | Canopy | Shadow | Vault | Yugen | Nu5 | Nu6 | Nu6_1 | Nu6_2
+            | Nu6_3 => POST_BLOSSOM_POW_TARGET_SPACING.into(),
             Nu7 => POST_NU7_POW_TARGET_SPACING.into(),
 
             #[cfg(zcash_unstable = "zfuture")]
@@ -788,7 +831,7 @@ impl NetworkUpgrade {
     pub fn averaging_window(&self) -> usize {
         match self {
             Genesis | BeforeOverwinter | Overwinter | Sapling | Ycash | Blossom | Heartwood
-            | Canopy | Shadow | Vault | Nu5 | Nu6 | Nu6_1 | Nu6_2 | Nu6_3 => {
+            | Canopy | Shadow | Vault | Yugen | Nu5 | Nu6 | Nu6_1 | Nu6_2 | Nu6_3 => {
                 PRE_NU7_POW_AVERAGING_WINDOW
             }
             Nu7 => POST_NU7_POW_AVERAGING_WINDOW,
@@ -845,9 +888,7 @@ impl From<zcash_protocol::consensus::NetworkUpgrade> for NetworkUpgrade {
             zcash_protocol::consensus::NetworkUpgrade::Sapling => Self::Sapling,
             zcash_protocol::consensus::NetworkUpgrade::Ycash => Self::Ycash,
             zcash_protocol::consensus::NetworkUpgrade::Vault => Self::Vault,
-            // Placeholder until kogany has NetworkUpgrade::Yugen (Yugen M5 Y2): never reached for an
-            // activation height, `Parameters::activation_height` answers `None` for Yugen first.
-            zcash_protocol::consensus::NetworkUpgrade::Yugen => Self::Vault,
+            zcash_protocol::consensus::NetworkUpgrade::Yugen => Self::Yugen,
             zcash_protocol::consensus::NetworkUpgrade::Blossom => Self::Blossom,
             zcash_protocol::consensus::NetworkUpgrade::Heartwood => Self::Heartwood,
             zcash_protocol::consensus::NetworkUpgrade::Canopy => Self::Canopy,
