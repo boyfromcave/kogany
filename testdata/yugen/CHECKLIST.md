@@ -105,5 +105,7 @@ column names where the decision is made; the "node" column says where it will be
 | `bad-yugen-bundle-none-applied` | `ApplyBlockInner`, 100 | `Decision::none_applied`; node: contextual | `bundle_rules_connect_vectors` |
 | `bad-yugen-record-run-count`, `-coinbase-records-missing`, `-coinbase-record-output` | `ApplyBlockInner`, 100 | `bundle::record_run`, `check_coinbase`, 100; node: contextual | pending (node wiring) |
 | `bad-yugen-bundle-weight-w5` | `ApplyBlockInner`, 100 | `weight::check_w5`, 100; node: contextual | `bundle_rules_weight_vectors` |
-| `bad-yugen-bundle-anchor`, `-anchor-root`, `-proofs-missing` (CP), `-proof-count` (CP), `-proof-unbound` (CP), `-proof`, `-deposit-script`, `-sidecar-entry` (CP) | `ApplyBlockInner`, as listed | pending (node wiring: B2 in `Transition`, B5 in the semantic block verifier, the deposit checker in `zakura-script`) | — |
+| `bad-yugen-bundle-anchor`, `-anchor-root` | `ApplyBlockInner` (B2), 100 | `Transition::apply_bundle`, 100; node: contextual | `state::tests::a_bundle_applies_its_decided_transfers` |
+| `yugen-bundle-coins: …` (mask length, S1 or S3 differs) | `ApplyBlockInner`, a state error | `BundleApplyError::State`, a node fault | same |
+| `bad-yugen-bundle-proofs-missing` (CP), `-proof-count` (CP), `-proof-unbound` (CP), `-proof`, `-deposit-script`, `-sidecar-entry` (CP) | `ApplyBlockInner`, as listed | pending (node wiring: B5 in the semantic block verifier, the deposit checker in `zakura-script`) | — |
 

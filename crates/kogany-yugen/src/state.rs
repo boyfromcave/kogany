@@ -184,6 +184,22 @@ pub enum BeginError {
     },
 }
 
+/// Why a bundle could not be applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BundleApplyError {
+    /// A verdict on the block.
+    Rejected(Reject),
+    /// The coin decisions disagree with the pool (ycashd `yugen-bundle-coins: …`): a fault of
+    /// this node, never a verdict.
+    State(&'static str),
+}
+
+impl From<Reject> for BundleApplyError {
+    fn from(r: Reject) -> Self {
+        BundleApplyError::Rejected(r)
+    }
+}
+
 /// A block's transition over its parent's state, built transfer by transfer in block order.
 #[derive(Clone, Debug)]
 pub struct Transition {
@@ -357,9 +373,102 @@ impl Transition {
         Ok(ha)
     }
 
+    /// The pool as this transition stands, for a bundle's coin decisions
+    /// ([`crate::bundle::decide`]).
+    pub fn pool_at<'a>(&'a self, view: &'a impl PoolRead) -> impl crate::bundle::PoolAtBundle + 'a {
+        struct At<'a, V> {
+            t: &'a Transition,
+            view: &'a V,
+        }
+        impl<V: PoolRead> crate::bundle::PoolAtBundle for At<'_, V> {
+            fn nullifier_spent(&self, nf: &Nullifier) -> bool {
+                self.t.is_spent(self.view, nf)
+            }
+            fn balance(&self) -> i64 {
+                self.t.balance()
+            }
+        }
+        At { t: self, view }
+    }
+
     /// Records a bundle's applied mask (Y8).
     pub fn record_mask(&mut self, txid: Hash32, mask: Vec<bool>) {
         self.record.masks.push((txid, mask));
+    }
+
+    /// Applies one bundle under ycash6 `ApplyBlockInner`'s bundle rules, in its order and with
+    /// its reasons (plan §2.6; package Y8), all or nothing, given the bundle's coin decisions
+    /// (`decision`, [`crate::bundle::decide`] where the bundle stands in the block):
+    ///
+    /// 1. B2: every anchor table slot resolves at this height to a block whose record the chain
+    ///    holds, else `bad-yugen-bundle-anchor`; the entry names that record's root, the
+    ///    registry root and that block's hash (`anchor`: the chain's root after and block hash
+    ///    at an anchor height), else `bad-yugen-bundle-anchor-root`;
+    /// 2. B6: no withdrawal above `K`, `bad-yugen-bundle-withdrawal-above-k`;
+    /// 3. per transfer in list order: S1 again over the pool and the block so far, which must
+    ///    agree with the decision; an applied transfer's nullifiers and commitments join and
+    ///    `B` falls by its value balance plus its fee (`bad-yugen-turnstile`); an applied
+    ///    deposit leaves `B` at most `cap(h)` (S3 agreement);
+    /// 4. at least one transfer applied, `bad-yugen-bundle-none-applied`.
+    ///
+    /// A decision that disagrees is a node fault ([`BundleApplyError::State`], ycashd's
+    /// `yugen-bundle-coins` errors), never a verdict. The mask is recorded (B9). Returns the
+    /// resolved anchor heights, in table order (the bundle verifier's input).
+    pub fn apply_bundle(
+        &mut self,
+        view: &impl PoolRead,
+        txid: Hash32,
+        b: &yugen_ref::bundle::Bundle,
+        decision: &crate::bundle::Decision,
+        anchor: impl Fn(u32) -> Option<(Root, Hash32)>,
+    ) -> Result<Vec<u32>, BundleApplyError> {
+        let height = self.tip.height;
+        let mut heights = Vec::with_capacity(b.anchors.len());
+        for e in &b.anchors {
+            let ha = crate::envelope::resolve_anchor(e.slot, height, self.activation);
+            let (root, hash) = ha
+                .and_then(&anchor)
+                .ok_or(Reject::consensus("bad-yugen-bundle-anchor", 100))?;
+            if e.anchor_root != root || e.reg_root != registry_root() || e.block_hash != hash {
+                return Err(Reject::consensus("bad-yugen-bundle-anchor-root", 100).into());
+            }
+            heights.extend(ha);
+        }
+        let k = crate::caps::gross_cap(height, self.activation);
+        if b.records
+            .iter()
+            .any(|r| r.transfer.value_balance > 0 && r.transfer.value_balance.unsigned_abs() > k)
+        {
+            return Err(Reject::consensus("bad-yugen-bundle-withdrawal-above-k", 100).into());
+        }
+        if decision.applied.len() != b.records.len() {
+            return Err(BundleApplyError::State("yugen-bundle-coins: mask length"));
+        }
+        let cap = crate::caps::value_cap(height, self.activation);
+        let mut next = self.clone();
+        for (r, applied) in b.records.iter().zip(&decision.applied) {
+            let t = &r.transfer;
+            let s1 = t.nf.iter().any(|nf| next.is_spent(view, nf));
+            if s1 && *applied {
+                return Err(BundleApplyError::State("yugen-bundle-coins: S1 differs"));
+            }
+            if !*applied {
+                continue;
+            }
+            let delta = crate::leaf::transparent_delta(t)
+                .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
+            next.apply_transfer(view, &t.nf, &t.cm, delta)?;
+            if t.value_balance < 0 && next.tip.balance > 0 && next.tip.balance.unsigned_abs() > cap
+            {
+                return Err(BundleApplyError::State("yugen-bundle-coins: S3 differs"));
+            }
+        }
+        if decision.none_applied() {
+            return Err(Reject::consensus("bad-yugen-bundle-none-applied", 100).into());
+        }
+        next.record_mask(txid, decision.applied.clone());
+        *self = next;
+        Ok(heights)
     }
 
     /// Ends the block: the root after it (ycash6 recomputes it at activation and when the block
@@ -688,6 +797,117 @@ mod tests {
         assert_eq!(after.record.nfs_added, vec![nf(3)]);
         assert_eq!(after.commitments, vec![cm(3)]);
         assert_eq!(after.tip.frontier.size(), before.tip.frontier.size() + 1);
+    }
+
+    /// ycash6 `ApplyBlockInner` for a bundle: B2 against the chain's anchor records, the
+    /// decisions' S1 agreement, the turnstile, none-applied, the mask recorded.
+    #[test]
+    fn a_bundle_applies_its_decided_transfers() {
+        use crate::bundle::Decision;
+        use yugen_ref::bundle::{AnchorEntry, Bundle, Node as Tree, Record};
+        let (act, h) = (32, 50);
+        let (slot, ha) = (0..=u8::MAX)
+            .find_map(|s| crate::envelope::resolve_anchor(s, h, act).map(|ha| (s, ha)))
+            .unwrap();
+        let (root, hash) = ([7u8; 48], [8u8; 32]);
+        let anchor = |at: u32| (at == ha).then_some((root, hash));
+        let record = |n: u8, vb: i64| Record {
+            transfer: yugen_ref::transfer::Transfer {
+                fee_class: 0,
+                anchor_slot: slot,
+                nf: [nf(n), nf(n.wrapping_add(100))],
+                cm: [cm(n), cm(n.wrapping_add(100))],
+                otag: [[0; 8]; 2],
+                orec: [[0; 12]; 2],
+                itag: [[0; 6]; 2],
+                iamt: [[0; 8]; 2],
+                value_balance: vb,
+                pkg: [None, None],
+                canary: false,
+                aux_flags: 0,
+            },
+            vout: None,
+            vin: Vec::new(),
+        };
+        let b = Bundle {
+            anchors: vec![AnchorEntry {
+                slot,
+                anchor_root: root,
+                reg_root: registry_root(),
+                block_hash: hash,
+            }],
+            tree: Tree::Sub {
+                count: 2,
+                recs: Vec::new(),
+            },
+            records: vec![record(1, 0), record(2, -1_000_000)],
+            proof_hash: [[0; 32]; 2],
+        };
+        let view = Nfs([(nf(1), 40)].into_iter().collect());
+        let parent = Transition::begin(None, act, [0; 32], act)
+            .unwrap()
+            .finish(None);
+        let mut parent_tip = parent.tip.clone();
+        parent_tip.height = h - 1;
+        let begin = || Transition::begin(Some(&parent_tip), h, [9; 32], act).unwrap();
+        let decided = |applied: Vec<bool>| Decision {
+            applied,
+            ..Default::default()
+        };
+        // S1 skips the first; the deposit applies and B rises by its value less its fee.
+        let mut t = begin();
+        let heights = t
+            .apply_bundle(&view, [5; 32], &b, &decided(vec![false, true]), anchor)
+            .unwrap();
+        assert_eq!(heights, vec![ha]);
+        let done = t.finish(None);
+        assert_eq!(done.tip.balance, 1_000_000 - 100_000);
+        assert_eq!(done.record.masks, vec![([5; 32], vec![false, true])]);
+        assert_eq!(done.commitments, vec![cm(2), cm(102)]);
+        // A decision that applies an S1 skip is a node fault, and nothing is applied.
+        let mut t = begin();
+        let before = t.clone().finish(None);
+        assert_eq!(
+            t.apply_bundle(&view, [5; 32], &b, &decided(vec![true, true]), anchor),
+            Err(BundleApplyError::State("yugen-bundle-coins: S1 differs"))
+        );
+        assert_eq!(t.finish(None), before);
+        // None applied; an anchor off the chain; a wrong root.
+        let rejected = |r: &str| {
+            Err(BundleApplyError::Rejected(Reject::consensus(
+                match r {
+                    "none" => "bad-yugen-bundle-none-applied",
+                    "anchor" => "bad-yugen-bundle-anchor",
+                    _ => "bad-yugen-bundle-anchor-root",
+                },
+                100,
+            )))
+        };
+        assert_eq!(
+            begin().apply_bundle(&view, [5; 32], &b, &decided(vec![false, false]), anchor),
+            rejected("none")
+        );
+        assert_eq!(
+            begin().apply_bundle(&view, [5; 32], &b, &decided(vec![false, true]), |_| None),
+            rejected("anchor")
+        );
+        assert_eq!(
+            begin().apply_bundle(&view, [5; 32], &b, &decided(vec![false, true]), |_| {
+                Some(([0; 48], hash))
+            }),
+            rejected("root")
+        );
+        // The turnstile: a withdrawal the pool cannot pay.
+        let mut w = b.clone();
+        w.records[1] = record(2, 5_000_000);
+        w.records[1].vout = Some(vec![0]);
+        assert_eq!(
+            begin().apply_bundle(&view, [5; 32], &w, &decided(vec![false, true]), anchor),
+            Err(BundleApplyError::Rejected(Reject::consensus(
+                "bad-yugen-turnstile",
+                100
+            )))
+        );
     }
 
     #[test]
