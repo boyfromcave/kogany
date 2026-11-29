@@ -136,6 +136,7 @@ fn benchmark_fixture(
     let block = Arc::new(Block {
         header: genesis.header,
         transactions,
+        yugen_proofs: Default::default(),
     });
 
     if transaction_count == MAX_SPEND_TRANSACTIONS {

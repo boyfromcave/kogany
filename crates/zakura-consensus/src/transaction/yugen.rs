@@ -1,0 +1,233 @@
+//! kogany (Yugen M5, package Y3): the Yugen transaction rules of ycash6
+//! `ContextualCheckTransaction` that need no chain state: the Yugen group only from Yugen's
+//! activation, the structural leaf and bundle rules and the envelope (`src/yugen/leaf.cpp`).
+//! The rules themselves live in `kogany-yugen` (plan §0.2 rule 2); this is the hook.
+//!
+//! Four-part check (AGENTS.md rule 4): ycashd refuses a Yugen-group transaction before
+//! `UPGRADE_YUGEN` and runs `CheckLeafTransferStructure` and `CheckLeafEnvelope` on it in
+//! `ContextualCheckTransaction` (ycash6 `src/main.cpp:1384-1401` at `upgrade/yugen`
+//! `2e17f797b`). Zakura's v4 verifier admits a v4 transaction at any post-Sapling upgrade and
+//! knows no Yugen field. So the adaptation is this check in the semantic v4 verifier, with
+//! the height the request carries (the next block's for the mempool), proof-dependent refusals
+//! classed as corruption possible (M5-D7). Rung: no new rule, the reference node's own.
+
+use zakura_chain::{block, parameters::Network, transaction::Transaction};
+
+use crate::error::TransactionError;
+
+/// Refuses a Yugen transaction as ycashd does for a block at `height` (`mempool`: the next
+/// block's height for a mempool request). Any other transaction passes.
+pub fn check(
+    tx: &Transaction,
+    network: &Network,
+    height: block::Height,
+    mempool: bool,
+) -> Result<(), TransactionError> {
+    if !tx.is_yugen() {
+        return Ok(());
+    }
+    if !network.is_yugen_active(height) {
+        // ycashd's `dosLevelPotentiallyRelaxing`: 100 in a block, 10 in the mempool.
+        return Err(TransactionError::YugenRejected {
+            reason: "bad-yugen-tx-before-activation",
+            score: if mempool { 10 } else { 100 },
+            corruption_possible: false,
+        });
+    }
+    check_active(tx, network, height)
+}
+
+#[cfg(feature = "yugen")]
+fn check_active(
+    tx: &Transaction,
+    network: &Network,
+    height: block::Height,
+) -> Result<(), TransactionError> {
+    use kogany_yugen::{
+        envelope::{self, Envelope},
+        leaf::{self, Fields},
+        reject::Reject,
+    };
+    use zakura_chain::serialization::ZcashSerialize;
+
+    let Transaction::V4 {
+        inputs,
+        outputs,
+        expiry_height,
+        joinsplit_data,
+        sapling_shielded_data,
+        yugen: Some(field),
+        ..
+    } = tx
+    else {
+        return Ok(());
+    };
+    let to_error = |reject: Reject| TransactionError::YugenRejected {
+        reason: reject.reason,
+        score: reject.misbehavior_score(),
+        corruption_possible: !reject.is_verdict(),
+    };
+    leaf::check_structure(&Fields {
+        transfer: &field.transfer,
+        proof_a_len: field.proof_a.len(),
+        proof_b_len: field.proof_b.len(),
+        has_transparent: !inputs.is_empty() || !outputs.is_empty(),
+        serialized_size: tx.zcash_serialized_size(),
+    })
+    .map_err(to_error)?;
+    let activation = network
+        .yugen_activation_height()
+        .expect("Yugen is active, so it has an activation height");
+    envelope::check(
+        &field.transfer,
+        &Envelope {
+            has_inputs: !inputs.is_empty(),
+            has_outputs: !outputs.is_empty(),
+            has_shielded_parts: sapling_shielded_data.is_some() || joinsplit_data.is_some(),
+            lock_time: tx.raw_lock_time(),
+            expiry_height: expiry_height.0,
+        },
+        height.0,
+        activation.0,
+    )
+    .map_err(to_error)
+}
+
+/// Without the `yugen` feature no network schedules Yugen (package Y2), so this is not reached;
+/// it refuses rather than accept a transaction this build cannot check.
+#[cfg(not(feature = "yugen"))]
+fn check_active(
+    _tx: &Transaction,
+    _network: &Network,
+    _height: block::Height,
+) -> Result<(), TransactionError> {
+    Err(TransactionError::YugenRejected {
+        reason: "bad-yugen-tx-before-activation",
+        score: 0,
+        corruption_possible: false,
+    })
+}
+
+#[cfg(all(test, feature = "yugen"))]
+mod tests {
+    use zakura_chain::{
+        parameters::testnet::{ConfiguredActivationHeights, RegtestParameters},
+        serialization::ZcashDeserializeInto,
+        transaction::LockTime,
+    };
+    use zakura_header_chain::{BodyCommitmentKind, BodyVerificationClass};
+
+    use super::*;
+
+    /// ycash6 `yugen_activation.py`'s schedule: Vault at 16, Yugen at 32.
+    fn network() -> Network {
+        Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            vault: Some(16),
+            yugen: Some(32),
+            ..Default::default()
+        }))
+    }
+
+    /// A transaction of ycash6's shared vectors (`testdata/yugen/yv/transactions.json`).
+    fn vector(name: &str) -> Transaction {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let v = doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == name)
+            .expect("the vector exists");
+        hex::decode(v["encoding"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses")
+    }
+
+    fn reason(result: Result<(), TransactionError>) -> Option<(&'static str, u32, bool)> {
+        match result {
+            Ok(()) => None,
+            Err(TransactionError::YugenRejected {
+                reason,
+                score,
+                corruption_possible,
+            }) => Some((reason, score, corruption_possible)),
+            Err(other) => panic!("not a Yugen refusal: {other}"),
+        }
+    }
+
+    #[test]
+    fn before_activation_the_yugen_group_is_refused_as_ycashd() {
+        let network = network();
+        let leaf = vector("leaf-plain");
+        assert_eq!(
+            reason(check(&leaf, &network, block::Height(31), false)),
+            Some(("bad-yugen-tx-before-activation", 100, false))
+        );
+        assert_eq!(
+            reason(check(&leaf, &network, block::Height(31), true)),
+            Some(("bad-yugen-tx-before-activation", 10, false))
+        );
+        assert_eq!(
+            reason(check(
+                &leaf,
+                &Network::Mainnet,
+                block::Height(3_000_000),
+                false
+            )),
+            Some(("bad-yugen-tx-before-activation", 100, false))
+        );
+        let refused = check(&leaf, &network, block::Height(31), false).unwrap_err();
+        assert_eq!(refused.mempool_misbehavior_score(), 100);
+    }
+
+    #[test]
+    fn active_yugen_runs_the_structure_and_envelope_rules() {
+        let network = network();
+        let height = block::Height(40);
+        let leaf = vector("leaf-plain");
+        let first = reason(check(&leaf, &network, height, false));
+        assert_ne!(
+            first.map(|r| r.0),
+            Some("bad-yugen-tx-before-activation"),
+            "Yugen is active at 40"
+        );
+
+        // A stripped leaf: corruption possible, no score, bad delivery only.
+        let mut stripped = leaf.clone();
+        if let Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut stripped
+        {
+            field.proof_a.clear();
+        }
+        let error = check(&stripped, &network, height, false).unwrap_err();
+        assert_eq!(
+            reason(Err(error.clone())),
+            Some(("bad-yugen-proof-missing", 0, true))
+        );
+        assert_eq!(error.mempool_misbehavior_score(), 0);
+        assert_eq!(
+            error.body_verification_class(),
+            BodyVerificationClass::PayloadMismatch(BodyCommitmentKind::Other("yugen_proofs"))
+        );
+
+        // The envelope fixes the lock time of a leaf without inputs.
+        let mut locked = leaf;
+        if let Transaction::V4 { lock_time, .. } = &mut locked {
+            *lock_time = LockTime::Height(block::Height(1));
+        }
+        assert_eq!(
+            reason(check(&locked, &network, height, false)),
+            Some(("bad-yugen-leaf-locktime", 100, false))
+        );
+
+        // Bundles wait for the bundle rules (Y8).
+        assert_eq!(
+            reason(check(&vector("bundle-plain"), &network, height, false)),
+            Some(("bad-yugen-bundle-unsupported", 0, false))
+        );
+    }
+}

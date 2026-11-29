@@ -400,6 +400,7 @@ mod tests {
                 make_transaction(orchard_data.clone(), ironwood_data.clone()),
                 make_transaction(ironwood_data, orchard_data),
             ],
+            yugen_proofs: Default::default(),
         });
 
         let orchard_commitments: Vec<_> = block.orchard_note_commitments().copied().collect();

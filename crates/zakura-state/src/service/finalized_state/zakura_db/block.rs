@@ -213,6 +213,7 @@ impl ZakuraDb {
         Some(Arc::new(Block {
             header,
             transactions,
+            yugen_proofs: Default::default(),
         }))
     }
 
@@ -251,6 +252,7 @@ impl ZakuraDb {
         let block = Block {
             header,
             transactions: txs,
+            yugen_proofs: Default::default(),
         };
         Some((Arc::new(block), size))
     }

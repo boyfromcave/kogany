@@ -169,6 +169,7 @@ fn tx(inputs: Vec<(Hash32, Vec<u8>)>, outputs: Vec<(u64, Vec<u8>)>) -> Transacti
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 

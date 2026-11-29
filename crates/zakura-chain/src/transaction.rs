@@ -13,6 +13,7 @@ mod serialize;
 mod sighash;
 mod txid;
 mod unmined;
+pub mod yugen;
 pub(crate) mod zip244;
 
 #[cfg(any(test, feature = "proptest-impl"))]
@@ -38,13 +39,14 @@ pub use unmined::ycash_relay;
 pub use unmined::{
     zip317, UnminedTx, UnminedTxId, VerifiedUnminedTx, MEMPOOL_TRANSACTION_COST_THRESHOLD,
 };
+pub use yugen::{YugenField, YUGEN_VERSION_GROUP_ID};
 use zcash_protocol::consensus;
 
 use crate::parameters::TX_V6_VERSION_GROUP_ID;
 use crate::{
     amount::{Amount, Error as AmountError, NegativeAllowed, NonNegative},
     block, ironwood,
-    memory::{vec_capacity_bytes, AttributedMemorySize},
+    memory::{inline_size_bytes, vec_capacity_bytes, AttributedMemorySize},
     orchard,
     parameters::{
         ConsensusBranchId, Network, NetworkUpgrade, OVERWINTER_VERSION_GROUP_ID,
@@ -131,6 +133,10 @@ pub enum Transaction {
         joinsplit_data: Option<Box<JoinSplitData<Groth16Proof>>>,
         /// The sapling shielded data for this transaction, if any.
         sapling_shielded_data: Option<Box<sapling::ShieldedData<sapling::PerSpendAnchor>>>,
+        /// kogany (Yugen M5, decision M5-D3): the Yugen field, present exactly when the
+        /// transaction is serialized under the Yugen version group ([`YUGEN_VERSION_GROUP_ID`]).
+        /// Every other v4 transaction has `None`.
+        yugen: Option<Box<YugenField>>,
     },
     /// A `version = 5` transaction , which supports Orchard, Sapling, and transparent, but not Sprout.
     V5 {
@@ -208,6 +214,7 @@ impl AttributedMemorySize for Transaction {
                 outputs,
                 joinsplit_data,
                 sapling_shielded_data,
+                yugen,
                 ..
             } => (
                 inputs,
@@ -219,7 +226,13 @@ impl AttributedMemorySize for Transaction {
                         sapling_shielded_data
                             .as_ref()
                             .map_or(0, AttributedMemorySize::attributed_memory_size_bytes),
-                    ),
+                    )
+                    .saturating_add(yugen.as_deref().map_or(0, |yugen| {
+                        inline_size_bytes::<YugenField>()
+                            .saturating_add(vec_capacity_bytes(&yugen.transfer))
+                            .saturating_add(vec_capacity_bytes(&yugen.proof_a))
+                            .saturating_add(vec_capacity_bytes(&yugen.proof_b))
+                    })),
             ),
             V5 {
                 inputs,
@@ -1919,10 +1932,35 @@ impl Transaction {
         match self {
             Transaction::V1 { .. } | Transaction::V2 { .. } => None,
             Transaction::V3 { .. } => Some(OVERWINTER_VERSION_GROUP_ID),
+            Transaction::V4 { yugen: Some(_), .. } => Some(YUGEN_VERSION_GROUP_ID),
             Transaction::V4 { .. } => Some(SAPLING_VERSION_GROUP_ID),
             Transaction::V5 { .. } => Some(TX_V5_VERSION_GROUP_ID),
             Transaction::V6 { .. } => Some(TX_V6_VERSION_GROUP_ID),
         }
+    }
+
+    // kogany: Yugen (M5-D3)
+
+    /// The Yugen field, if this is a Yugen transaction (the Yugen version group).
+    pub fn yugen(&self) -> Option<&YugenField> {
+        match self {
+            Transaction::V4 {
+                yugen: Some(yugen), ..
+            } => Some(yugen),
+            _ => None,
+        }
+    }
+
+    /// Is this a Yugen transaction (v4 under the Yugen version group)? Every rule that treats
+    /// a Yugen transaction differently asks this (M5-D3).
+    pub fn is_yugen(&self) -> bool {
+        self.yugen().is_some()
+    }
+
+    /// Is this a Yugen bundle transaction? Decided by the committed transfer bytes only
+    /// (ycash6 `IsYugenBundle`, N-D8).
+    pub fn is_yugen_bundle(&self) -> bool {
+        self.yugen().is_some_and(YugenField::is_bundle)
     }
 }
 

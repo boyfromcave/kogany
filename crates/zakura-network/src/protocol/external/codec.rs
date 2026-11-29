@@ -14,13 +14,15 @@ use bytes::{BufMut, BytesMut};
 use chrono::{TimeZone, Utc};
 use tokio_util::codec::{Decoder, Encoder};
 
+#[cfg(test)]
+use zakura_chain::serialization::MAX_PROTOCOL_MESSAGE_LEN;
 use zakura_chain::{
     block::{self, Block},
     parameters::{Magic, Network},
     serialization::{
         sha256d, zcash_deserialize_string_external_count, CompactSizeMessage, FakeWriter,
         ReadZcashExt, SerializationError as Error, ZcashDeserialize, ZcashDeserializeInto,
-        ZcashReader, ZcashSerialize, MAX_HEADERS_PER_MESSAGE, MAX_PROTOCOL_MESSAGE_LEN,
+        ZcashReader, ZcashSerialize, MAX_HEADERS_PER_MESSAGE, MAX_YCASH_PROTOCOL_MESSAGE_LEN,
     },
     transaction::Transaction,
 };
@@ -115,9 +117,10 @@ impl Codec {
     /// Raise the maximum accepted body length to the full protocol limit.
     ///
     /// Called after a successful handshake so post-handshake messages (blocks,
-    /// transactions) can use the full `MAX_PROTOCOL_MESSAGE_LEN`.
+    /// transactions) can use the full protocol limit: kogany (Yugen M5, Y4) uses ycashd's
+    /// `MAX_YCASH_PROTOCOL_MESSAGE_LEN`, so a block with its Yugen proof sidecar fits.
     pub fn reconfigure_full_body_len(&mut self) {
-        self.builder.max_len = MAX_PROTOCOL_MESSAGE_LEN;
+        self.builder.max_len = MAX_YCASH_PROTOCOL_MESSAGE_LEN;
     }
 }
 
@@ -883,7 +886,11 @@ impl Codec {
         // - There is no way to check the blocking task's future for panics
         tokio::task::block_in_place(|| {
             rayon::in_place_scope_fifo(|s| {
-                s.spawn_fifo(|_s| result = Some(Block::zcash_deserialize_from_slice(reader)))
+                s.spawn_fifo(|_s| {
+                    // kogany (Yugen M5, Y4): the proof sidecar follows the transactions; bytes
+                    // that do not read as one are ignored, as before.
+                    result = Some(Block::zcash_deserialize_with_sidecar(reader))
+                })
             })
         });
 

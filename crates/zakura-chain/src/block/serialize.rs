@@ -10,7 +10,7 @@ use hex::{FromHex, FromHexError};
 use crate::{
     block::{
         header::{HEADER_BYTES_BEFORE_SOLUTION, MAX_SERIALIZED_HEADER_BYTES, ZCASH_BLOCK_VERSION},
-        merkle, Block, CountedHeader, Hash, Header,
+        merkle, Block, CountedHeader, Hash, Header, YugenSidecar,
     },
     serialization::{
         CompactSizeMessage, ReadZcashExt, SerializationError, ZcashDeserialize, ZcashSerialize,
@@ -172,7 +172,41 @@ impl ZcashSerialize for Block {
         // we start generating our own blocks (see #483).
         self.header.zcash_serialize(writer)?;
         self.transactions.zcash_serialize(writer)?;
+        // kogany: the Yugen proof sidecar, network form only, written only when non-empty
+        // (ycash6 `CBlock` serialization).
+        if !self.yugen_proofs.is_empty() {
+            self.yugen_proofs.zcash_serialize(writer)?;
+        }
         Ok(())
+    }
+}
+
+impl Block {
+    /// kogany: the block's bytes without the Yugen proof sidecar: the stored form, and the
+    /// form the W2 bound measures (ycash6 `SER_DISK`).
+    pub fn zcash_serialize_without_sidecar<W: io::Write + ?Sized>(
+        &self,
+        writer: &mut W,
+    ) -> Result<(), io::Error> {
+        self.header.zcash_serialize(writer)?;
+        self.transactions.zcash_serialize(writer)
+    }
+
+    /// kogany: the length of [`Self::zcash_serialize_without_sidecar`] (W2, spec §16.2).
+    pub fn serialized_size_without_sidecar(&self) -> usize {
+        let mut counter = crate::serialization::FakeWriter(0);
+        self.zcash_serialize_without_sidecar(&mut counter)
+            .expect("FakeWriter never fails");
+        counter.0
+    }
+
+    /// kogany: decodes a block from bytes whose end is known, then the Yugen proof sidecar
+    /// from what follows the transactions (ycash6 `CBlock` read from a `CDataStream`). Bytes
+    /// that do not read as a sidecar are ignored; the slice advances past what was read.
+    pub fn zcash_deserialize_with_sidecar(bytes: &mut &[u8]) -> Result<Block, SerializationError> {
+        let mut block = Block::zcash_deserialize_from_slice(bytes)?;
+        block.yugen_proofs = YugenSidecar::read_trailing(bytes);
+        Ok(block)
     }
 }
 
@@ -193,6 +227,8 @@ impl ZcashDeserialize for Block {
         Ok(Block {
             header: limited_reader.read_value()?,
             transactions: limited_reader.read_value()?,
+            // kogany: read only by `Block::zcash_deserialize_with_sidecar`.
+            yugen_proofs: YugenSidecar::default(),
         })
     }
 }

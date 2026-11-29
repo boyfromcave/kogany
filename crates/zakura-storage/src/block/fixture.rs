@@ -174,6 +174,7 @@ impl BlockFixture {
         let block = Arc::new(block::Block {
             header: Arc::new(header),
             transactions: vec![Arc::new(coinbase)],
+            yugen_proofs: Default::default(),
         });
         let fixture = FixtureBlock {
             block,
@@ -361,6 +362,7 @@ fn coinbase(version: Version, height: block::Height, extra: u32, padding: u32) -
             expiry_height: height,
             joinsplit_data: None,
             sapling_shielded_data: None,
+            yugen: None,
         },
     }
 }

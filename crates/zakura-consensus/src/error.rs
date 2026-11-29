@@ -378,6 +378,23 @@ pub enum TransactionError {
         "yellowback module refuses the transaction for the next block: bad-yellowback-{reason}"
     )]
     YellowbackRejected { reason: String },
+
+    /// kogany (Yugen M5, packages Y3, Y4): a Yugen rule refuses the transaction (ycash6
+    /// `ContextualCheckTransaction`, `src/yugen/leaf.cpp`). `reason` is ycashd's reject reason
+    /// verbatim; `score` its DoS score. A refusal that depends on proof bytes, which neither the
+    /// txid nor the block hash covers, has `corruption_possible` (ycashd
+    /// `BodyCorruption::Possible`, decision M5-D7): it is never a verdict on the block, never
+    /// scored, and the body is fetched again.
+    #[error("yugen rule violation: {reason}")]
+    #[cfg_attr(any(test, feature = "proptest-impl"), proptest(skip))]
+    YugenRejected {
+        /// ycashd's reject reason (`bad-yugen-…`).
+        reason: &'static str,
+        /// ycashd's DoS score (0 when `corruption_possible`).
+        score: u32,
+        /// The refusal depends on bytes no hash covers (M5-D7).
+        corruption_possible: bool,
+    },
 }
 
 impl From<ValidateContextError> for TransactionError {
@@ -629,6 +646,15 @@ impl TransactionError {
             | Self::YellowbackRejected { .. } => {
                 BodyVerificationClass::Retryable(TransientBodyFailureKind::VerifierUnavailable)
             }
+            // kogany (M5-D7): a proof-dependent Yugen refusal is bad delivery, never a verdict:
+            // the proofs are outside every commitment, so it proves no tampering and no score.
+            Self::YugenRejected {
+                corruption_possible: true,
+                ..
+            } => BodyVerificationClass::PayloadMismatch(
+                zakura_header_chain::BodyCommitmentKind::Other("yugen_proofs"),
+            ),
+            Self::YugenRejected { reason, .. } => consensus(reason),
             Self::Amount(_) => consensus("transaction.amount"),
             Self::Balance(_) => consensus("transaction.balance"),
             Self::OrchardProofSize => consensus("transaction.orchard_proof_size"),
@@ -717,6 +743,9 @@ impl TransactionError {
             | NonMandatoryScriptFlag { .. }
             | NonStandardTransaction { .. }
             | YellowbackRejected { .. } => 0,
+
+            // kogany (Yugen M5): ycashd's DoS score; 0 for a proof-dependent refusal (M5-D7).
+            YugenRejected { score, .. } => *score,
 
             // TODO: Consider add peer penalty 1 if these are very old
             DuplicateTransparentSpend(_)

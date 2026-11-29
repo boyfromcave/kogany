@@ -421,6 +421,10 @@ fn peer_action(error: &TransactionError) -> PeerAction {
 
         // kogany (W4-d): the vault rules depend on the tip's set state (ycash6 DoS 0).
         VaultRejected { .. } => Ignore,
+        // kogany (Yugen M5, Y3): no peer action until package Y9 mirrors ycashd's Yugen relay
+        // policy (M5-Q8): the envelope rules read the next block's height, the activation rule
+        // the tip, and a proof-dependent refusal is never the relaying peer's fault (M5-D7).
+        YugenRejected { .. } => Ignore,
 
         // Policy rejections: blocks can contain these transactions.
         Zip317(_)

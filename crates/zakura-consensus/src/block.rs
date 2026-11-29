@@ -38,6 +38,9 @@ mod prepared;
 mod receipt;
 pub mod request;
 pub mod subsidy;
+/// kogany (Yugen M5, Y4): the W3 block weight bound.
+#[cfg(feature = "yugen")]
+pub mod yugen;
 
 pub use request::{PreparedCandidateSource, Request};
 
@@ -567,6 +570,10 @@ where
                     block.transactions.iter().map(|t| t.hash()).collect();
 
                 check::merkle_root_validity(&network, &block, &transaction_hashes)?;
+
+                // kogany (Yugen M5, Y4): W3, the block with its proof sidecar.
+                #[cfg(feature = "yugen")]
+                yugen::check_weight(&network, height, &block)?;
 
                 // Since errors cause an early exit, try to do the
                 // quick checks first.

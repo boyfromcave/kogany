@@ -533,6 +533,7 @@ fn verified(
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
     VerifiedUnminedTx::new(UnminedTx::from(tx), amount(100_000), 0, 0, Arc::new(spent))
         .expect("the test transaction pays the relay fee")

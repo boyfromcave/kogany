@@ -202,6 +202,7 @@ fn generate_chain(network: &Network) -> Vec<Arc<Block>> {
                 expiry_height: height,
                 joinsplit_data: None,
                 sapling_shielded_data: None,
+                yugen: None,
             },
             NetworkUpgrade::Nu5
             | NetworkUpgrade::Nu6
@@ -236,6 +237,7 @@ fn generate_chain(network: &Network) -> Vec<Arc<Block>> {
         let mut block = Arc::new(Block {
             header: Arc::new(header),
             transactions,
+            yugen_proofs: Default::default(),
         });
         let commitment = match upgrade {
             NetworkUpgrade::Sapling | NetworkUpgrade::Ycash | NetworkUpgrade::Blossom => {

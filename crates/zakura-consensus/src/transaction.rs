@@ -46,6 +46,8 @@ mod tests;
 /// kogany (W6-c): the Vault and YED mempool checks for the next block.
 #[cfg(feature = "ycash")]
 pub mod vault_mempool;
+/// kogany (Yugen M5, Y3): the Yugen transaction rules that need no chain state.
+pub mod yugen;
 
 /// A timeout applied to UTXO lookup requests.
 ///
@@ -1142,6 +1144,8 @@ where
         let nu = request.upgrade(network);
 
         Self::verify_v4_transaction_network_upgrade(&tx, network, request.height(), nu)?;
+        // kogany (Yugen M5, Y3): the Yugen group, structure and envelope.
+        yugen::check(&tx, network, request.height(), request.is_mempool())?;
 
         let sapling_bundle = cached_ffi_transaction.sighasher().sapling_bundle();
 

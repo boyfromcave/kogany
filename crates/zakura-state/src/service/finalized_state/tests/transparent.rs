@@ -118,6 +118,7 @@ fn intra_block_self_spend_chain_in_finalized_state() {
     let block = Arc::new(Block {
         header: Arc::new(header),
         transactions: vec![t0.clone(), t1.clone()],
+        yugen_proofs: Default::default(),
     });
     let transaction_hashes: Arc<[_]> = block.transactions.iter().map(|tx| tx.hash()).collect();
     let new_outputs = new_ordered_outputs_with_height(&block, height, &transaction_hashes);

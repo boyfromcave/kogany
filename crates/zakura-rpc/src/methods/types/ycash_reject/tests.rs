@@ -81,6 +81,7 @@ fn bip68_error(sequence: u32) -> ValidateContextError {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
     zakura_state::check::transparent_sequence_locks(&network, &tx, Height(11), |_| Some(Height(10)))
         .expect_err("the lock is not satisfied")

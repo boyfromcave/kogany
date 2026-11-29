@@ -970,6 +970,7 @@ fn transaction_v4_with_transparent_data(
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     // do required fixups, but ignore any errors,

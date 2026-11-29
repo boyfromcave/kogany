@@ -268,6 +268,7 @@ fn block_with_coinbase(height: Height, outputs: Vec<zakura_chain::transparent::O
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     })];
     block
 }

@@ -886,6 +886,7 @@ fn coinbase_block(height: Height, outputs: Vec<transparent::Output>) -> Block {
             sapling_shielded_data: None,
             orchard_shielded_data: None,
         })],
+        yugen_proofs: Default::default(),
     }
 }
 

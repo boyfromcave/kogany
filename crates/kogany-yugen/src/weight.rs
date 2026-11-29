@@ -1,2 +1,28 @@
-//! The block and proof weight bounds W2 – W5 (ycash6 `CheckBlock`, `LEAF_PROOF_MAX_A`/`_B`,
-//! `LEAF_RESERVE`). Filled by packages Y4, Y7 and Y8.
+//! The block and proof weight bounds W2 – W5 (spec §16.2; ycash6 `CheckBlock`,
+//! `LEAF_PROOF_MAX_A`/`_B`, `LEAF_RESERVE`). W2 and W3 here (package Y4); W5's run term with the
+//! bundle rules (Y8).
+
+use crate::{params::BLOCK_WEIGHT_MAX, reject::Reject};
+
+/// A bundle transaction's serialized size, at most (`BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE`;
+/// ycash6 `CheckLeafTransferStructure`).
+pub const BUNDLE_BYTES_MAX: usize = 1_981_520;
+
+// W2 (the block without its sidecar is at most `BLOCK_BYTES_MAX`) is the stock block size limit:
+// kogany's block decoder reads the header and transactions under `MAX_BLOCK_BYTES` and the
+// sidecar separately (ycash6 `CheckBlock`, `SER_DISK`).
+
+/// The W3 weight: the block's bytes without its sidecar plus the bytes of every sidecar proof
+/// (ycash6 `yugen::ConnectBlock` `w3_weight`).
+pub fn w3_weight(block_bytes_without_sidecar: u64, sidecar_proof_bytes: u64) -> u64 {
+    block_bytes_without_sidecar.saturating_add(sidecar_proof_bytes)
+}
+
+/// W3: the weight is at most `BLOCK_WEIGHT_MAX`. It counts leaf proofs and the sidecar, which no
+/// hash covers: a refusal with corruption possible (N-D8), never a verdict.
+pub fn check_w3(weight: u64) -> Result<(), Reject> {
+    if weight > BLOCK_WEIGHT_MAX {
+        return Err(Reject::corruption_possible("bad-yugen-block-weight"));
+    }
+    Ok(())
+}

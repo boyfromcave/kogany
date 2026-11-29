@@ -654,6 +654,7 @@ fn mempool_tx(seed: u8, fee: i64) -> VerifiedUnminedTx {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
     let spent = vec![Output::new(zat(1 + fee), Script::new(&[0x51]))];
     VerifiedUnminedTx::new(UnminedTx::from(tx), zat(fee), 0, 0, Arc::new(spent))

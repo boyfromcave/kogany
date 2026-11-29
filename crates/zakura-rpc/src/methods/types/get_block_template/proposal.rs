@@ -233,5 +233,6 @@ pub fn proposal_block_from_template(
             solution: Solution::for_proposal_for_network(net),
         }),
         transactions,
+        yugen_proofs: Default::default(),
     })
 }

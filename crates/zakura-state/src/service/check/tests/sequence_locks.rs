@@ -87,6 +87,7 @@ fn v4(inputs: Vec<transparent::Input>, outputs: Vec<transparent::Output>) -> Tra
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 

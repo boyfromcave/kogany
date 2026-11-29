@@ -29,6 +29,7 @@ mod serialize;
 
 pub mod genesis;
 pub mod merkle;
+pub mod yugen;
 
 #[cfg(any(test, feature = "proptest-impl"))]
 pub mod arbitrary;
@@ -45,6 +46,7 @@ pub use header::{
 };
 pub use height::{Height, HeightDiff, TryIntoHeight};
 pub use serialize::{SerializedBlock, MAX_BLOCK_BYTES};
+pub use yugen::{YugenProofEntry, YugenSidecar};
 
 /// Re-assert the signed Zcash block-header version rule on an in-memory header.
 ///
@@ -65,6 +67,10 @@ pub struct Block {
     pub header: Arc<Header>,
     /// The block transactions.
     pub transactions: Vec<Arc<Transaction>>,
+    /// kogany (Yugen M5, M5-I4): the proof sidecar a network or RPC stream carried after the
+    /// transactions; empty for a block read from storage and for every block before Yugen. Not
+    /// covered by the block hash or the merkle root.
+    pub yugen_proofs: YugenSidecar,
 }
 
 impl fmt::Display for Block {

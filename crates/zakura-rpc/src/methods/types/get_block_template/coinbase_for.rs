@@ -427,6 +427,7 @@ fn transparent_coinbase(
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 
