@@ -1837,6 +1837,18 @@ pub enum ReadRequest {
     #[cfg(feature = "yugen")]
     YugenTemplateFilter(Vec<Arc<zakura_chain::transaction::Transaction>>),
 
+    /// kogany (Yugen M5, Y11): the record of the best chain's block at the height.
+    ///
+    /// Returns [`ReadResponse::YugenBlockRecord`].
+    #[cfg(feature = "yugen")]
+    YugenBlockRecord(block::Height),
+
+    /// kogany (Yugen M5, Y11): the height at which the best chain spent the nullifier.
+    ///
+    /// Returns [`ReadResponse::YugenNullifierHeight`].
+    #[cfg(feature = "yugen")]
+    YugenNullifierHeight(kogany_yugen::state::Nullifier),
+
     /// Returns [`ReadResponse::YugenStale`].
     #[cfg(feature = "yugen")]
     YugenStale {
@@ -2388,6 +2400,10 @@ impl ReadRequest {
             ReadRequest::YugenMempoolTrial(_) => "yugen_mempool_trial",
             #[cfg(feature = "yugen")]
             ReadRequest::YugenStale { .. } => "yugen_stale",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenBlockRecord(_) => "yugen_block_record",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenNullifierHeight(_) => "yugen_nullifier_height",
             #[cfg(feature = "yugen")]
             ReadRequest::YugenTemplateRun { .. } => "yugen_template_run",
             #[cfg(feature = "yugen")]

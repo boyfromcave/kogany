@@ -64,6 +64,35 @@ pub fn yugen_snapshot_by_hash<'a>(
     (db.tip()?.1 == hash).then(|| tip_yugen_snapshot(None, db))
 }
 
+/// The record of the best chain's block at `height` (the finalized state's without a
+/// non-finalized chain); `None` below the activation height or above the tip (package Y11:
+/// `yugen_getblockdata`, the `yugen` value pool of `getblock`).
+pub fn best_block_record(
+    best: Option<&Arc<Chain>>,
+    db: &ZakuraDb,
+    height: Height,
+) -> Option<BlockRecord> {
+    match best {
+        Some(chain) => ChainYugenView { chain, db }.block_record(height),
+        None => db.yugen_block_record(height),
+    }
+}
+
+/// The height at which the best chain spent the nullifier `nf` (package Y11:
+/// `gettransferstatus`).
+pub fn best_nullifier_height(
+    best: Option<&Arc<Chain>>,
+    db: &ZakuraDb,
+    nf: &kogany_yugen::state::Nullifier,
+) -> Option<u32> {
+    match best {
+        Some(chain) => {
+            kogany_yugen::state::PoolRead::nullifier_height(&ChainYugenView { chain, db }, nf)
+        }
+        None => db.yugen_nullifier_height(nf).map(|h| h.0),
+    }
+}
+
 /// The anchor at `height` on the chain through `parent_hash` (a block of a non-finalized chain
 /// or the finalized tip), for a block or a transaction built on `parent_hash`. `None` when the
 /// parent is unknown, `height` is above it or is no anchor height.

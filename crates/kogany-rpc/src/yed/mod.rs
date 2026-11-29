@@ -48,7 +48,13 @@ pub use wallet::{
 /// input fields of `getrawtransaction` / `getblock` and `getblock`'s `blockfee`; and the miner's
 /// development-fund share (`-ydf`, kogany's `mining.ydf`). `9` was the scheme-visible
 /// post-quantum address prefixes (D-9), `8` the fee structure.
+#[cfg(not(feature = "yugen"))]
 pub const YED_RPC_VERSION: i64 = 11;
+
+/// `yed_getinfo.rpcversion` on the Yugen line: `12`, the Yugen RPCs (`yugen_*`,
+/// `gettransferstatus`, `submittransfer`, `submitbundle`; kogany Yugen M5 Y11, decision Y-6).
+#[cfg(feature = "yugen")]
+pub const YED_RPC_VERSION: i64 = 12;
 
 /// The `yed_*` read and node-state methods over `state`, and the wallet refusals, for `network`.
 pub fn extension(state: Arc<dyn YedReadState>, network: &Network) -> RpcExtension {

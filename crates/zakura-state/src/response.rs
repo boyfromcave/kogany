@@ -561,6 +561,14 @@ pub enum ReadResponse {
     #[cfg(feature = "yugen")]
     YugenTemplateRun(Result<Vec<(Vec<u8>, u64)>, String>),
 
+    /// kogany (Yugen M5, Y11): response to [`ReadRequest::YugenBlockRecord`].
+    #[cfg(feature = "yugen")]
+    YugenBlockRecord(Option<kogany_yugen::state::BlockRecord>),
+
+    /// kogany (Yugen M5, Y11): response to [`ReadRequest::YugenNullifierHeight`].
+    #[cfg(feature = "yugen")]
+    YugenNullifierHeight(Option<u32>),
+
     /// kogany (Yugen M5, Y10): response to [`ReadRequest::YugenTemplateFilter`]: the pool
     /// balance and the stale candidates.
     #[cfg(feature = "yugen")]
@@ -883,7 +891,9 @@ impl TryFrom<ReadResponse> for Response {
             | ReadResponse::YugenMempoolTrial(_)
             | ReadResponse::YugenStale(_)
             | ReadResponse::YugenTemplateRun(_)
-            | ReadResponse::YugenTemplateFilter { .. } => {
+            | ReadResponse::YugenTemplateFilter { .. }
+            | ReadResponse::YugenBlockRecord(_)
+            | ReadResponse::YugenNullifierHeight(_) => {
                 Err("there is no corresponding Response for this ReadResponse")
             }
             #[cfg(feature = "yugen")]

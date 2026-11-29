@@ -578,6 +578,32 @@ impl TransactionTemplate<NegativeOrZero> {
             builder.add_transparent_output(&fs_addr, fs_amount)?;
         }
 
+        // kogany (Yugen M5, KY-19): a Sapling reward with a run output the builder has no
+        // address for (post-quantum, empty) is built and signed after the run, as ycashd signs
+        // its coinbase after appending the run and as `getcoinbasetemplatefor` builds a Sapling
+        // coinbase; the Ycash fund output is the plan's only funding stream output.
+        #[cfg(feature = "ycash")]
+        if let MinerRewardAddress::Sapling(to) = plan.miner_reward_address {
+            if run.iter().any(|(script, _)| !is_p2pkh_or_p2sh(script)) {
+                return Self::sapling_coinbase_with_run(
+                    net,
+                    height,
+                    to,
+                    miner_reward,
+                    super::ycash::ydf_output(
+                        net,
+                        height,
+                        block_subsidy,
+                        miner_params.ydf_percentage(),
+                    ),
+                    run,
+                    miner_fees,
+                    super::ycash::template_founders_reward(net, height, block_subsidy),
+                    miner_params,
+                );
+            }
+        }
+
         // kogany (Yugen M5, Y10): the record run, last, in order.
         let mut appended_run: Vec<(Vec<u8>, u64)> = Vec::new();
         for (script, value) in run {
@@ -675,7 +701,64 @@ impl TransactionTemplate<NegativeOrZero> {
     }
 }
 
+/// Is `script` a P2PKH or P2SH script (one the coinbase builder has an address for)?
+#[cfg(feature = "ycash")]
+fn is_p2pkh_or_p2sh(script: &[u8]) -> bool {
+    matches!(script, [0x76, 0xa9, 0x14, hash @ .., 0x88, 0xac] if hash.len() == 20)
+        || matches!(script, [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20)
+}
+
 impl TransactionTemplate<NegativeOrZero> {
+    /// kogany (Yugen M5, KY-19): the coinbase paying `miner_reward` to the Sapling address `to`,
+    /// then the fund output `fund` and the record run `run`, its binding signature made over the
+    /// whole transaction (`get_block_template::coinbase_for::build_coinbase`).
+    #[cfg(feature = "ycash")]
+    #[allow(clippy::too_many_arguments)]
+    fn sapling_coinbase_with_run(
+        net: &Network,
+        height: Height,
+        to: sapling_crypto::PaymentAddress,
+        miner_reward: Zatoshis,
+        fund: Option<(Amount<NonNegative>, zakura_chain::transparent::Address)>,
+        run: &[(Vec<u8>, u64)],
+        miner_fees: Amount<NonNegative>,
+        founders_reward: Option<Amount<NonNegative>>,
+        miner_params: &MinerParams,
+    ) -> Result<Self, TransactionError> {
+        use super::get_block_template::coinbase_for::{build_coinbase, CoinbaseAmounts, Payout};
+        let construction = |error: String| TransactionError::CoinbaseConstruction(error);
+        let amount = Amount::<NonNegative>::try_from(miner_reward.into_u64())
+            .map_err(|error| construction(error.to_string()))?;
+        let amounts = CoinbaseAmounts {
+            subsidy: Amount::zero(),
+            fund: fund.map(|(value, address)| (value, address.script())),
+            fund_rule: "none",
+            fees: miner_fees,
+            amount,
+            run: run.to_vec(),
+        };
+        let prover = sapling_coinbase::installed_output_prover()
+            .ok_or_else(|| construction(sapling_coinbase::NOT_LOADED.to_string()))?;
+        let tx = build_coinbase(
+            net,
+            height,
+            &Payout::Sapling(to),
+            &amounts,
+            &[],
+            Some(&prover),
+        )
+        .map_err(construction)?;
+        let sigops = tx.sigops();
+        Self::coinbase_with_appended_run(
+            tx.zcash_serialize_to_vec()?,
+            &[],
+            miner_fees,
+            sigops,
+            founders_reward,
+            miner_params,
+        )
+    }
+
     /// kogany (Yugen M5, Y10): the coinbase `data` with the record run outputs `run` appended
     /// (a transparent coinbase: nothing signs its outputs).
     fn coinbase_with_appended_run(

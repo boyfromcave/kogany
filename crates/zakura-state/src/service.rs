@@ -3152,6 +3152,14 @@ impl Service<ReadRequest> for ReadStateService {
                 })
             }
             #[cfg(feature = "yugen")]
+            ReadRequest::YugenBlockRecord(height) => Ok(ReadResponse::YugenBlockRecord(
+                yugen::best_block_record(state.latest_best_chain().as_ref(), &state.db, height),
+            )),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenNullifierHeight(nf) => Ok(ReadResponse::YugenNullifierHeight(
+                yugen::best_nullifier_height(state.latest_best_chain().as_ref(), &state.db, &nf),
+            )),
+            #[cfg(feature = "yugen")]
             ReadRequest::YugenStale {
                 transactions,
                 disconnected,

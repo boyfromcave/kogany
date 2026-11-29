@@ -42,6 +42,8 @@ pub mod state;
 pub mod types;
 pub mod vault;
 pub mod yed;
+#[cfg(feature = "yugen")]
+pub mod yugen;
 
 #[doc(hidden)]
 pub mod __private {
@@ -81,6 +83,8 @@ where
     let (coinbase_tip, coinbase_hooks_tip, coinbase_read_state) =
         (tip.clone(), tip.clone(), read_state.clone());
     let insight_read_state = read_state.clone();
+    #[cfg(feature = "yugen")]
+    let (yugen_tip, yugen_read_state) = (tip.clone(), read_state.clone());
     let state: Arc<dyn VaultReadState> =
         if std::env::var(mock::MOCK_ENV).is_ok_and(|value| value == "1") {
             tracing::warn!(
@@ -107,6 +111,16 @@ where
     );
     #[cfg(not(feature = "ycash"))]
     drop(insight_read_state);
+    // Yugen M5 Y11: the Yugen RPCs (rpcversion 12).
+    #[cfg(feature = "yugen")]
+    let extension = extension.and(
+        yugen::YugenRpcImpl::new(
+            network.clone(),
+            yugen_tip,
+            tower::util::BoxCloneSyncService::new(yugen_read_state),
+        )
+        .into_extension(),
+    );
     // Beta3 item 3: getcoinbasetemplatefor, a coinbase for a payout address and a named template.
     #[cfg(feature = "ycash")]
     let extension = extension.and(
