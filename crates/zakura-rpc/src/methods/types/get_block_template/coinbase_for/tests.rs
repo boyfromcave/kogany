@@ -1199,3 +1199,169 @@ fn the_nodes_own_coinbase_pays_a_sapling_miner_address() {
         }
     }
 }
+
+/// kogany (Yugen; ycash6 `getcoinbasetemplatefor` at `b5/free-movement`, addendum A-5): the
+/// call's Yugen half over a scripted state. `yugenrun` and `yugenwithheld` are always in a
+/// yugen build's answer, after `amount` (0 without a Yugen transaction); a failed template
+/// trial is -1 `yugen-template-trial-failed: <reason>`; a record run and withheld fees above
+/// the fees are -1 `coinbase-amount-negative: ...`, before any coinbase is built.
+#[cfg(feature = "yugen")]
+#[tokio::test]
+async fn the_yugen_half_reports_the_run_and_refuses_as_ycashd() {
+    use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+    use zakura_state::yugen::YugenTemplateTail;
+
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            vault: Some(VAULT),
+            yugen: Some(112),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/yugen/yv/transactions.json");
+    let doc: Value = serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+    let vector = doc["transactions"]
+        .as_array()
+        .expect("transactions")
+        .iter()
+        .find(|v| v["name"] == "leaf-plain")
+        .expect("the vector exists");
+    let yugen_tx: Transaction = hex::decode(vector["encoding"].as_str().expect("hex"))
+        .expect("hex")
+        .zcash_deserialize_into()
+        .expect("the vector deserializes");
+    let fee = 100_000;
+    let yugen_tx =
+        VerifiedUnminedTx::new(UnminedTx::from(yugen_tx), zat(fee), 0, 0, Arc::new(vec![]))
+            .expect("the test transaction pays the relay fee");
+    let plain = mempool_tx(1, 1_000);
+    let tip = block::Hash([7; 32]);
+    let mut p2pkh = vec![0x76, 0xa9, 0x14];
+    p2pkh.extend_from_slice(&[0x11; 20]);
+    p2pkh.extend_from_slice(&[0x88, 0xac]);
+
+    // The state answers the tip and the template trial of the named Yugen transactions.
+    let call = |trial: Result<YugenTemplateTail, String>, named: Vec<transaction::Hash>| {
+        let want = yugen_tx.transaction.transaction().clone();
+        let read_state = tower::service_fn(move |request: zakura_state::ReadRequest| {
+            let (trial, want) = (trial.clone(), want.clone());
+            async move {
+                match request {
+                    zakura_state::ReadRequest::Tip => {
+                        Ok(zakura_state::ReadResponse::Tip(Some((Height(119), tip))))
+                    }
+                    zakura_state::ReadRequest::YugenTemplateRun {
+                        transactions,
+                        leave_out_refused,
+                        ..
+                    } => {
+                        // Only the Yugen transactions are tried, and none is left out here.
+                        assert_eq!(transactions, vec![want]);
+                        assert!(!leave_out_refused);
+                        Ok(zakura_state::ReadResponse::YugenTemplateRun(trial))
+                    }
+                    other => panic!("unexpected request {other:?}"),
+                }
+            }
+        });
+        let transactions = vec![yugen_tx.clone(), plain.clone()];
+        let mempool = tower::service_fn(move |_request: mempool::Request| {
+            let transactions = transactions.clone();
+            async move {
+                Ok(mempool::Response::FullTransactions {
+                    transactions,
+                    transaction_dependencies: TransactionDependencies::default(),
+                    last_seen_tip_hash: tip,
+                })
+            }
+        });
+        let node: CoinbaseForNode<TestMempool, TestState, NoChainTip> = CoinbaseForNode {
+            network: network.clone(),
+            mempool: tower::util::BoxService::new(mempool),
+            read_state: tower::util::BoxCloneService::new(read_state),
+            latest_chain_tip: NoChainTip,
+            mining: Arc::new(NotLive),
+            ydf_percentage: 0,
+            sapling_output_prover: None,
+        };
+        let template = reference(tip, &named);
+        async move { get_coinbase_template_for(node, &json!(P2PKH), &template).await }
+    };
+    let tail = |run: u64, withheld_fees: u64| YugenTemplateTail {
+        run: vec![(p2pkh.clone(), run)],
+        withheld_fees,
+        ..Default::default()
+    };
+    let both = vec![id(&yugen_tx), id(&plain)];
+    let fees = fee + 1_000;
+
+    // The run and the withheld fees come out of what the address receives.
+    let answer = call(Ok(tail(30_000, 20_000)), both.clone())
+        .await
+        .expect("the call answers");
+    assert_eq!(answer.fees, fees);
+    assert_eq!(
+        (answer.yugenrun, answer.yugenwithheld),
+        (Some(30_000), Some(20_000))
+    );
+    assert_eq!(answer.amount, SUBSIDY + fees - 50_000);
+    let coinbase: Transaction = hex::decode(&answer.data)
+        .expect("hex")
+        .zcash_deserialize_into()
+        .expect("the coinbase parses");
+    assert_eq!(total_output(&coinbase), Some(SUBSIDY + fees - 20_000));
+    let last = coinbase.outputs().last().expect("the run");
+    assert_eq!(
+        (i64::from(last.value), last.lock_script.as_raw_bytes()),
+        (30_000, p2pkh.as_slice())
+    );
+    // ycashd's key order: ... fees, amount, yugenrun, yugenwithheld, txcount ...
+    let json = serde_json::to_string(&answer).expect("serializes");
+    let at = |key: &str| json.find(&format!("\"{key}\":")).expect(key);
+    assert!(at("amount") < at("yugenrun"));
+    assert!(at("yugenrun") < at("yugenwithheld"));
+    assert!(at("yugenwithheld") < at("txcount"));
+
+    // Without a Yugen transaction the state is not asked and both fields are 0, not absent.
+    let answer = call(Err("never asked".to_owned()), vec![id(&plain)])
+        .await
+        .expect("the call answers");
+    assert_eq!((answer.yugenrun, answer.yugenwithheld), (Some(0), Some(0)));
+    let json = serde_json::to_value(&answer).expect("serializes");
+    assert_eq!(
+        (&json["yugenrun"], &json["yugenwithheld"]),
+        (&json!(0), &json!(0))
+    );
+
+    // The trial of the named transactions fails: no coinbase over them is valid.
+    assert_eq!(
+        error_of(call(Err("bad-yugen-value-cap".to_owned()), both.clone()).await),
+        (
+            -1,
+            "yugen-template-trial-failed: bad-yugen-value-cap".to_owned()
+        )
+    );
+
+    // The run and the withheld fees exceed the fees, by one zatoshi; equal, the call answers.
+    let negative =
+        "coinbase-amount-negative: the Yugen record run and withheld fees exceed the fees";
+    assert_eq!(
+        error_of(call(Ok(tail(fees as u64, 1)), both.clone()).await),
+        (-1, negative.to_owned())
+    );
+    assert_eq!(
+        error_of(call(Ok(tail(1, fees as u64)), both.clone()).await),
+        (-1, negative.to_owned())
+    );
+    let answer = call(Ok(tail(fees as u64 - 7, 7)), both)
+        .await
+        .expect("the call answers");
+    assert_eq!(answer.amount, SUBSIDY);
+}
