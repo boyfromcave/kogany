@@ -108,10 +108,11 @@ fn the_template_filter_follows_ycashd() {
     let mut f = filter(Some(state(1_000, &[(&leaf, 1_001)])));
     assert!(!f.keep(&leaf));
 
-    // A leaf deposit may not take B above cap(h).
+    // A leaf deposit (`value_balance < 0`) may not take B above cap(h).
     let cap = CAP;
-    assert!(!filter(Some(state(cap, &[(&leaf, -1)]))).keep(&leaf));
-    assert!(filter(Some(state(cap - 1, &[(&leaf, -1)]))).keep(&leaf));
+    let deposit = yv("leaf-deposit");
+    assert!(!filter(Some(state(cap, &[(&deposit, -1)]))).keep(&deposit));
+    assert!(filter(Some(state(cap - 1, &[(&deposit, -1)]))).keep(&deposit));
 
     // A bundle whose proofs the mempool does not hold has no sidecar entry: left out.
     assert!(!filter(Some(state(1_000_000, &[(&bundle, 0)]))).keep(&bundle));
@@ -217,4 +218,168 @@ fn a_bundle_template_entry_carries_its_proofs_and_weight() {
     let back: TransactionTemplate<NonNegative> =
         serde_json::from_value(json).expect("deserializes");
     assert_eq!(back.yugen_bundle, entry.yugen_bundle);
+}
+
+/// A YV transaction without its Yugen field: a candidate that is not Yugen's.
+fn not_yugen(name: &str) -> VerifiedUnminedTx {
+    let mut tx = (**yv(name).transaction.transaction()).clone();
+    if let Transaction::V4 { yugen, .. } = &mut tx {
+        *yugen = None;
+    }
+    assert!(!tx.is_yugen());
+    VerifiedUnminedTx::new(
+        UnminedTx::from(tx),
+        amount(100_000),
+        0,
+        0,
+        Arc::new(Vec::new()),
+    )
+    .expect("the test transaction pays the relay fee")
+}
+
+fn size(tx: &VerifiedUnminedTx) -> u64 {
+    u64::try_from(tx.transaction.size()).expect("fits")
+}
+
+/// ycash6 `TestForBlock` at `b5/free-movement` (addendum A-5, review H-2): a selected bundle
+/// reserves the bytes its payee table may add to the coinbase's record run, and the reserve
+/// counts against the block size for every candidate after it; once the template holds
+/// sidecar proofs, a candidate that is not Yugen's is weighed against W3 too.
+#[test]
+fn the_template_filter_reserves_the_record_run_and_weighs_every_candidate() {
+    let _init_guard = zakura_test::init();
+    // The YV bundle with one record claimed by a P2PKH script: a payee table of one entry.
+    let bundle = {
+        use kogany_yugen::yugen_ref::bundle::Node;
+        let mut tx = (**yv("bundle-records").transaction.transaction()).clone();
+        if let Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut tx
+        {
+            let mut b = kogany_yugen::bundle::decode(&field.transfer).expect("decodes");
+            let (Node::Sub { recs, .. } | Node::Merge { recs, .. }) = &mut b.tree;
+            let mut p2pkh = vec![0x76, 0xa9, 0x14];
+            p2pkh.extend_from_slice(&[0x11; 20]);
+            p2pkh.extend_from_slice(&[0x88, 0xac]);
+            recs[0] = p2pkh;
+            field.transfer = b.encode();
+        }
+        VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            amount(100_000),
+            0,
+            0,
+            Arc::new(Vec::new()),
+        )
+        .expect("the test transaction pays the relay fee")
+    };
+    let plain = not_yugen("leaf-withdrawal");
+    let field = bundle.transaction.transaction().yugen().expect("Yugen");
+    let run = kogany_yugen::bundle::run_bytes_max(
+        &kogany_yugen::bundle::decode(&field.transfer).expect("decodes"),
+    );
+    assert_eq!(run, 9 + 25, "one payee, a P2PKH script");
+    let put_proofs = |each: usize| {
+        zakura_consensus::transaction::yugen_mempool::put_proofs(
+            bundle.transaction.id().mined_id(),
+            vec![vec![0; each], vec![0; each]],
+        )
+    };
+    put_proofs(1);
+    let with = |reserved: u64| {
+        let mut f = filter(Some(state(1_000_000, &[(&bundle, 0)])));
+        f.reserve_block_bytes(reserved);
+        f
+    };
+
+    // Without a bundle the Yugen half asks nothing of a candidate that is not Yugen's.
+    assert!(with(1_990_000).keep(&plain));
+
+    // W2: block bytes and the reserve stay below the block size limit less 1,000, for the
+    // bundle itself and for the candidate after it.
+    let limit = zakura_chain::block::MAX_BLOCK_BYTES - 1000;
+    let room = limit - size(&bundle) - run;
+    assert!(
+        !with(room).keep(&bundle),
+        "the bundle's own run fills the block"
+    );
+    let after = room - size(&plain);
+    let mut f = with(after);
+    assert!(f.keep(&bundle));
+    assert!(!f.keep(&plain), "the reserve leaves no room");
+    let mut f = with(after - 1);
+    assert!(f.keep(&bundle));
+    assert!(f.keep(&plain));
+
+    // W3: block bytes, the sidecar, the reserve and 50,000 bytes stay within 4,000,000 for a
+    // candidate that is not Yugen's.
+    let proof_bytes = 2_000_000u64;
+    put_proofs(1_000_000);
+    let w3 = kogany_yugen::params::BLOCK_WEIGHT_MAX;
+    let fits = w3 - 50_000 - proof_bytes - run - size(&bundle) - size(&plain);
+    let mut f = with(fits);
+    assert!(f.keep(&bundle));
+    assert!(f.keep(&plain));
+    let mut f = with(fits + 1);
+    assert!(f.keep(&bundle));
+    assert!(!f.keep(&plain), "over W3 with the sidecar");
+}
+
+/// ycash6 `CreateNewBlock` at `b5/free-movement` (addendum A-5): a bundle's fee in the template
+/// is that of its applied transfers, and the coinbase's fee is minus the sum of the template's
+/// fees so computed.
+#[test]
+fn a_bundle_template_fee_leaves_out_its_skipped_transfers_fees() {
+    use zakura_chain::{
+        serialization::DateTime32,
+        value_balance::ValueBalance,
+        work::difficulty::{CompactDifficulty, ExpandedDifficulty, U256},
+    };
+    let _init_guard = zakura_test::init();
+    let net = network();
+    let params = transparent_miner(&net);
+    let (bundle, leaf) = (yv("bundle-plain"), yv("leaf-plain"));
+    let txid = bundle.transaction.id().mined_id();
+    let chain_info = zakura_state::GetBlockTemplateChainInfo {
+        value_pools: ValueBalance::zero(),
+        expected_difficulty: CompactDifficulty::from(ExpandedDifficulty::from(U256::one())),
+        tip_height: Height(39),
+        tip_hash: zakura_chain::block::Hash([1; 32]),
+        cur_time: DateTime32::from(1_654_008_617),
+        min_time: DateTime32::from(1_654_008_606),
+        max_time: DateTime32::from(1_654_008_728),
+        chain_history_root: Some(zakura_chain::block::CHAIN_HISTORY_ACTIVATION_RESERVED.into()),
+    };
+    let template = |withheld: &[(zakura_chain::transaction::Hash, u64)]| {
+        super::BlockTemplateResponse::new_internal_with_yugen_run(
+            &net,
+            None,
+            &params,
+            &chain_info,
+            "0".repeat(46).parse().expect("a long poll id"),
+            vec![(0, bundle.clone()), (0, leaf.clone())],
+            None,
+            &[],
+            withheld,
+        )
+    };
+    let fee_of = |t: &super::BlockTemplateResponse, id| {
+        let entry = t.transactions.iter().find(|e| e.hash == id);
+        i64::from(entry.expect("in the template").fee)
+    };
+    let all = template(&[]).expect("builds");
+    assert_eq!(fee_of(&all, txid), 100_000);
+    assert_eq!(i64::from(all.coinbase_txn.fee), -200_000);
+
+    let less = template(&[(txid, 40_000)]).expect("builds");
+    assert_eq!(fee_of(&less, txid), 60_000);
+    assert_eq!(fee_of(&less, leaf.transaction.id().mined_id()), 100_000);
+    assert_eq!(i64::from(less.coinbase_txn.fee), -160_000);
+    let paid = |t: &super::BlockTemplateResponse| -> i64 {
+        outputs(&t.coinbase_txn).iter().map(|o| o.0).sum()
+    };
+    assert_eq!(paid(&less), paid(&all) - 40_000);
+
+    // More withheld than the bundle's fee is refused.
+    assert!(template(&[(txid, 100_001)]).is_err());
 }

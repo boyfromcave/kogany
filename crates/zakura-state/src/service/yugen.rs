@@ -333,6 +333,9 @@ pub struct YugenTemplateTail {
     pub run: Vec<(Vec<u8>, u64)>,
     /// The skipped bundled transfers' fees (ycashd `withheldFees`).
     pub withheld_fees: u64,
+    /// The same fees by bundle, for the bundles that have any (ycashd `withheldByTx`): a
+    /// bundle's fee in a template is its mempool fee less these.
+    pub withheld_by_tx: Vec<(zakura_chain::transaction::Hash, u64)>,
     /// The template transactions left out because the trial failed with them in (only when the
     /// request asked to leave them out): the refused Yugen transaction, or every Yugen
     /// transaction, each time with every transaction spending from one.
@@ -432,10 +435,11 @@ pub(crate) fn template_tail_with(
             .collect();
         let sidecar = zakura_chain::block::YugenSidecar { entries };
         let (reason, refused) = match trial(&kept, sidecar) {
-            Ok((run, withheld_fees)) => {
+            Ok((run, withheld_fees, withheld_by_tx)) => {
                 return Ok(YugenTemplateTail {
                     run,
                     withheld_fees,
+                    withheld_by_tx,
                     left_out,
                 })
             }
@@ -511,7 +515,7 @@ fn template_trial(
         }
         None => {
             let Some(tip) = db.tip() else {
-                return Ok((Vec::new(), 0));
+                return Ok((Vec::new(), 0, Vec::new()));
             };
             let pool_tip = db.yugen_tip();
             let parent_root = pool_tip.as_ref().and_then(|p| {
@@ -532,8 +536,12 @@ fn template_trial(
     }
 }
 
-/// A passed trial: the record run and the skipped bundled transfers' fees.
-type TrialTail = (Vec<(Vec<u8>, u64)>, u64);
+/// A passed trial: the record run, the skipped bundled transfers' fees and those fees by bundle.
+type TrialTail = (
+    Vec<(Vec<u8>, u64)>,
+    u64,
+    Vec<(zakura_chain::transaction::Hash, u64)>,
+);
 /// A failed trial: the reason, and the transaction a verdict named.
 type TrialFailure = (String, Option<zakura_chain::transaction::Hash>);
 
@@ -556,13 +564,13 @@ pub(crate) fn template_trial_over(
         .cloned()
         .collect();
     let Some(activation) = network.yugen_activation_height() else {
-        return Ok((Vec::new(), 0));
+        return Ok((Vec::new(), 0, Vec::new()));
     };
     let Ok(height) = tip.0.next() else {
-        return Ok((Vec::new(), 0));
+        return Ok((Vec::new(), 0, Vec::new()));
     };
     if yugen.is_empty() || height < activation {
-        return Ok((Vec::new(), 0));
+        return Ok((Vec::new(), 0, Vec::new()));
     }
     let txids: Vec<_> = yugen.iter().map(|tx| tx.hash()).collect();
     let transition = match transactions_transition(
@@ -588,8 +596,14 @@ pub(crate) fn template_trial_over(
         Err(TransitionError::State(why)) => return Err((format!("yugen-state: {why}"), None)),
     };
     if transition.bundles.is_empty() {
-        return Ok((Vec::new(), 0));
+        return Ok((Vec::new(), 0, Vec::new()));
     }
+    let withheld_by_tx = transition
+        .bundles
+        .iter()
+        .filter(|b| b.skipped_fees > 0)
+        .map(|b| (b.txid, b.skipped_fees))
+        .collect();
     // The trial block: the template's Yugen transactions and their sidecar, no coinbase.
     let header = block::Header {
         version: 4,
@@ -616,7 +630,7 @@ pub(crate) fn template_trial_over(
     )
     // The skipped transfers' fees are in their transactions' fees but not the block's
     // (validation takes them off the coinbase limit), so the template withholds them.
-    .map(|(skipped, run)| (run, skipped))
+    .map(|(skipped, run)| (run, skipped, withheld_by_tx))
     .map_err(|reject| (reject.reason.to_owned(), None))
 }
 

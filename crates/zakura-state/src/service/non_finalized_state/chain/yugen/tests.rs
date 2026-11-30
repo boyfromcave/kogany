@@ -1327,6 +1327,27 @@ fn stale_in_pool_follows_ycashd() {
         yugen: None,
     };
     assert!(!stale(next, Some(Height(0)), &plain));
+
+    // A pooled bundle whose deposit (`value_balance < 0`), taken in order from the pool
+    // balance at the tip, would pass the cap of the next height: the block would skip it (S3),
+    // so it is not kept (ycash6 `StaleInPool` with `DepositsFit`, review M-2). With room under
+    // the cap the same bundle stays.
+    let (bundle, coins) = bundle_records(&chain, &db, next.0, 0xc7);
+    let cap = network.yugen_pool_cap(next);
+    let bundle_stale =
+        |balance: i64| stale_over(&network, &view, &coins, balance, next, None, &bundle);
+    assert!(!bundle_stale(cap / 2), "room under the cap");
+    assert!(bundle_stale(cap), "the deposit would be skipped");
+    // Its deposit's coins gone (S2): stale whatever the balance.
+    assert!(stale_over(
+        &network,
+        &view,
+        &NoCoins,
+        cap / 2,
+        next,
+        None,
+        &bundle
+    ));
 }
 
 #[test]
@@ -1460,6 +1481,7 @@ fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out(
     want.sort();
     assert_eq!(left_out, want);
     assert_eq!((left.run.len(), left.withheld_fees), (0, 0));
+    assert!(left.withheld_by_tx.is_empty());
 
     // Leaving is transitive, by an input or by a bundled deposit's input.
     let leaving = template_leaving(
@@ -1482,6 +1504,7 @@ fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out(
     let got = tail(&[first.clone(), bundle.clone()], sidecar, false);
     let got = got.expect("the bundle's trial passes");
     assert_eq!(got.withheld_fees, 100_000);
+    assert_eq!(got.withheld_by_tx, vec![(bundle.hash(), 100_000)]);
     assert!(got.left_out.is_empty());
 }
 

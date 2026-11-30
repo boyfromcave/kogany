@@ -1699,7 +1699,7 @@ where
             mempool_txs,
             submit_old,
             Vec::new(),
-            0,
+            Vec::new(),
         )
         .await
     }
@@ -1715,7 +1715,7 @@ where
         mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
         yugen_run: Vec<(Vec<u8>, u64)>,
-        yugen_withheld: u64,
+        yugen_withheld: Vec<(zakura_chain::transaction::Hash, u64)>,
     ) -> Result<BlockTemplateResponse> {
         // An empty template with a completed coinbase has no proof work to queue.
         if precomputed_coinbase.is_some() && mempool_txs.is_empty() {
@@ -1745,7 +1745,7 @@ where
                     mempool_txs,
                     submit_old,
                     &yugen_run,
-                    yugen_withheld,
+                    &yugen_withheld,
                 )
             })
             .await?
@@ -4630,10 +4630,10 @@ where
                     mempool_txs
                         .retain(|(_, tx)| !tail.left_out.contains(&tx.transaction.id().mined_id()));
                 }
-                (mempool_txs, tail.run, tail.withheld_fees)
+                (mempool_txs, tail.run, tail.withheld_by_tx)
             };
             #[cfg(not(feature = "yugen"))]
-            let (yugen_run, yugen_withheld) = (Vec::new(), 0);
+            let (yugen_run, yugen_withheld) = (Vec::new(), Vec::new());
 
             // - After this point, the template only depends on the previously fetched data.
 

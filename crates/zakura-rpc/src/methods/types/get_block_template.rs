@@ -576,15 +576,16 @@ impl BlockTemplateResponse {
             mempool_txs,
             submit_old,
             &[],
-            0,
+            &[],
         )
     }
 
     /// kogany (Yugen M5, Y10): [`Self::new_internal`] with the Yugen record run `run` at the
     /// coinbase's tail (ycash6 `TemplateCoinbaseTail`), each bundle's proofs and weight, and the
-    /// weight limit. `withheld`: the fees of the bundled transfers the block skips, which the
-    /// coinbase never claims (validation takes them off the coinbase limit); the template's
-    /// fee fields exclude them.
+    /// weight limit. `withheld`: by bundle, the fees of the bundled transfers the block skips,
+    /// which the coinbase never claims (validation takes them off the coinbase limit); the
+    /// template's fee fields exclude them, each bundle's `fee` and the coinbase's (ycash6
+    /// `CreateNewBlock`: `vTxFees[i] -= withheldByTx`, `nFees` likewise).
     // The two `expect`s are `new_internal`'s, which returned `Self`.
     #[allow(clippy::too_many_arguments, clippy::unwrap_in_result)]
     pub(crate) fn new_internal_with_yugen_run(
@@ -596,7 +597,7 @@ impl BlockTemplateResponse {
         mempool_txs: Vec<zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
         run: &[(Vec<u8>, u64)],
-        withheld: u64,
+        withheld: &[(zakura_chain::transaction::Hash, u64)],
     ) -> Result<Self, TransactionError> {
         #[cfg(not(feature = "yugen"))]
         let _ = run;
@@ -664,6 +665,19 @@ impl BlockTemplateResponse {
                 if !transaction.yugen().is_some_and(|f| f.is_bundle()) {
                     continue;
                 }
+                // The bundle's fee is that of its applied transfers.
+                let txid = tx.transaction.id().mined_id();
+                if let Some((_, skipped)) = withheld.iter().find(|(id, _)| *id == txid) {
+                    template.fee = i64::try_from(*skipped)
+                        .ok()
+                        .and_then(|skipped| i64::from(template.fee).checked_sub(skipped))
+                        .and_then(|fee| Amount::<NonNegative>::try_from(fee).ok())
+                        .ok_or_else(|| {
+                            TransactionError::CoinbaseConstruction(
+                                "a bundle's withheld Yugen fees exceed its fee".to_string(),
+                            )
+                        })?;
+                }
                 if let Some(proofs) = zakura_consensus::transaction::yugen_mempool::proofs(
                     &tx.transaction.id().mined_id(),
                 ) {
@@ -685,8 +699,11 @@ impl BlockTemplateResponse {
             .expect("mempool tx fees must be non-negative");
         // kogany (Yugen, template policy): the skipped bundled transfers' fees are in their
         // transactions' fees but are not the block's.
-        let txs_fee = i64::try_from(withheld)
-            .ok()
+        let withheld = withheld
+            .iter()
+            .try_fold(0u64, |acc, (_, skipped)| acc.checked_add(*skipped));
+        let txs_fee = withheld
+            .and_then(|withheld| i64::try_from(withheld).ok())
             .and_then(|withheld| i64::from(txs_fee).checked_sub(withheld))
             .and_then(|fee| Amount::<NonNegative>::try_from(fee).ok())
             .ok_or_else(|| {
