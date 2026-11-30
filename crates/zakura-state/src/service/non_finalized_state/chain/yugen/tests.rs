@@ -486,6 +486,68 @@ fn the_pool_cap_rises_at_its_height_and_a_reorg_across_it_reads_the_old_cap() {
     assert_eq!(db.yugen_tip().expect("stored").balance, 3 * deposit);
 }
 
+/// A pool state that cannot take the block is a fault of this node, never a verdict on the
+/// block (ycashd `state.Error("yugen-state-unavailable: …")`: no DoS, the block is not marked
+/// invalid): `YugenNotAVerdict`, unscored and retryable
+/// (`error::tests::a_yugen_node_fault_is_unscored_and_retryable`). A refused transfer stays a
+/// verdict.
+#[test]
+fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
+    use crate::{service::check::yugen::block_yugen_delta, ValidateContextError};
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let semantic = |b: &(Height, block::Hash, Arc<Block>)| SemanticallyVerifiedBlock {
+        block: b.2.clone(),
+        hash: b.1,
+        height: b.0,
+        new_outputs: Default::default(),
+        transaction_hashes: hashes(&b.2).into(),
+        deferred_pool_balance_change: None,
+        auth_data_root: None,
+        receipt_order: None,
+    };
+
+    // The chain holds no pool state for the parent of a block above the activation height.
+    let chain = empty_chain(&network);
+    let orphaned = (
+        Height(ACTIVATION + 5),
+        hash_at(ACTIVATION + 5, 1),
+        block_of(vec![leaf("leaf-deposit", 1, ACTIVATION + 5)]),
+    );
+    let fault = block_yugen_delta(&network, &chain, &db, &semantic(&orphaned))
+        .expect_err("the pool state is unavailable");
+    match &fault {
+        ValidateContextError::YugenNotAVerdict { reason, .. } => {
+            assert!(reason.starts_with("yugen-state-unavailable: "), "{reason}")
+        }
+        other => panic!("a verdict: {other:?}"),
+    }
+
+    // With the state available the same kind of block gets its verdict.
+    let mut chain = empty_chain(&network);
+    for b in corpus(ACTIVATION - 1, ACTIVATION + 2, 1) {
+        push(&network, &db, &mut chain, &b);
+    }
+    let twice = (
+        Height(ACTIVATION + 2),
+        hash_at(ACTIVATION + 2, 1),
+        block_of(vec![
+            leaf("leaf-deposit", 7, ACTIVATION + 2),
+            leaf("leaf-deposit", 7, ACTIVATION + 2),
+        ]),
+    );
+    let verdict = block_yugen_delta(&network, &chain, &db, &semantic(&twice))
+        .expect_err("a nullifier spent twice");
+    match &verdict {
+        ValidateContextError::YugenRejected { reason, .. } => {
+            assert_eq!(reason, "bad-yugen-nullifier-spent")
+        }
+        other => panic!("not a verdict: {other:?}"),
+    }
+}
+
 #[test]
 fn a_spent_nullifier_refuses_the_block_and_the_write_path_skips_it() {
     let _init_guard = zakura_test::init();

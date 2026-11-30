@@ -102,12 +102,25 @@ pub fn block_yugen_delta(
             height: block.height,
             hash: block.hash,
         }),
-        // Every block of a chain at or above activation has a transition, so the parent's state
-        // is always at the parent's height: a mismatch is a corrupt state, not a block verdict.
-        Err(TransitionError::State(e)) => panic!(
-            "the Yugen pool state cannot take block {:?} {}: {e}; delete the state and resync",
-            block.height, block.hash
-        ),
+        // The pool state cannot take the block (the parent's state is not at the parent's
+        // height, or a bundle's coin decisions disagree with the pool): a fault of this node,
+        // never a verdict on the block. ycashd ends the connect with `state.Error`
+        // (`yugen-state-unavailable: a bundle's coins could not be decided`, and its own
+        // `yugen-bundle-coins` errors): no DoS score, the block is not marked invalid and is
+        // tried again.
+        Err(TransitionError::State(e)) => {
+            tracing::error!(
+                height = ?block.height,
+                hash = %block.hash,
+                error = %e,
+                "the Yugen pool state cannot take the block: a node fault, not a verdict"
+            );
+            Err(ValidateContextError::YugenNotAVerdict {
+                reason: format!("yugen-state-unavailable: {e}"),
+                height: block.height,
+                hash: block.hash,
+            })
+        }
     }
 }
 
@@ -120,11 +133,22 @@ pub fn check_bundle_block_rules(
     if delta.1.is_empty() {
         return Ok(());
     }
+    // A refusal of class `CorruptionPossible` (a helper fault of the masked pass, the sidecar's
+    // proof-dependent refusals) is never a verdict on the block (M5-D7; ycash6 `state.Error`,
+    // no score, the block retried).
     bundle_block_rules(network, block, &delta.1).map_err(|reject| {
-        ValidateContextError::YugenRejected {
-            reason: reject.reason.to_owned(),
-            height: block.height,
-            hash: block.hash,
+        if reject.is_verdict() {
+            ValidateContextError::YugenRejected {
+                reason: reject.reason.to_owned(),
+                height: block.height,
+                hash: block.hash,
+            }
+        } else {
+            ValidateContextError::YugenNotAVerdict {
+                reason: reject.reason.to_owned(),
+                height: block.height,
+                hash: block.hash,
+            }
         }
     })
 }
