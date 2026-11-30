@@ -430,10 +430,18 @@ pub fn record_run_bytes(run: &[(Vec<u8>, u64)]) -> u64 {
 }
 
 /// An upper bound of the bytes a bundle may add to the coinbase's record run, from its payee
-/// table: `9 + len(script)` an entry (template policy; ycash6 `yugen::TxRunBytesMax`).
+/// table, as the coinbase serializes the outputs (template policy; ycash6
+/// `yugen::TxRunBytesMax`): `8 + compact_size(len) + len` an entry (3 bytes of compact size
+/// for a script of 253 bytes or more), and 2 bytes for the output count's compact size
+/// passing 252. Never smaller than W5's own measure, `9 + len` an output
+/// ([`record_run_bytes`]).
 pub fn run_bytes_max(bundle: &Bundle) -> u64 {
-    bundle.tree.payees().iter().fold(0u64, |acc, script| {
-        acc.saturating_add(9)
+    let payees = bundle.tree.payees();
+    let count = if payees.is_empty() { 0u64 } else { 2 };
+    payees.iter().fold(count, |acc, script| {
+        let prefix = if script.len() < 253 { 1u64 } else { 3 };
+        acc.saturating_add(8)
+            .saturating_add(prefix)
             .saturating_add(u64::try_from(script.len()).unwrap_or(u64::MAX))
     })
 }

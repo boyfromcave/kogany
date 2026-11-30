@@ -278,7 +278,11 @@ fn the_template_filter_reserves_the_record_run_and_weighs_every_candidate() {
     let run = kogany_yugen::bundle::run_bytes_max(
         &kogany_yugen::bundle::decode(&field.transfer).expect("decodes"),
     );
-    assert_eq!(run, 9 + 25, "one payee, a P2PKH script");
+    assert_eq!(
+        run,
+        2 + 8 + 1 + 25,
+        "one payee, a P2PKH script, as serialized"
+    );
     let put_proofs = |each: usize| {
         zakura_consensus::transaction::yugen_mempool::put_proofs(
             bundle.transaction.id().mined_id(),
@@ -328,14 +332,32 @@ fn the_template_filter_reserves_the_record_run_and_weighs_every_candidate() {
     )
     .expect("the test transaction pays the relay fee");
     assert!(with_sigops(limit).keep(&counting), "no bundle, no reserve");
-    assert!(!with_sigops(limit).keep(&bundle), "no room for the run");
-    let mut f = with_sigops(limit - 1);
+    // ycashd leaves a candidate out when the sigops with the run's reach the limit (`>=`).
+    assert!(!with_sigops(limit - 1).keep(&bundle), "no room for the run");
+    let mut f = with_sigops(limit - 2);
     assert!(f.keep(&bundle));
     assert!(f.keep(&plain), "a candidate without sigops fits");
     assert!(!f.keep(&counting), "the run's sigop is reserved");
-    let mut f = with_sigops(limit - 2);
+    let mut f = with_sigops(limit - 3);
     assert!(f.keep(&bundle));
     assert!(f.keep(&counting));
+
+    // W5's byte bound: the bundles' bytes and the run within 2,000,000 less the leaf
+    // reserve, counted over the bundles kept.
+    let byte_room =
+        kogany_yugen::params::BLOCK_BYTES_MAX - kogany_yugen::params::LEAF_BYTES_RESERVE as u64;
+    // (The filter does not ask whether a candidate is new: the same bundle is counted again.)
+    let each = size(&bundle) + run;
+    let fit = byte_room / each;
+    assert!(
+        1000 + (fit + 1) * each < zakura_chain::block::MAX_BLOCK_BYTES - 1000,
+        "W5's byte bound is met before the block size limit"
+    );
+    let mut f = filter(Some(state(1_000_000, &[(&bundle, 0)])));
+    for kept in 0..fit {
+        assert!(f.keep(&bundle), "bundle {kept} is within W5's byte bound");
+    }
+    assert!(!f.keep(&bundle), "over W5's byte bound");
 
     // W3: block bytes, the sidecar, the reserve and 50,000 bytes stay within 4,000,000 for a
     // candidate that is not Yugen's.

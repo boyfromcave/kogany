@@ -417,9 +417,12 @@ pub fn template_leaving(
 /// The Yugen transactions are tried as one block. `Err(reason)`: the trial failed and no
 /// coinbase over these transactions is valid (`reason` is the reject reason, or
 /// `yugen-state: <detail>`). With `leave_out` a failed trial does not end the call: the
-/// transaction a verdict named leaves the template (at most once per Yugen transaction), else
-/// every Yugen transaction does, each time with every transaction spending from a removed one,
-/// and the trial runs again; the tail lists them in `left_out`.
+/// transaction a verdict named leaves the template (each at most once); for a failure that
+/// names none (a refusal of the block as a whole: W5, the run count; a fault), the bundle
+/// selected last leaves, twice at most, and only then every Yugen transaction (ycash6
+/// `YugenTemplateTail`, second fix pass: a culprit, never "all of them" first); each time
+/// with every transaction spending from a removed one, and the trial runs again; the tail
+/// lists them in `left_out`. Nothing is remembered between calls.
 pub fn template_tail(
     network: &zakura_chain::parameters::Network,
     best: Option<&Arc<Chain>>,
@@ -449,6 +452,7 @@ pub(crate) fn template_tail_with(
     let named_max = kept.len();
     let mut left_out = Vec::new();
     let mut tries = 0usize;
+    let mut unnamed = 0usize;
     loop {
         let entries = proofs
             .entries
@@ -472,8 +476,13 @@ pub(crate) fn template_tail_with(
         if !leave_out {
             return Err(reason);
         }
-        let drop: Vec<_> = match refused {
-            Some(txid) if tries < named_max => vec![txid],
+        let last_bundle = kept.iter().rev().find(|tx| tx.is_yugen_bundle());
+        let drop: Vec<_> = match (refused, last_bundle) {
+            (Some(txid), _) if tries < named_max => vec![txid],
+            (None, Some(bundle)) if unnamed < 2 => {
+                unnamed = unnamed.saturating_add(1);
+                vec![bundle.hash()]
+            }
             _ => kept
                 .iter()
                 .filter(|tx| tx.is_yugen())
@@ -844,9 +853,15 @@ pub const VERIFIER_GAVE_UP: &str = "yugen-verifier-gave-up";
 /// The bodies whose failures are remembered (ycash6 `BoundedMap(1000)`).
 const NODE_FAULT_BODIES_MAX: usize = 1000;
 
-fn node_faults() -> std::sync::MutexGuard<'static, std::collections::HashMap<[u8; 32], u32>> {
-    static FAULTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<[u8; 32], u32>>> =
-        std::sync::OnceLock::new();
+/// ycash6 `HELPER_GIVEUP_SECONDS`: how long a body that failed [`NODE_FAULT_TRIES_MAX`] times
+/// keeps the reason [`VERIFIER_GAVE_UP`]; a failure after that starts a new count.
+pub const NODE_FAULT_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// A body's failures on this node: their number, and when it reached the limit.
+type NodeFaults = std::collections::HashMap<[u8; 32], (u32, Option<std::time::Instant>)>;
+
+fn node_faults() -> std::sync::MutexGuard<'static, NodeFaults> {
+    static FAULTS: std::sync::OnceLock<std::sync::Mutex<NodeFaults>> = std::sync::OnceLock::new();
     FAULTS
         .get_or_init(Default::default)
         .lock()
@@ -886,16 +901,27 @@ pub fn yugen_body_key(hash: block::Hash, block: &zakura_chain::block::Block) -> 
 /// Never a verdict: the caller's error stays unscored and retryable, the block is not marked
 /// invalid, and no peer is scored. The count is per body and in memory: another delivery of
 /// the same block hash starts at zero, a restart forgets every count, and a body that
-/// connects is forgotten ([`yugen_node_fault_cleared`]). Whether the body is asked for again
-/// is the block sync's retry policy, which this count does not replace.
+/// connects is forgotten ([`yugen_node_fault_cleared`]). A body that reached the limit keeps
+/// `yugen-verifier-gave-up` for [`NODE_FAULT_GIVE_UP`] and then starts a new count (ycash6
+/// pauses the block's requests for that time, second fix pass B-3). Whether the body is
+/// asked for again is the block sync's retry policy, which this count does not replace.
 pub fn yugen_node_fault(body: [u8; 32]) -> &'static str {
+    yugen_node_fault_at(body, std::time::Instant::now())
+}
+
+/// [`yugen_node_fault`] at the time `now`.
+pub(crate) fn yugen_node_fault_at(body: [u8; 32], now: std::time::Instant) -> &'static str {
     let mut faults = node_faults();
     if faults.len() >= NODE_FAULT_BODIES_MAX && !faults.contains_key(&body) {
         faults.clear();
     }
-    let n = faults.entry(body).or_insert(0);
+    let (n, gave_up) = faults.entry(body).or_insert((0, None));
+    if gave_up.is_some_and(|at| now.saturating_duration_since(at) >= NODE_FAULT_GIVE_UP) {
+        (*n, *gave_up) = (0, None);
+    }
     *n = n.saturating_add(1);
     if *n >= NODE_FAULT_TRIES_MAX {
+        gave_up.get_or_insert(now);
         VERIFIER_GAVE_UP
     } else {
         kogany_yugen::verify::VERIFIER_FAILED

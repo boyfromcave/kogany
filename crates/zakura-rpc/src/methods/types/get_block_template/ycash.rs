@@ -632,6 +632,8 @@ pub struct YugenFilter {
     /// The legacy sigops the selected bundles' record run may add to the coinbase.
     run_sigops: u32,
     w5: u64,
+    /// `nYugenW5Bytes`: the selected bundles' transaction bytes (W5's byte bound).
+    w5_bytes: u64,
     pool_debit: i64,
 }
 
@@ -678,6 +680,7 @@ impl YugenFilter {
             block_sigops: 0,
             run_sigops: 0,
             w5: 0,
+            w5_bytes: 0,
             pool_debit: 0,
         }
     }
@@ -691,7 +694,9 @@ impl YugenFilter {
 
     /// `TestForBlock`'s Yugen half: `None` leaves `tx` out, else what it adds to the counters.
     fn check(&self, tx: &VerifiedUnminedTx) -> Option<YugenCounted> {
-        use kogany_yugen::params::{BLOCK_WEIGHT_MAX, LEAF_RESERVE, MAX_MONEY};
+        use kogany_yugen::params::{
+            BLOCK_BYTES_MAX, BLOCK_WEIGHT_MAX, LEAF_BYTES_RESERVE, LEAF_RESERVE, MAX_MONEY,
+        };
         let transaction = tx.transaction.transaction();
         let size = tx.transaction.size() as u64;
         let field = transaction.yugen();
@@ -709,14 +714,16 @@ impl YugenFilter {
             }
             _ => (0, 0),
         };
-        // The run's sigops are reserved for every candidate once a bundle is in or coming in.
+        // The run's sigops are reserved for every candidate once a bundle is in or coming in
+        // (ycashd `TestForBlock`: `nBlockSigOps + sigops + nYugenRunSigOps + TxRunSigOpsMax >=
+        // MAX_BLOCK_SIGOPS` leaves the candidate out).
         if self.run_sigops.saturating_add(run_sigops) > 0
             && self
                 .block_sigops
                 .saturating_add(template_sigops(tx))
                 .saturating_add(self.run_sigops)
                 .saturating_add(run_sigops)
-                > zakura_consensus::MAX_BLOCK_SIGOPS
+                >= zakura_consensus::MAX_BLOCK_SIGOPS
         {
             return None;
         }
@@ -764,6 +771,14 @@ impl YugenFilter {
         {
             return None;
         }
+        // W5's byte bound, as consensus tests it (`bad-yugen-bundle-weight-w5`): the bundles'
+        // transaction bytes and the run within `BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE`.
+        if bundle
+            && self.w5_bytes + size + self.run_bytes + run
+                > BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE as u64
+        {
+            return None;
+        }
         let debit = *state.debits.get(&txid)?;
         let nb = state
             .balance
@@ -800,6 +815,7 @@ impl YugenFilter {
         self.run_sigops = self.run_sigops.saturating_add(counted.run_sigops);
         if counted.bundle {
             self.w5 += size + counted.proof_bytes;
+            self.w5_bytes += size;
         }
         self.pool_debit = self.pool_debit.saturating_add(counted.debit);
     }
