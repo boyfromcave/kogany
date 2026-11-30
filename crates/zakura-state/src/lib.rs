@@ -66,6 +66,9 @@ pub use request::{
     Request, SemanticallyVerifiedBlock,
 };
 
+#[cfg(feature = "yugen")]
+pub use request::YugenLeafProofs;
+
 #[cfg(feature = "indexer")]
 pub use request::Spend;
 

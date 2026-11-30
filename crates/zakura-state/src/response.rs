@@ -131,7 +131,7 @@ pub enum Response {
 
     /// kogany (Yugen M5, Y7): response to [`Request::YugenAnchor`].
     #[cfg(feature = "yugen")]
-    YugenAnchor(Option<kogany_yugen::state::AnchorRecord>),
+    YugenAnchor(crate::service::yugen::YugenAnchorRead),
 
     /// kogany (W6-c): response to [`Request::BestChainYedMempoolCheck`]: the tip the YED state
     /// was read at (`None` before the state has a block) and, per transaction in request order,
@@ -546,7 +546,7 @@ pub enum ReadResponse {
 
     /// kogany (Yugen M5, Y6): response to [`ReadRequest::YugenAnchor`].
     #[cfg(feature = "yugen")]
-    YugenAnchor(Option<kogany_yugen::state::AnchorRecord>),
+    YugenAnchor(crate::service::yugen::YugenAnchorRead),
 
     /// kogany (Yugen M5, Y9): response to [`ReadRequest::YugenMempoolTrial`].
     #[cfg(feature = "yugen")]

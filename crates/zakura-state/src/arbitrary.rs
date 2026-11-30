@@ -106,6 +106,8 @@ impl ContextuallyVerifiedBlock {
             deferred_pool_balance_change: _,
             auth_data_root: _,
             receipt_order,
+            #[cfg(feature = "yugen")]
+                yugen_leaf_proofs: _,
         } = block.into();
 
         Self {

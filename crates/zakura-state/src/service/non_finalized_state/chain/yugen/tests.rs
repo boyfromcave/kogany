@@ -200,6 +200,7 @@ fn finalized(height: Height, hash: block::Hash, block: &Arc<Block>) -> Finalized
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
         }),
         Treestate::default(),
     )
@@ -507,6 +508,7 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
         deferred_pool_balance_change: None,
         auth_data_root: None,
         receipt_order: None,
+        yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
     };
 
     // The chain holds no pool state for the parent of a block above the activation height.
@@ -611,6 +613,134 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
     );
     assert!(block_yugen_delta(&network, &empty_chain(&network), &db, &semantic(&early)).is_ok());
     crate::service::yugen::set_yugen_test_connect_faults(0);
+}
+
+/// Review H-1: the contextual check accepts a Yugen leaf only when the semantic verifier
+/// verified its proofs against the anchor the chain holds. The verifier reads the anchor from
+/// the state before the block is queued; when that read finds no anchor (the parent's chain
+/// not known to it yet) the leaf is not verified, and a parent that commits afterwards must
+/// not turn it into an accepted leaf. Every such delivery is a node fault (the block is
+/// verified again), never an accepted block and never a verdict; a block the pool rules
+/// refuse keeps its verdict.
+#[test]
+fn a_leaf_is_accepted_only_with_proofs_verified_against_the_chains_anchor() {
+    use crate::{
+        request::YugenLeafProofs,
+        service::{check::yugen::block_yugen_delta, yugen::YugenAnchorRead},
+        ValidateContextError,
+    };
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let mut chain = empty_chain(&network);
+    for b in corpus(ACTIVATION - 1, ACTIVATION + 2, 1) {
+        push(&network, &db, &mut chain, &b);
+    }
+    let h = ACTIVATION + 2;
+    let good = (
+        Height(h),
+        hash_at(h, 1),
+        block_of(vec![leaf("leaf-deposit", 0x51, h)]),
+    );
+    let with = |b: &(Height, block::Hash, Arc<Block>), proofs: YugenLeafProofs| {
+        block_yugen_delta(
+            &network,
+            &chain,
+            &db,
+            &SemanticallyVerifiedBlock {
+                block: b.2.clone(),
+                hash: b.1,
+                height: b.0,
+                new_outputs: Default::default(),
+                transaction_hashes: hashes(&b.2).into(),
+                deferred_pool_balance_change: None,
+                auth_data_root: None,
+                receipt_order: None,
+                yugen_leaf_proofs: proofs,
+            },
+        )
+    };
+    let is_fault = |r: Result<YugenDelta, ValidateContextError>| match r {
+        Err(fault @ ValidateContextError::YugenNotAVerdict { .. }) => {
+            assert!(matches!(
+                fault.body_verification_class(),
+                zakura_header_chain::BodyVerificationClass::Retryable(_)
+            ));
+        }
+        Ok(_) => panic!("a leaf without verified proofs was accepted"),
+        Err(other) => panic!("a verdict: {other:?}"),
+    };
+    let anchor = ChainYugenView {
+        chain: &chain,
+        db: &db,
+    }
+    .anchor(Height(ACTIVATION))
+    .expect("the activation block is an anchor");
+    let verified = |list: Vec<(usize, u32, kogany_yugen::state::AnchorRecord)>| {
+        YugenLeafProofs::Verified(list.into())
+    };
+
+    // The race's outcome: the verifier read no anchor and verified nothing; the parent is on
+    // the chain by now and holds the anchor.
+    is_fault(with(&good, verified(Vec::new())));
+    is_fault(with(&good, YugenLeafProofs::Unverified));
+    // Verified, but against another anchor (another fork's block at the anchor height, another
+    // root), at another anchor height, or another transaction of the block.
+    let mut other_block = anchor;
+    other_block.block_hash[0] ^= 1;
+    is_fault(with(&good, verified(vec![(0, ACTIVATION, other_block)])));
+    let mut other_root = anchor;
+    other_root.root[0] ^= 1;
+    is_fault(with(&good, verified(vec![(0, ACTIVATION, other_root)])));
+    is_fault(with(&good, verified(vec![(0, ACTIVATION + 16, anchor)])));
+    is_fault(with(&good, verified(vec![(1, ACTIVATION, anchor)])));
+    // Verified against the chain's anchor: accepted. A block this node committed before too.
+    assert!(with(&good, verified(vec![(0, ACTIVATION, anchor)])).is_ok());
+    assert!(with(&good, YugenLeafProofs::Trusted).is_ok());
+    // Two leaves: each needs its own evidence.
+    let two = (
+        Height(h),
+        hash_at(h, 1),
+        block_of(vec![
+            leaf("leaf-deposit", 0x52, h),
+            leaf("leaf-deposit", 0x53, h),
+        ]),
+    );
+    is_fault(with(&two, verified(vec![(0, ACTIVATION, anchor)])));
+    assert!(with(
+        &two,
+        verified(vec![(0, ACTIVATION, anchor), (1, ACTIVATION, anchor)])
+    )
+    .is_ok());
+    // A block the pool rules refuse keeps its verdict, whatever was verified.
+    let twice = (
+        Height(h),
+        hash_at(h, 1),
+        block_of(vec![
+            leaf("leaf-deposit", 0x54, h),
+            leaf("leaf-deposit", 0x54, h),
+        ]),
+    );
+    assert!(matches!(
+        with(&twice, YugenLeafProofs::Unverified),
+        Err(ValidateContextError::YugenRejected { reason, .. })
+            if reason == "bad-yugen-nullifier-spent"
+    ));
+    // A block without a Yugen leaf needs no evidence.
+    let plain = (Height(h), hash_at(h, 1), block_of(Vec::new()));
+    assert!(with(&plain, YugenLeafProofs::Unverified).is_ok());
+
+    // The read the verifier makes: a parent on no chain is "unknown", never "no anchor".
+    assert_eq!(
+        crate::service::yugen::yugen_anchor_by_parent(
+            std::iter::empty(),
+            &db,
+            hash_at(h - 1, 1),
+            Height(ACTIVATION)
+        ),
+        YugenAnchorRead::ParentUnknown
+    );
 }
 
 #[test]
@@ -1197,8 +1327,7 @@ fn a_deposit_naming_a_coin_ycashd_never_holds_is_skipped() {
     }
     let first = Arc::new(first);
     let first_block = (Height(h), hash_at(h, 3), block_of(vec![first.clone()]));
-    let mined =
-        transition(&network, &empty, &chain, &coins, &first_block, true).expect("applies");
+    let mined = transition(&network, &empty, &chain, &coins, &first_block, true).expect("applies");
     assert_eq!(mined.bundles[0].applied, vec![true, true, true]);
     let op_return = mined.bundles[0]
         .created
@@ -1468,6 +1597,7 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
         };
         let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
             &network,
@@ -1538,6 +1668,7 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
         };
         let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
             &network,

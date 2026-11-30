@@ -239,23 +239,29 @@ pub(crate) fn network_byte(network: &Network) -> u8 {
 ///
 /// A leaf whose transfer does not decode, whose anchor slot does not resolve, or whose anchor
 /// block is not on the parent's chain is not verified here: the structural and contextual
-/// rules refuse it with ycashd's verdict. An unread anchor while the parent has not committed
-/// is a failure (never skipped: the contextual check would then find the anchor unverified).
+/// rules refuse it with ycashd's verdict. A parent the state does not know yet is a failure
+/// (one read answers both, [`zs::yugen::YugenAnchorRead`]).
+///
+/// Returns the evidence the contextual check requires for every leaf it accepts
+/// ([`zs::YugenLeafProofs::Verified`]): each verified leaf by its index in the block, with the
+/// anchor height and the anchor its proofs verified against. A leaf not verified here is not
+/// in it, so the contextual check cannot accept it.
 pub async fn verify_leaf_proofs<S>(
     network: &Network,
     height: Height,
     block: &Block,
     state: S,
-) -> Result<(), BlockError>
+) -> Result<zs::YugenLeafProofs, BlockError>
 where
     S: Service<zs::Request, Response = zs::Response, Error = BoxError> + Send + Clone + 'static,
     S::Future: Send + 'static,
 {
+    let none = zs::YugenLeafProofs::Verified(Vec::new().into());
     let Some(activation) = network.yugen_activation_height() else {
-        return Ok(());
+        return Ok(none);
     };
     if !network.is_yugen_active(height) {
-        return Ok(());
+        return Ok(none);
     }
     let parent = block.header.previous_block_hash;
     let branch_id = NetworkUpgrade::current(network, height)
@@ -264,9 +270,9 @@ where
         .unwrap_or_default();
     let net = network_byte(network);
     let mut anchors: BTreeMap<u32, Option<kogany_yugen::state::AnchorRecord>> = BTreeMap::new();
-    let mut parent_committed: Option<bool> = None;
     let mut inputs = Vec::new();
-    for tx in &block.transactions {
+    let mut evidence = Vec::new();
+    for (index, tx) in block.transactions.iter().enumerate() {
         let Transaction::V4 {
             outputs,
             yugen: Some(field),
@@ -294,7 +300,10 @@ where
                     height: Height(ha),
                 };
                 let anchor = match state.clone().oneshot(request).await {
-                    Ok(zs::Response::YugenAnchor(anchor)) => anchor,
+                    Ok(zs::Response::YugenAnchor(zs::yugen::YugenAnchorRead::Anchor(a))) => Some(a),
+                    Ok(zs::Response::YugenAnchor(zs::yugen::YugenAnchorRead::NoAnchor)) => None,
+                    // The parent has not committed (or the read failed): nothing is known
+                    // of its chain's anchors, and the leaf may not go unverified.
                     _ => return Err(not_a_verdict(kogany_yugen::verify::VERIFIER_FAILED)),
                 };
                 anchors.insert(ha, anchor);
@@ -302,18 +311,9 @@ where
             }
         };
         let Some(anchor) = anchor else {
-            if parent_committed.is_none() {
-                let committed = matches!(
-                    state.clone().oneshot(zs::Request::BlockInfo(parent)).await,
-                    Ok(zs::Response::BlockInfo(Some(_)))
-                );
-                parent_committed = Some(committed);
-            }
-            if parent_committed == Some(false) {
-                return Err(not_a_verdict(kogany_yugen::verify::VERIFIER_FAILED));
-            }
             continue;
         };
+        evidence.push((index, ha, anchor));
         inputs.push(LeafInput {
             transfer: field.transfer.clone(),
             branch_id,
@@ -350,7 +350,8 @@ where
             }
         };
     }
-    first.map_or(Ok(()), Err)
+    // Every listed leaf was accepted by the verifier: one refusal or failure refuses the block.
+    first.map_or(Ok(zs::YugenLeafProofs::Verified(evidence.into())), Err)
 }
 
 /// kogany (Yugen M5, package Y8): adds every record output of the block's bundles, as if every
@@ -648,11 +649,10 @@ mod tests {
         block
     }
 
-    /// A state that answers the anchor read with `anchor` and the parent's commit with
-    /// `committed`.
+    /// A state that answers the anchor read with `read` and nothing else: the parent's
+    /// presence and the anchor are one answer, so no second read can race the parent's commit.
     fn state(
-        anchor: Option<kogany_yugen::state::AnchorRecord>,
-        committed: bool,
+        read: zs::yugen::YugenAnchorRead,
     ) -> impl Service<
         zs::Request,
         Response = zs::Response,
@@ -665,21 +665,16 @@ mod tests {
             match request {
                 zs::Request::YugenAnchor { height, .. } => {
                     assert_eq!(height, Height(32));
-                    Ok(zs::Response::YugenAnchor(anchor))
-                }
-                zs::Request::BlockInfo(_) => {
-                    Ok(zs::Response::BlockInfo(committed.then(|| {
-                        zakura_chain::block_info::BlockInfo::new(Default::default(), 0)
-                    })))
+                    Ok(zs::Response::YugenAnchor(read))
                 }
                 other => panic!("unexpected request {other:?}"),
             }
         })
     }
 
-    fn outcome(result: Result<(), BlockError>) -> Option<(&'static str, u32, bool)> {
+    fn outcome<T>(result: Result<T, BlockError>) -> Option<(&'static str, u32, bool)> {
         match result {
-            Ok(()) => None,
+            Ok(_) => None,
             Err(BlockError::Transaction(TransactionError::YugenRejected {
                 reason,
                 score,
@@ -691,10 +686,13 @@ mod tests {
 
     /// Package Y7: a leaf's proofs are verified against the anchor read from the parent; a
     /// refusal is proof-dependent (never a verdict, M5-D7); an anchor not on the parent's chain
-    /// is left to the contextual rule (ycashd's verdict `bad-yugen-anchor`); an unread anchor
-    /// before the parent commits is a failure, never a skip.
+    /// is left to the contextual rule (ycashd's verdict `bad-yugen-anchor`); a parent the state
+    /// does not know yet is a failure, never a skip. Review H-1: a leaf that was not verified
+    /// is never in the evidence the contextual check requires, so it cannot be accepted there
+    /// (the state's `a_leaf_is_accepted_only_with_proofs_verified_against_the_chains_anchor`).
     #[tokio::test]
     async fn leaf_proofs_are_verified_against_the_parents_anchor() {
+        use zs::yugen::YugenAnchorRead::{Anchor, NoAnchor, ParentUnknown};
         let network = network();
         let block = leaf_block();
         let anchor = kogany_yugen::state::AnchorRecord {
@@ -704,20 +702,24 @@ mod tests {
         };
         let height = Height(40);
         assert_eq!(
-            outcome(verify_leaf_proofs(&network, height, &block, state(Some(anchor), true)).await),
+            outcome(verify_leaf_proofs(&network, height, &block, state(Anchor(anchor))).await),
             Some(("bad-yugen-proof", 0, true))
         );
+        // The parent is known and its chain has no such anchor: the leaf is not verified and
+        // the evidence does not list it.
         assert_eq!(
-            outcome(verify_leaf_proofs(&network, height, &block, state(None, true)).await),
-            None
+            verify_leaf_proofs(&network, height, &block, state(NoAnchor))
+                .await
+                .expect("left to the contextual rule"),
+            zs::YugenLeafProofs::Verified(Vec::new().into())
         );
         assert_eq!(
-            outcome(verify_leaf_proofs(&network, height, &block, state(None, false)).await),
+            outcome(verify_leaf_proofs(&network, height, &block, state(ParentUnknown)).await),
             Some((kogany_yugen::verify::VERIFIER_FAILED, 0, true))
         );
         // Below activation nothing is read.
         assert_eq!(
-            outcome(verify_leaf_proofs(&network, Height(31), &block, state(None, false)).await),
+            outcome(verify_leaf_proofs(&network, Height(31), &block, state(ParentUnknown)).await),
             None
         );
     }

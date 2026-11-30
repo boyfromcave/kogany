@@ -106,6 +106,11 @@ pub fn block_yugen_delta(
         true,
     ) {
         Ok(transition) => {
+            // The block's leaves pass the pool rules; their proofs must have been verified
+            // against the anchors those rules read (never accepted otherwise).
+            if let Err(why) = leaf_proofs_verified(network, &view, block) {
+                return Err(node_fault(&why));
+            }
             // ycash6 `MoneyDeltaRange(transparentValueDelta)`.
             let delta = transition.transparent_delta();
             if delta.unsigned_abs() > zakura_chain::amount::MAX_MONEY.unsigned_abs() {
@@ -132,6 +137,65 @@ pub fn block_yugen_delta(
         // invalid and fetched again, `yugen-verifier-gave-up` after 5 failures).
         Err(TransitionError::State(e)) => Err(node_fault(&e)),
     }
+}
+
+/// The evidence that the proofs of every Yugen leaf of `block` were verified against the
+/// anchor the leaf rules read on `view`, the chain the block extends.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd verifies a leaf's proofs in
+/// `yugen::ConnectBlock`, in the same pass and under the same lock as the anchor rule, against
+/// the anchor block that pass reads from the pool state (ycash6 `src/yugen/state.cpp`,
+/// `ApplyBlockInner`: `s.blocks.count(ha)`, then `VerifyProofs` over that record). Zakura
+/// verifies the proofs in the semantic verifier, in another task and before the block is
+/// queued for its parent, against an anchor read from the state at that time; the leaf rule
+/// here (`Transition::apply_leaf`) tests only that the chain holds a record at the anchor
+/// height. So the adaptation is: the semantic verifier hands over, with the block, each
+/// verified leaf and the anchor it verified against ([`crate::YugenLeafProofs`]), and a leaf
+/// is accepted here only when that anchor is the chain's. Anything else (no evidence, another
+/// anchor) is a fault of this node, never a verdict and never an accepted leaf: the block is
+/// verified again. Rung: no new rule, the reference node's proof rule made to hold across
+/// Zakura's two stages.
+fn leaf_proofs_verified(
+    network: &Network,
+    view: &ChainYugenView<'_>,
+    block: &SemanticallyVerifiedBlock,
+) -> Result<(), String> {
+    use crate::request::YugenLeafProofs;
+    let Some(activation) = network.yugen_activation_height() else {
+        return Ok(());
+    };
+    if block.height < activation {
+        return Ok(());
+    }
+    let verified = match &block.yugen_leaf_proofs {
+        YugenLeafProofs::Trusted => return Ok(()),
+        YugenLeafProofs::Verified(verified) => verified.as_ref(),
+        YugenLeafProofs::Unverified => &[],
+    };
+    for (index, tx) in block.block.transactions.iter().enumerate() {
+        let Some(field) = tx.yugen().filter(|field| !field.is_bundle()) else {
+            continue;
+        };
+        // The leaf rules passed, so the transfer decodes and its anchor resolves on the chain.
+        let anchor = kogany_yugen::leaf::decode_transfer(&field.transfer)
+            .ok()
+            .and_then(|t| {
+                kogany_yugen::envelope::resolve_anchor(t.anchor_slot, block.height.0, activation.0)
+            })
+            .and_then(|ha| Some((ha, view.anchor(zakura_chain::block::Height(ha))?)));
+        let Some((ha, anchor)) = anchor else {
+            return Err(format!(
+                "the anchor of the Yugen leaf at index {index} is not on the chain"
+            ));
+        };
+        if !verified.contains(&(index, ha, anchor)) {
+            return Err(format!(
+                "the proofs of the Yugen leaf at index {index} were not verified against the \
+                 chain's anchor at height {ha}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// [`bundle_block_rules`] for a block's bundles in `delta`, as a contextual refusal.

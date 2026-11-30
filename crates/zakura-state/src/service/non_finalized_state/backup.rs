@@ -311,10 +311,16 @@ fn read_non_finalized_blocks_from_backup<'a>(
                     block,
                     deferred_pool_balance_change,
                 }) if block.coinbase_height().is_some() => {
-                    let block = SemanticallyVerifiedBlock::from(block)
+                    #[allow(unused_mut)]
+                    let mut block = SemanticallyVerifiedBlock::from(block)
                         .with_deferred_pool_balance_change(Some(DeferredPoolBalanceChange::new(
                             deferred_pool_balance_change,
                         )));
+                    // kogany (Yugen): a backup block passed this node's contextual check.
+                    #[cfg(feature = "yugen")]
+                    {
+                        block.yugen_leaf_proofs = crate::request::YugenLeafProofs::Trusted;
+                    }
                     if block.hash != expected_block_hash {
                         tracing::warn!(
                             block_hash = ?block.hash,

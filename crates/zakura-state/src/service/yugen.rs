@@ -93,27 +93,48 @@ pub fn best_nullifier_height(
     }
 }
 
+/// What one read of the state finds for an anchor on the chain through a parent block
+/// ([`yugen_anchor_by_parent`]). The parent's presence and the anchor are one answer: a caller
+/// never learns them from two reads the parent could commit between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum YugenAnchorRead {
+    /// The parent is on no non-finalized chain and is not the finalized tip (not committed
+    /// yet, or left behind): nothing is known about its chain's anchors.
+    ParentUnknown,
+    /// The parent is known and its chain holds no anchor at the height (above the parent, or
+    /// no anchor height).
+    NoAnchor,
+    /// The anchor on the parent's chain.
+    Anchor(AnchorRecord),
+}
+
 /// The anchor at `height` on the chain through `parent_hash` (a block of a non-finalized chain
-/// or the finalized tip), for a block or a transaction built on `parent_hash`. `None` when the
-/// parent is unknown, `height` is above it or is no anchor height.
+/// or the finalized tip), for a block or a transaction built on `parent_hash`.
 pub fn yugen_anchor_by_parent<'a>(
     chains: impl IntoIterator<Item = &'a Arc<Chain>>,
     db: &ZakuraDb,
     parent_hash: block::Hash,
     height: Height,
-) -> Option<AnchorRecord> {
+) -> YugenAnchorRead {
+    let found = |anchor: Option<AnchorRecord>| {
+        anchor.map_or(YugenAnchorRead::NoAnchor, YugenAnchorRead::Anchor)
+    };
     for chain in chains {
         let Some(parent) = chain.height_by_hash(parent_hash) else {
             continue;
         };
-        return (height <= parent)
-            .then(|| ChainYugenView { chain, db }.anchor(height))
-            .flatten();
+        return found(
+            (height <= parent)
+                .then(|| ChainYugenView { chain, db }.anchor(height))
+                .flatten(),
+        );
     }
-    let (tip, tip_hash) = db.tip()?;
-    (tip_hash == parent_hash && height <= tip)
-        .then(|| db.yugen_anchor(height))
-        .flatten()
+    match db.tip() {
+        Some((tip, tip_hash)) if tip_hash == parent_hash => {
+            found((height <= tip).then(|| db.yugen_anchor(height)).flatten())
+        }
+        _ => YugenAnchorRead::ParentUnknown,
+    }
 }
 
 pub use crate::service::finalized_state::yugen::BundleCoins;

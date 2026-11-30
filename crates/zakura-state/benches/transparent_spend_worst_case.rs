@@ -168,6 +168,8 @@ fn benchmark_fixture(
         deferred_pool_balance_change: None,
         auth_data_root: None,
         receipt_order: None,
+        #[cfg(feature = "yugen")]
+        yugen_leaf_proofs: Default::default(),
     };
 
     (block, prepared, spent_utxos)

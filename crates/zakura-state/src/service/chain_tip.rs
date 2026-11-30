@@ -137,6 +137,8 @@ impl From<SemanticallyVerifiedBlock> for ChainTipBlock {
             deferred_pool_balance_change: _,
             auth_data_root: _,
             receipt_order: _,
+            #[cfg(feature = "yugen")]
+                yugen_leaf_proofs: _,
         } = prepared;
 
         Self {

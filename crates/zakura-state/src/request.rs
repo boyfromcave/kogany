@@ -342,6 +342,29 @@ impl std::str::FromStr for HashOrHeight {
     }
 }
 
+/// kogany (Yugen): what is established about the proofs of a block's Yugen leaves when the
+/// block reaches the contextual check.
+///
+/// A leaf's two proofs are verified by the semantic block verifier against the anchor its
+/// transfer names, read from the parent's chain (M5-D4); the contextual check then applies
+/// the leaf against the anchor the chain holds. It accepts a leaf only when the two are the
+/// same anchor: a leaf without that evidence is a fault of this node (the block is verified
+/// again), never an accepted leaf.
+#[cfg(feature = "yugen")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum YugenLeafProofs {
+    /// Nothing is established: a block with a Yugen leaf does not pass the contextual check.
+    #[default]
+    Unverified,
+    /// The semantic verifier verified the proofs of each leaf listed, by its index in the
+    /// block, against the anchor read at this anchor height.
+    Verified(Arc<[(usize, u32, kogany_yugen::state::AnchorRecord)]>),
+    /// The block passed the contextual check before, on this node (a block restored from the
+    /// non-finalized backup, a block committed again) or on the primary a trusted mirror
+    /// follows.
+    Trusted,
+}
+
 /// A block which has undergone semantic validation and has been prepared for
 /// contextual validation.
 ///
@@ -353,6 +376,10 @@ impl std::str::FromStr for HashOrHeight {
 /// moving work out of the single-threaded state service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SemanticallyVerifiedBlock {
+    /// kogany (Yugen): what is established about the proofs of the block's Yugen leaves. The
+    /// contextual check accepts a leaf only with it ([`YugenLeafProofs`]).
+    #[cfg(feature = "yugen")]
+    pub yugen_leaf_proofs: YugenLeafProofs,
     /// The block to commit to the state.
     pub block: Arc<Block>,
     /// The hash of the block.
@@ -683,6 +710,8 @@ impl ContextuallyVerifiedBlock {
             deferred_pool_balance_change,
             auth_data_root: _,
             receipt_order,
+            #[cfg(feature = "yugen")]
+                yugen_leaf_proofs: _,
         } = semantically_verified;
 
         let chain_value_pool_change = block.chain_value_pool_change_from_ordered_utxos(
@@ -741,6 +770,8 @@ impl CheckpointVerifiedBlock {
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         })
     }
 
@@ -781,6 +812,8 @@ impl SemanticallyVerifiedBlock {
             deferred_pool_balance_change: None,
             auth_data_root: Some(auth_data_root),
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         }
     }
 
@@ -818,6 +851,8 @@ impl From<Arc<Block>> for SemanticallyVerifiedBlock {
             deferred_pool_balance_change: None,
             auth_data_root: Some(auth_data_root),
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         }
     }
 }
@@ -966,6 +1001,9 @@ impl From<ContextuallyVerifiedBlock> for SemanticallyVerifiedBlock {
             )),
             auth_data_root: None,
             receipt_order: valid.receipt_order,
+            // A contextually verified block passed the leaf-proof check.
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: YugenLeafProofs::Trusted,
         }
     }
 }
@@ -981,6 +1019,8 @@ impl From<FinalizedBlock> for SemanticallyVerifiedBlock {
             deferred_pool_balance_change: finalized.deferred_pool_balance_change,
             auth_data_root: None,
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         }
     }
 }

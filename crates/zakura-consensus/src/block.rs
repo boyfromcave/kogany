@@ -859,7 +859,9 @@ where
                 // kogany (Yugen M5, Y7): the leaves' proofs, after the transaction rules and
                 // before the coinbase bound (ycash6 `yugen::ConnectBlock`'s place).
                 #[cfg(feature = "yugen")]
-                yugen::verify_leaf_proofs(&network, height, &block, state_service.clone()).await?;
+                let yugen_leaf_proofs =
+                    yugen::verify_leaf_proofs(&network, height, &block, state_service.clone())
+                        .await?;
                 // Package Y8: the bundles' proofs from the sidecar (B5, W1); the rules that read
                 // the applied masks are contextual.
                 #[cfg(feature = "yugen")]
@@ -893,6 +895,8 @@ where
                     deferred_pool_balance_change: Some(deferred_pool_balance_change),
                     auth_data_root: None,
                     receipt_order,
+                    #[cfg(feature = "yugen")]
+                    yugen_leaf_proofs,
                 };
 
                 // Return early for proposal requests.
