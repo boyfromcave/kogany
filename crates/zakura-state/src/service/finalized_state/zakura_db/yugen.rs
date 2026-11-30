@@ -201,7 +201,6 @@ fn connect_bundle(
     activation: Height,
 ) -> Result<BundleCoins, BundleApplyError> {
     let bundle = decode_bundle(transfer)?;
-    let k = kogany_yugen::caps::gross_cap(height.0, activation.0);
     let cap = kogany_yugen::caps::value_cap(height.0, activation.0);
     let at = AtBundle {
         coins,
@@ -210,7 +209,6 @@ fn connect_bundle(
     let decision = decide(
         &bundle,
         height.0,
-        k,
         cap,
         &t.pool_at(view),
         &at,
@@ -285,7 +283,7 @@ fn connect_bundle(
 /// activation.
 ///
 /// Leaves follow ycash6 `ApplyBlockInner`'s leaf rules ([`Transition::apply_leaf`], package
-/// Y7): the anchor on this chain, the nullifiers, `K`, the turnstile and `cap(h)`, in that
+/// Y7): the anchor on this chain, the nullifiers, the turnstile and `cap(h)`, in that
 /// order. Their proofs are the semantic block verifier's (M5-D4). A bundle (package Y8) is
 /// decided where it stands (ycash6 `ConnectBundleCoins` after `UpdateCoins`): its deposits
 /// see the parent chain's coins less those the block's earlier transactions and bundles spent,

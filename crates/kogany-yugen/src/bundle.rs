@@ -81,19 +81,11 @@ pub fn record_vout(r: &Record) -> Vec<(u64, Vec<u8>)> {
 }
 
 /// ycash6 `BundleFailure`: a transfer's own failure of the bundle, skipped or not, as a pure
-/// function of the transfer. B6 first, a withdrawal above the window's gross cap `K`
-/// (§13.3.5, `bad-yugen-bundle-withdrawal-above-k`); then N-D12, a record output the vault
-/// primitive or the YED module would read (`reads_output`: an act, a V- or I-shaped script),
+/// function of the transfer: N-D12, a record output the vault primitive or the YED module
+/// would read (`reads_output`: an act, a V- or I-shaped script),
 /// `bad-yugen-bundle-record-output`: neither sees record outputs, so such a payment goes by a
-/// leaf.
-pub fn failure(r: &Record, k: u64, reads_output: &dyn Fn(&[u8]) -> bool) -> Option<Reject> {
-    let vb = r.transfer.value_balance;
-    if vb > 0 && vb.unsigned_abs() > k {
-        return Some(Reject::consensus(
-            "bad-yugen-bundle-withdrawal-above-k",
-            100,
-        ));
-    }
+/// leaf. (No withdrawal is above a maximum: ycash6 `8fb8b48b7` removed B6's `K` clause.)
+pub fn failure(r: &Record, reads_output: &dyn Fn(&[u8]) -> bool) -> Option<Reject> {
     if record_vout(r)
         .iter()
         .any(|(_, script)| reads_output(script))
@@ -227,7 +219,6 @@ fn prevouts(r: &Record) -> impl Iterator<Item = Outpoint> + '_ {
 pub fn decide(
     bundle: &Bundle,
     height: u32,
-    k: u64,
     cap: u64,
     pool: &impl PoolAtBundle,
     coins: &impl DepositCoins,
@@ -241,7 +232,7 @@ pub fn decide(
     let mut asked: Vec<Outpoint> = Vec::new();
     let mut asked_at: Vec<Option<usize>> = vec![None; records.len()];
     for (j, r) in records.iter().enumerate() {
-        if failure(r, k, reads_output).is_some() {
+        if failure(r, reads_output).is_some() {
             break;
         }
         if r.transfer.value_balance >= 0 {
@@ -274,7 +265,7 @@ pub fn decide(
     let turnstile = Reject::consensus("bad-yugen-turnstile", 100);
     for (j, r) in records.iter().enumerate() {
         let t = &r.transfer;
-        if let Some(why) = failure(r, k, reads_output) {
+        if let Some(why) = failure(r, reads_output) {
             return Err(why.into());
         }
         let delta = transparent_delta(t).ok_or(turnstile)?;

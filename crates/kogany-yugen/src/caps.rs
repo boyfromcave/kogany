@@ -1,9 +1,10 @@
-//! The ratchet value cap `cap(h)` and the window's gross cap `K` (spec §13.3.5, §13.3.6; ycash6
-//! `RatchetCap`, `ValueCap`, `OutflowK`, `GrossCap` in `src/primitives/yugen.h`; N-D11), in
-//! checked `u128` arithmetic where ycashd uses `unsigned __int128`. Package Y7.
+//! The ratchet value cap `cap(h)` (spec §13.3.6; ycash6 `RatchetCap`, `ValueCap` in
+//! `src/primitives/yugen.h`; N-D11), in checked `u128` arithmetic where ycashd uses
+//! `unsigned __int128`. Package Y7.
 //!
-//! The constants are §13.3.1's provisional values, as ycash6 holds them. The K-1 parameters
-//! (`τ`, `Ks`, `M`, the maturity doubling) are package YK1's and join this module there.
+//! The constants are §13.3.1's provisional values, as ycash6 holds them. No rule bounds a
+//! withdrawal by an amount of its own (the ruling of 2026-11-30, free movement out of the pool;
+//! ycash6 `8fb8b48b7` removed `OutflowK` and `GrossCap`).
 
 /// `C0`: the cap at activation, 21,000 YEC in zatoshi.
 pub const RATCHET_C0: u64 = 2_100_000_000_000;
@@ -11,10 +12,6 @@ pub const RATCHET_C0: u64 = 2_100_000_000_000;
 pub const RATCHET_P: u32 = 103_680;
 /// `CMAX`: the cap never exceeds 64 × `C0`.
 pub const RATCHET_CMAX: u64 = 134_400_000_000_000;
-/// The outflow window, in blocks.
-pub const OUTFLOW_WINDOW: u32 = 1_152;
-/// `K` is this many thousandths of the cap at the window's start.
-pub const OUTFLOW_CAP_PERMILLE: u64 = 125;
 
 /// §13.3.6: `cap(h)` from `c0` at `h0`, doubling every `p` blocks, linear in between, never above
 /// `cmax` (no frozen mode on this line, so `h' = h`; `yugen-ref` `safety::ratchet_cap`).
@@ -54,33 +51,6 @@ pub fn value_cap(h: u32, act: u32) -> u64 {
     )
 }
 
-/// §13.3.5: `K = floor(cap(h_w) × OUTFLOW_CAP_PERMILLE / 1000)` (ycash6 `OutflowK`).
-pub fn outflow_k(cap_at_window_start: u64) -> u64 {
-    let k = u128::from(cap_at_window_start)
-        .saturating_mul(u128::from(OUTFLOW_CAP_PERMILLE))
-        .checked_div(1000)
-        .unwrap_or(0);
-    u64::try_from(k).unwrap_or(u64::MAX)
-}
-
-/// The first height of `h`'s outflow window (`act` itself at and below activation).
-pub fn window_start(h: u32, act: u32) -> u32 {
-    if h <= act {
-        return act;
-    }
-    let offset = h
-        .saturating_sub(act)
-        .checked_div(OUTFLOW_WINDOW)
-        .unwrap_or(0)
-        .saturating_mul(OUTFLOW_WINDOW);
-    act.saturating_add(offset)
-}
-
-/// The window's gross cap `K` at height `h` (ycash6 `GrossCap`).
-pub fn gross_cap(h: u32, act: u32) -> u64 {
-    outflow_k(value_cap(window_start(h, act), act))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,13 +63,7 @@ mod tests {
             value_cap(33, 32),
             RATCHET_C0 + RATCHET_C0 / u64::from(RATCHET_P)
         );
-        assert_eq!(gross_cap(33, 32), RATCHET_C0 / 8);
         assert_eq!(value_cap(32 + 64 * RATCHET_P, 32), RATCHET_CMAX);
         assert_eq!(value_cap(u32::MAX, 0), RATCHET_CMAX);
-        assert_eq!(window_start(32 + OUTFLOW_WINDOW, 32), 32 + OUTFLOW_WINDOW);
-        assert_eq!(
-            window_start(31 + 2 * OUTFLOW_WINDOW, 32),
-            32 + OUTFLOW_WINDOW
-        );
     }
 }

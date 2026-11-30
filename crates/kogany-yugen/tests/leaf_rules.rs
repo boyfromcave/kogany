@@ -1,6 +1,6 @@
 //! Package Y7: the leaf consensus rules (ycash6 `ApplyBlockInner`'s leaf path,
 //! `src/yugen/state.cpp` at `upgrade/yugen` `2e17f797b`), with the Rust counterparts of
-//! ycash6's gtests `Yugen.RatchetAndOutflowCapVectors`, `Yugen.LeafValueCapAndGrossCap` and
+//! ycash6's gtests `Yugen.RatchetAndOutflowCapVectors`, `Yugen.LeafValueCapAndFreeWithdrawal` and
 //! `Yugen.DoubleSpendBlockIsAVerdict` (testdata/yugen/CHECKLIST.md), and ycashd's order of the
 //! rules where one leaf breaks several.
 
@@ -27,8 +27,8 @@ fn u64_of(v: &serde_json::Value) -> u64 {
 }
 
 #[test]
-fn ratchet_and_outflow_cap_vectors() {
-    let (mut ratchet, mut outflow, mut windows) = (0, 0, 0);
+fn ratchet_cap_vectors() {
+    let mut ratchet = 0;
     for x in vectors("safety.json") {
         match x["kind"].as_str() {
             // No frozen mode on this line (h' = h), as ycash6 skips those vectors.
@@ -43,28 +43,10 @@ fn ratchet_and_outflow_cap_vectors() {
                 assert_eq!(cap, u64_of(&x["cap"]), "{x}");
                 ratchet += 1;
             }
-            Some("outflow-caps") => {
-                assert_eq!(
-                    caps::outflow_k(u64_of(&x["cap_at_window_start"])),
-                    u64_of(&x["k"])
-                );
-                outflow += 1;
-                if let (Some(h), Some(h0)) = (x["h"].as_u64(), x["h0"].as_u64()) {
-                    let (h, h0) = (u32::try_from(h).unwrap(), u32::try_from(h0).unwrap());
-                    let start = u32::try_from(x["window_start"].as_u64().unwrap()).unwrap();
-                    assert_eq!(caps::window_start(h, h0), start, "{x}");
-                    assert_eq!(
-                        caps::value_cap(start, h0),
-                        u64_of(&x["cap_at_window_start"])
-                    );
-                    assert_eq!(caps::gross_cap(h, h0), u64_of(&x["k"]), "{x}");
-                    windows += 1;
-                }
-            }
             _ => {}
         }
     }
-    assert!(ratchet > 0 && outflow > 0 && windows > 0);
+    assert!(ratchet > 0);
 }
 
 /// The nullifiers in the pool after the parent.
@@ -117,15 +99,13 @@ fn apply(t: &mut Transition, pool: &Pool, leaf: &Transfer) -> Result<u32, (&'sta
 const VERDICT: Class = Class::Consensus { dos: 100 };
 
 #[test]
-fn leaf_value_cap_and_gross_cap() {
+fn leaf_value_cap_and_free_withdrawal() {
     let cap = i64::try_from(caps::value_cap(ACT + 1, ACT)).unwrap();
-    let k = i64::try_from(caps::gross_cap(ACT + 1, ACT)).unwrap();
     assert_eq!(caps::value_cap(ACT, ACT), RATCHET_C0);
     assert_eq!(
         cap,
         i64::try_from(RATCHET_C0 + RATCHET_C0 / u64::from(RATCHET_P)).unwrap()
     );
-    assert_eq!(k, i64::try_from(RATCHET_C0 / 8).unwrap());
     let pool = Pool::default();
     let tip = after_activation(0);
     let reason = |l: Transfer| apply(&mut block(&tip), &pool, &l).err().map(|r| r.0);
@@ -133,19 +113,20 @@ fn leaf_value_cap_and_gross_cap() {
         reason(leaf(SLOT, 1, -(cap + 1_000_000))),
         Some("bad-yugen-value-cap")
     );
-    assert_eq!(
-        reason(leaf(SLOT, 1, k + 1)),
-        Some("bad-yugen-withdrawal-above-k")
-    );
     assert_eq!(reason(leaf(SLOT, 1, -1_000_000)), None);
-    // A deposit to exactly cap(h) passes; the withdrawal of exactly K passes over a pool that
-    // holds it and the fee.
+    // A deposit to exactly cap(h) passes.
     let fee = i64::try_from(leaf(SLOT, 1, 0).fee()).unwrap();
     assert_eq!(reason(leaf(SLOT, 1, -(cap + fee))), None);
-    let rich = after_activation(k + fee);
+    // No withdrawal is above a maximum (ycash6 `8fb8b48b7`): the whole of a 20,000 YEC pool
+    // leaves in one leaf, and one zatoshi more is the turnstile's.
+    let whole = 2_000_000_000_000;
+    let rich = after_activation(whole + fee);
+    let mut t = block(&rich);
+    assert_eq!(apply(&mut t, &pool, &leaf(SLOT, 1, whole)).err(), None);
+    assert_eq!(t.balance(), 0);
     assert_eq!(
-        apply(&mut block(&rich), &pool, &leaf(SLOT, 1, k)).err(),
-        None
+        apply(&mut block(&rich), &pool, &leaf(SLOT, 1, whole + 1)).err(),
+        Some(("bad-yugen-turnstile", VERDICT))
     );
 }
 
@@ -218,23 +199,24 @@ fn the_turnstile_pays_every_fee_from_b() {
     );
 }
 
-/// ycashd's order: anchor, nullifiers, K, turnstile, cap (one leaf breaking several rules is
+/// ycashd's order: anchor, nullifiers, turnstile, cap (one leaf breaking several rules is
 /// refused with the first).
 #[test]
 fn rules_apply_in_ycashd_order() {
-    let k = i64::try_from(caps::gross_cap(ACT + 1, ACT)).unwrap();
+    let cap = i64::try_from(caps::value_cap(ACT + 1, ACT)).unwrap();
+    let big = 1_000_000_000_000;
     let mut spent = Pool::default();
-    spent.0.insert(leaf(SLOT + 1, 1, k + 1).nf[0]);
-    spent.0.insert(leaf(SLOT, 1, k + 1).nf[0]);
+    spent.0.insert(leaf(SLOT + 1, 1, big).nf[0]);
+    spent.0.insert(leaf(SLOT, 1, big).nf[0]);
     let poor = after_activation(0);
     let first = |slot: u8, vb: i64, pool: &Pool| {
         apply(&mut block(&poor), pool, &leaf(slot, 1, vb))
             .unwrap_err()
             .0
     };
-    assert_eq!(first(SLOT + 1, k + 1, &spent), "bad-yugen-anchor");
-    assert_eq!(first(SLOT, k + 1, &spent), "bad-yugen-nullifier-spent");
+    assert_eq!(first(SLOT + 1, big, &spent), "bad-yugen-anchor");
+    assert_eq!(first(SLOT, big, &spent), "bad-yugen-nullifier-spent");
     let pool = Pool::default();
-    assert_eq!(first(SLOT, k + 1, &pool), "bad-yugen-withdrawal-above-k");
-    assert_eq!(first(SLOT, k, &pool), "bad-yugen-turnstile");
+    assert_eq!(first(SLOT, big, &pool), "bad-yugen-turnstile");
+    assert_eq!(first(SLOT, -(cap + 1_000_000), &pool), "bad-yugen-value-cap");
 }

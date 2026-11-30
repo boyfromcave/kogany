@@ -415,7 +415,7 @@ fn decide_with(
     b: &Bundle,
     tracked: impl Fn(&Outpoint) -> bool,
 ) -> Result<bundle::Decision, DecideError> {
-    bundle::decide(b, H, K, CAP, w, w, &no_module_outputs, &unlocked, |asked| {
+    bundle::decide(b, H, CAP, w, w, &no_module_outputs, &unlocked, |asked| {
         w.asked.borrow_mut().push(asked.to_vec());
         ModuleAnswer::Known(asked.iter().map(&tracked).collect())
     })
@@ -473,13 +473,13 @@ fn an_unknown_module_answer_is_a_fault_unless_the_deposit_is_skipped() {
     let mut w = world();
     let b = of(vec![deposit(1, 3_000_000_000, &[op(1)], &[])]);
     let unknown = |w: &World, b: &Bundle| {
-        bundle::decide(b, H, K, CAP, w, w, &no_module_outputs, &unlocked, |_| {
+        bundle::decide(b, H, CAP, w, w, &no_module_outputs, &unlocked, |_| {
             ModuleAnswer::Unknown
         })
     };
     assert_eq!(unknown(&w, &b), Err(DecideError::ModuleUnknown));
     // A short answer is no answer.
-    let short = bundle::decide(&b, H, K, CAP, &w, &w, &no_module_outputs, &unlocked, |_| {
+    let short = bundle::decide(&b, H, CAP, &w, &w, &no_module_outputs, &unlocked, |_| {
         ModuleAnswer::Known(Vec::new())
     });
     assert_eq!(short, Err(DecideError::ModuleUnknown));
@@ -499,7 +499,7 @@ fn the_pre_scan_stops_at_a_failing_transfer() {
         withdrawal(3, &[(1_000, act)]),
         deposit(2, 2_000_000_000, &[op(2)], &[]),
     ]);
-    let r = bundle::decide(&b, H, K, CAP, &w, &w, &reads, &unlocked, |asked| {
+    let r = bundle::decide(&b, H, CAP, &w, &w, &reads, &unlocked, |asked| {
         w.asked.borrow_mut().push(asked.to_vec());
         ModuleAnswer::Known(vec![false; asked.len()])
     });
@@ -511,13 +511,12 @@ fn the_pre_scan_stops_at_a_failing_transfer() {
         other => panic!("refused: {other:?}"),
     }
     assert_eq!(*w.asked.borrow(), vec![vec![op(1)]]);
-    // A withdrawal above K fails the bundle the same way.
-    let big = of(vec![withdrawal(3, &[(K + 1, &P2PKH)])]);
-    match decide_with(&w, &big, |_| false) {
-        Err(DecideError::Rejected(r)) => {
-            assert_eq!(r.reason, "bad-yugen-bundle-withdrawal-above-k")
-        }
-        other => panic!("refused: {other:?}"),
+    // No withdrawal is above a maximum (ycash6 `8fb8b48b7`): one of the old `K` plus one and
+    // one of a thousand times it are decided as any other (the turnstile is the transition's).
+    for amount in [K + 1, 1_000 * K] {
+        let big = of(vec![withdrawal(3, &[(amount, &P2PKH)])]);
+        let d = decide_with(&w, &big, |_| false).expect("no maximum");
+        assert_eq!(d.applied, vec![true]);
     }
 }
 
@@ -677,9 +676,8 @@ fn bundle_rules_connect_vectors() {
             })
             .collect();
         let b = of(records);
-        let k = num(&x["env"]["k"]);
         let cap = num(&x["env"]["cap"]);
-        let got = bundle::decide(&b, h, k, cap, &w, &w, &no_module_outputs, &unlocked, |a| {
+        let got = bundle::decide(&b, h, cap, &w, &w, &no_module_outputs, &unlocked, |a| {
             ModuleAnswer::Known(vec![false; a.len()])
         })
         .map_err(|e| format!("{e:?}"))

@@ -325,18 +325,13 @@ impl Transition {
     /// 1. §8.2: the anchor slot resolves at this height and the chain has the anchor block's
     ///    record (`anchor_on_chain`), else `bad-yugen-anchor`;
     /// 2. no nullifier is in the pool or earlier in the block, `bad-yugen-nullifier-spent`;
-    /// 3. §13.3.5: a withdrawal is at most the window's gross cap `K`,
-    ///    `bad-yugen-withdrawal-above-k`;
-    /// 4. §13.3.2: `B` falls by the value balance plus the fee and stays in `[0, MAX_MONEY]`,
-    ///    `bad-yugen-turnstile`;
-    /// 5. §13.3.6: after a deposit `B` is at most `cap(h)`, `bad-yugen-value-cap`.
+    /// 3. §13.3.2: `B` falls by the value balance plus the fee and stays in `[0, MAX_MONEY]`,
+    ///    `bad-yugen-turnstile` (the only bound on a withdrawal);
+    /// 4. §13.3.6: after a deposit `B` is at most `cap(h)`, `bad-yugen-value-cap`.
     ///
     /// Every refusal is a verdict (DoS 100). The proofs are verified in the semantic block
     /// verifier (M5-D4), against the anchor this rule confirms. Returns the resolved anchor
     /// height.
-    ///
-    /// K-1 (package YK1, ycash6 WP-1 `ClassifyAndLock`): a withdrawal's outputs are classified
-    /// and locked right after this returns, by its caller, with the same `K`.
     pub fn apply_leaf(
         &mut self,
         view: &impl PoolRead,
@@ -354,9 +349,6 @@ impl Transition {
             }
         }
         let vb = t.value_balance;
-        if vb > 0 && vb.unsigned_abs() > crate::caps::gross_cap(height, self.activation) {
-            return Err(Reject::consensus("bad-yugen-withdrawal-above-k", 100));
-        }
         let delta = crate::leaf::transparent_delta(t)
             .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
         let after = self
@@ -404,12 +396,11 @@ impl Transition {
     ///    holds, else `bad-yugen-bundle-anchor`; the entry names that record's root, the
     ///    registry root and that block's hash (`anchor`: the chain's root after and block hash
     ///    at an anchor height), else `bad-yugen-bundle-anchor-root`;
-    /// 2. B6: no withdrawal above `K`, `bad-yugen-bundle-withdrawal-above-k`;
-    /// 3. per transfer in list order: S1 again over the pool and the block so far, which must
+    /// 2. per transfer in list order: S1 again over the pool and the block so far, which must
     ///    agree with the decision; an applied transfer's nullifiers and commitments join and
     ///    `B` falls by its value balance plus its fee (`bad-yugen-turnstile`); an applied
     ///    deposit leaves `B` at most `cap(h)` (S3 agreement);
-    /// 4. at least one transfer applied, `bad-yugen-bundle-none-applied`.
+    /// 3. at least one transfer applied, `bad-yugen-bundle-none-applied`.
     ///
     /// A decision that disagrees is a node fault ([`BundleApplyError::State`], ycashd's
     /// `yugen-bundle-coins` errors), never a verdict. The mask is recorded (B9). Returns the
@@ -433,13 +424,6 @@ impl Transition {
                 return Err(Reject::consensus("bad-yugen-bundle-anchor-root", 100).into());
             }
             heights.extend(ha);
-        }
-        let k = crate::caps::gross_cap(height, self.activation);
-        if b.records
-            .iter()
-            .any(|r| r.transfer.value_balance > 0 && r.transfer.value_balance.unsigned_abs() > k)
-        {
-            return Err(Reject::consensus("bad-yugen-bundle-withdrawal-above-k", 100).into());
         }
         if decision.applied.len() != b.records.len() {
             return Err(BundleApplyError::State("yugen-bundle-coins: mask length"));

@@ -11,7 +11,7 @@
 //! - [`leaf`], [`envelope`]: the structural leaf and envelope rules (Y3).
 //! - [`reject`]: a refusal's reason and class (verdict or corruption possible, M5-D7).
 //! - [`weight`]: W3 (Y4) and W5 (Y8); W2 is the stock block size limit.
-//! - [`caps`]: the ratchet value cap and the window's gross cap (Y7).
+//! - [`caps`]: the value cap (Y7).
 //! - [`bundle`]: bundle decoding and the B0 – B9 decisions (Y8).
 //! - [`tree`]: the incremental note-tree frontier (Y6, M5-D6).
 //! - [`state`]: the pool state, its stored forms and a block's transition (Y6, M5-D5).
