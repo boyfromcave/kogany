@@ -208,3 +208,136 @@ fn intra_block_self_spend_chain_in_finalized_state() {
         "received counts the existing V plus two intra-block credits of V",
     );
 }
+
+/// The finalized writer's balance pass takes an applied bundle's coin moves: its deposit spends
+/// a coin of an indexed address and its record output pays an address the state has never seen
+/// (the checkpoint-sync panic "address must be in address_balances after the balance update
+/// pass" at the first block with a bundle).
+#[cfg(feature = "yugen")]
+#[test]
+fn applied_bundle_coins_in_finalized_balance_pass() {
+    use crate::service::finalized_state::zakura_db::yugen::{BlockTransition, BundleCoins};
+
+    let _init_guard = zakura_test::init();
+
+    let network = Network::Mainnet;
+    let height = Height(1);
+    let depositor = Address::from_script_hash(NetworkKind::Mainnet, [0x42; 20]);
+    let recipient = Address::from_script_hash(NetworkKind::Mainnet, [0x43; 20]);
+    let coin = Amount::<NonNegative>::try_from(5_000).expect("valid amount");
+    let deposit = Amount::<NonNegative>::try_from(2_000).expect("valid amount");
+    let withdrawal = Amount::<NonNegative>::try_from(700).expect("valid amount");
+
+    // The bundle transaction itself moves no transparent coins.
+    let bundle_tx = Arc::new(Transaction::V1 {
+        inputs: vec![],
+        outputs: vec![],
+        lock_time: LockTime::unlocked(),
+    });
+    let bundle_txid = bundle_tx.hash();
+    let header: block::Header = zakura_test::vectors::DUMMY_HEADER
+        .as_slice()
+        .zcash_deserialize_into()
+        .expect("DUMMY_HEADER deserializes");
+    let block = Arc::new(Block {
+        header: Arc::new(header),
+        transactions: vec![bundle_tx],
+        yugen_proofs: Default::default(),
+    });
+    let transaction_hashes: Arc<[_]> = block.transactions.iter().map(|tx| tx.hash()).collect();
+
+    let existing_outpoint = OutPoint {
+        hash: transaction::Hash([0x00; 32]),
+        index: 0,
+    };
+    let existing_location = OutputLocation::from_usize(Height(0), 0, 0);
+    let existing_utxo =
+        transparent::Utxo::new(Output::new(deposit, depositor.script()), Height(0), false);
+    let record_outpoint = OutPoint {
+        hash: bundle_txid,
+        index: 0,
+    };
+    let record_location = OutputLocation::from_usize(height, 0, 0);
+    let record_utxo =
+        transparent::OrderedUtxo::new(Output::new(withdrawal, recipient.script()), height, 0);
+
+    let semantically_verified = SemanticallyVerifiedBlock {
+        block: block.clone(),
+        hash: block::Hash([0x00; 32]),
+        height,
+        new_outputs: HashMap::from([(record_outpoint, record_utxo.clone())]),
+        transaction_hashes,
+        deferred_pool_balance_change: None,
+        auth_data_root: None,
+        receipt_order: None,
+        yugen_leaf_proofs: Default::default(),
+    };
+    let mut finalized = FinalizedBlock::from_checkpoint_verified(
+        CheckpointVerifiedBlock(semantically_verified),
+        Treestate::default(),
+    );
+    finalized.yugen = Some(Arc::new(BlockTransition {
+        yugen: None,
+        bundles: vec![BundleCoins {
+            txid: bundle_txid,
+            tx_index: 0,
+            applied: vec![true, true],
+            anchor_heights: vec![],
+            created: vec![(record_outpoint, record_utxo.clone())],
+            spent: vec![(
+                existing_outpoint,
+                transparent::OrderedUtxo::new(existing_utxo.output.clone(), Height(0), 0),
+                vec![],
+            )],
+            skipped_fees: 0,
+            transparent_delta: i64::from(withdrawal) - i64::from(deposit),
+        }],
+        skipped: vec![],
+    }));
+
+    let new_outputs_by_out_loc = BTreeMap::from([(record_location, record_utxo.utxo)]);
+    let spent_utxos_by_outpoint = HashMap::from([(existing_outpoint, existing_utxo.clone())]);
+    let spent_utxos_by_out_loc = BTreeMap::from([(existing_location, existing_utxo)]);
+
+    // As `write_block` reads it: the depositor is indexed, the recipient is new.
+    let mut depositor_abl = AddressBalanceLocation::new(existing_location);
+    *depositor_abl.balance_mut() = coin;
+    *depositor_abl.received_mut() = u64::from(coin);
+    let address_balances =
+        AddressBalanceLocationUpdates::Insert(HashMap::from([(depositor, depositor_abl)]));
+
+    let zakura_db = new_ephemeral_zakura_db(&network);
+    let mut batch = DiskWriteBatch::new();
+    batch.prepare_transparent_transaction_batch(
+        &zakura_db,
+        &network,
+        &finalized,
+        &new_outputs_by_out_loc,
+        &spent_utxos_by_outpoint,
+        &spent_utxos_by_out_loc,
+        #[cfg(feature = "indexer")]
+        &HashMap::new(),
+        address_balances,
+        false,
+    );
+    zakura_db
+        .write_batch(batch)
+        .expect("ephemeral db accepts the batch");
+
+    let balance = |address| {
+        zakura_db
+            .address_balance(address)
+            .expect("indexed databases answer address balance queries")
+            .expect("address balance is present after writing the batch")
+    };
+    assert_eq!(
+        balance(&depositor),
+        ((coin - deposit).expect("no underflow"), u64::from(coin)),
+        "the deposit's spend is debited",
+    );
+    assert_eq!(
+        balance(&recipient),
+        (withdrawal, u64::from(withdrawal)),
+        "the record output is credited",
+    );
+}
