@@ -53,6 +53,66 @@ pub fn check_weight(
     })
 }
 
+/// Whether the Merkle tree over `hashes` pairs two equal nodes at some level (ycash6
+/// `ComputeMerkleRoot`'s `mutated`, the CVE-2012-2459 flag).
+fn merkle_mutated(hashes: &[zakura_chain::transaction::Hash]) -> bool {
+    use std::io::Write;
+    let mut level: Vec<[u8; 32]> = hashes.iter().map(|h| h.0).collect();
+    let mut mutated = false;
+    while level.len() > 1 {
+        mutated |= level.chunks_exact(2).any(|pair| pair[0] == pair[1]);
+        level = level
+            .chunks(2)
+            .map(|pair| {
+                let mut w = zakura_chain::serialization::sha256d::Writer::default();
+                for node in [pair.first(), pair.last()].into_iter().flatten() {
+                    w.write_all(node).expect("hashing never fails");
+                }
+                w.finish()
+            })
+            .collect();
+    }
+    mutated
+}
+
+/// §15.6 rule B1b clause (a) (SPEC-234) where Zakura's duplicate-transaction check stands: the
+/// refusal of a block at `height` whose transactions repeat a txid, `stock` being that check's.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd refuses a block whose Merkle tree pairs two
+/// equal nodes in `CheckBlock` (`bad-txns-duplicate`, the body may be corrupt); any other
+/// repeated transaction reaches `ConnectBlock`, where a bundle's second copy is refused first
+/// thing in `ConnectBundleCoins` (`bad-yugen-bundle-duplicate`, DoS 100; ycash6
+/// `src/main.cpp:6206-6210`, `src/yugen/state.cpp:591-596` at `b5/free-movement`). Zakura
+/// refuses every repeated txid here, before the state sees the block, so the state's B1b test
+/// never meets the same-block case. So the adaptation is ycashd's reason at this place: from
+/// Yugen's activation, when the tree is not mutated and the first repeated transaction is a
+/// bundle. The verdict is Zakura's own either way. Rung: no new rule, a reject reason.
+pub fn duplicate_reason(
+    network: &Network,
+    height: zakura_chain::block::Height,
+    block: &Block,
+    hashes: &[zakura_chain::transaction::Hash],
+    stock: BlockError,
+) -> BlockError {
+    if !matches!(stock, BlockError::DuplicateTransaction)
+        || !network.is_yugen_active(height)
+        || merkle_mutated(hashes)
+    {
+        return stock;
+    }
+    let repeated = (0..hashes.len()).find(|&i| hashes[..i].contains(&hashes[i]));
+    match repeated.and_then(|i| block.transactions.get(i)) {
+        Some(tx) if tx.is_yugen_bundle() => {
+            BlockError::Transaction(TransactionError::YugenRejected {
+                reason: "bad-yugen-bundle-duplicate",
+                score: 100,
+                corruption_possible: false,
+            })
+        }
+        _ => stock,
+    }
+}
+
 /// kogany (Yugen M5, plan §2.12): the node's `[yugen]` configuration section, ycashd's
 /// `-yugenbplan`, `-yugenverifytimeout`, `-yugenmempoolverifytimeout`, `-yugenpeerverifyrate`
 /// and the regtest-only `-yugenteststubproofs`, with ycashd's defaults (ycash6 `src/init.cpp:
@@ -739,5 +799,80 @@ mod tests {
             outcome(verify_bundle_proofs(&network, Height(31), &stripped).await),
             None
         );
+    }
+
+    /// Rule B1b clause (a) at the duplicate-transaction check: `[coinbase, T, T]` with `T` a
+    /// bundle is `bad-yugen-bundle-duplicate` (a verdict, DoS 100) as on ycashd; a block whose
+    /// Merkle tree is mutated (`[.., T, T]` paired), a repeated leaf and a block before Yugen
+    /// keep Zakura's reason.
+    #[test]
+    fn a_bundle_twice_in_a_block_is_refused_with_ycashds_reason() {
+        let network = network();
+        let block = vector_block();
+        let bundle = block
+            .transactions
+            .iter()
+            .find(|tx| tx.is_yugen_bundle())
+            .expect("a bundle")
+            .clone();
+        let leaf = block
+            .transactions
+            .iter()
+            .find(|tx| tx.is_yugen() && !tx.is_yugen_bundle())
+            .expect("a leaf")
+            .clone();
+        let coinbase = block.transactions[0].clone();
+        let reason = |txs: Vec<std::sync::Arc<Transaction>>, height: u32| {
+            let hashes: Vec<_> = txs.iter().map(|tx| tx.hash()).collect();
+            let mut b = block.clone();
+            b.transactions = txs;
+            match duplicate_reason(
+                &network,
+                Height(height),
+                &b,
+                &hashes,
+                BlockError::DuplicateTransaction,
+            ) {
+                BlockError::DuplicateTransaction => "stock",
+                BlockError::Transaction(TransactionError::YugenRejected {
+                    reason,
+                    score: 100,
+                    corruption_possible: false,
+                }) => reason,
+                other => panic!("unexpected: {other}"),
+            }
+        };
+        let twice = vec![coinbase.clone(), bundle.clone(), bundle.clone()];
+        assert_eq!(reason(twice.clone(), 40), "bad-yugen-bundle-duplicate");
+        assert_eq!(reason(twice, 31), "stock");
+        // (leaf, T), (T, T): the second pair is two equal nodes, ycashd's `bad-txns-duplicate`.
+        assert_eq!(
+            reason(
+                vec![
+                    coinbase.clone(),
+                    leaf.clone(),
+                    bundle.clone(),
+                    bundle.clone()
+                ],
+                40
+            ),
+            "stock"
+        );
+        // The first repeated transaction is a leaf.
+        assert_eq!(
+            reason(vec![coinbase.clone(), leaf.clone(), leaf.clone()], 40),
+            "stock"
+        );
+        // Another error is never rewritten.
+        assert!(matches!(
+            duplicate_reason(
+                &network,
+                Height(40),
+                &block,
+                &[],
+                BlockError::NoTransactions
+            ),
+            BlockError::NoTransactions
+        ));
     }
 }

@@ -569,7 +569,13 @@ where
                 let transaction_hashes: Arc<[_]> =
                     block.transactions.iter().map(|t| t.hash()).collect();
 
-                check::merkle_root_validity(&network, &block, &transaction_hashes)?;
+                let merkle = check::merkle_root_validity(&network, &block, &transaction_hashes);
+                // kogany (Yugen, rule B1b clause (a)): ycashd's reason for a repeated bundle.
+                #[cfg(feature = "yugen")]
+                let merkle = merkle.map_err(|stock| {
+                    yugen::duplicate_reason(&network, height, &block, &transaction_hashes, stock)
+                });
+                merkle?;
 
                 // kogany (Yugen M5, Y4): W3, the block with its proof sidecar.
                 #[cfg(feature = "yugen")]
