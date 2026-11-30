@@ -575,7 +575,7 @@ pub(crate) fn merkle_mutated(hashes: &[transaction::Hash]) -> bool {
     let mut level: Vec<[u8; 32]> = hashes.iter().map(|h| h.0).collect();
     let mut mutated = false;
     while level.len() > 1 {
-        mutated |= level.chunks_exact(2).any(|pair| pair[0] == pair[1]);
+        mutated |= level.as_chunks::<2>().0.iter().any(|[a, b]| a == b);
         level = level
             .chunks(2)
             .map(|pair| {
