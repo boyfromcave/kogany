@@ -42,6 +42,8 @@ pub(crate) mod add_transparent_pools;
 pub(crate) mod add_vault_state;
 #[cfg(feature = "yugen")]
 pub(crate) mod add_yugen_state;
+#[cfg(feature = "yugen")]
+pub(crate) mod yugen_free_movement;
 // kogany (W5-e)
 pub(crate) mod add_yed_state;
 pub(crate) mod block_info_and_address_received;
@@ -187,6 +189,9 @@ fn ycash_format_upgrades() -> Vec<Box<dyn DiskFormatUpgrade>> {
     return vec![
         Box::new(add_transparent_pools::Upgrade),
         Box::new(add_yugen_state::Upgrade),
+        // kogany (Yugen, beta5): 30.8.0, the free-movement rule set: a database holding Yugen
+        // pool state written under the earlier rules (30.4.0 to 30.7.0) is refused (resync).
+        Box::new(yugen_free_movement::Upgrade),
     ];
     #[cfg(all(feature = "ycash", not(feature = "yugen")))]
     return vec![Box::new(add_transparent_pools::Upgrade)];
@@ -1190,12 +1195,15 @@ fn vct_format_changes_include_root_auth_metadata_updates() {
     // kogany (Yugen M5, Y6): + 30.4.0 in the `yugen` build, the Yugen pool state.
     assert_eq!(
         upgrades.len(),
-        11 + usize::from(cfg!(feature = "ycash")) + usize::from(cfg!(feature = "yugen"))
+        11 + usize::from(cfg!(feature = "ycash")) + 2 * usize::from(cfg!(feature = "yugen"))
     );
     #[cfg(feature = "ycash")]
     assert_eq!(upgrades[11].version(), Version::new(30, 3, 0));
     #[cfg(feature = "yugen")]
     assert_eq!(upgrades[12].version(), Version::new(30, 4, 0));
+    // kogany (Yugen, beta5): + 30.8.0, the free-movement rule set (5 to 7 were record builds').
+    #[cfg(feature = "yugen")]
+    assert_eq!(upgrades[13].version(), Version::new(30, 8, 0));
     assert_eq!(upgrades[0].version(), Version::new(28, 0, 0));
     assert_eq!(upgrades[1].version(), Version::new(28, 0, 1));
     assert_eq!(upgrades[2].version(), Version::new(28, 0, 2));

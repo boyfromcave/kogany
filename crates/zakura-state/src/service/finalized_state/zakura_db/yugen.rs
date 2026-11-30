@@ -622,6 +622,15 @@ impl DiskWriteBatch {
         }
     }
 
+    /// Writes `tip` as the pool tip (tests of the format upgrades).
+    #[cfg(test)]
+    pub fn put_yugen_tip_for_tests(&mut self, zakura_db: &ZakuraDb, tip: &PoolTip) {
+        let _ = zakura_db
+            .yugen_cf(YUGEN_POOL)
+            .with_batch_for_writing(self)
+            .zs_insert(&raw(TIP_KEY), &raw(tip.encode()));
+    }
+
     /// Adds a computed block transition's writes to this batch.
     pub fn prepare_yugen_block_batch(&mut self, zakura_db: &ZakuraDb, yugen: &YugenBlock) {
         let height = yugen.height();
