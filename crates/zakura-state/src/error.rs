@@ -855,7 +855,7 @@ pub enum ValidateContextError {
     },
 
     // kogany (Yugen): a Yugen refusal that is not a verdict on the block: the pool state could
-    // not take the block (`yugen-state-unavailable: …`), or a refusal of class
+    // not take the block (`yugen-verifier-failed`, `yugen-verifier-gave-up`), or a refusal of class
     // `kogany_yugen::reject::Class::CorruptionPossible` (a fault of this node's bundle helper, a
     // proof-dependent refusal). ycash6 returns `state.Error` there: no peer score, the block is
     // not marked failed and is tried again.
@@ -1463,7 +1463,7 @@ mod tests {
     #[test]
     fn a_yugen_node_fault_is_unscored_and_retryable() {
         let fault = ValidateContextError::YugenNotAVerdict {
-            reason: "yugen-state-unavailable: missing parent".to_owned(),
+            reason: "yugen-verifier-failed".to_owned(),
             height: block::Height(40),
             hash: block::Hash([0; 32]),
         };

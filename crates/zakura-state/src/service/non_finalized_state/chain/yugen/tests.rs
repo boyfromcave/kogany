@@ -516,14 +516,42 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
         hash_at(ACTIVATION + 5, 1),
         block_of(vec![leaf("leaf-deposit", 1, ACTIVATION + 5)]),
     );
-    let fault = block_yugen_delta(&network, &chain, &db, &semantic(&orphaned))
-        .expect_err("the pool state is unavailable");
-    match &fault {
-        ValidateContextError::YugenNotAVerdict { reason, .. } => {
-            assert!(reason.starts_with("yugen-state-unavailable: "), "{reason}")
+    let fault_reason = |b: &(Height, block::Hash, Arc<Block>)| {
+        let fault = block_yugen_delta(&network, &chain, &db, &semantic(b))
+            .expect_err("the pool state is unavailable");
+        // Never a verdict: retryable, the block's hash is not marked invalid.
+        assert!(matches!(
+            fault.body_verification_class(),
+            zakura_header_chain::BodyVerificationClass::Retryable(_)
+        ));
+        match fault {
+            ValidateContextError::YugenNotAVerdict { reason, .. } => reason,
+            other => panic!("a verdict: {other:?}"),
         }
-        other => panic!("a verdict: {other:?}"),
+    };
+    // ycash6 `yugen::NodeFault`: `yugen-verifier-failed`, and from the fifth failure of the
+    // same body `yugen-verifier-gave-up`; still no verdict.
+    for _ in 1..crate::service::yugen::NODE_FAULT_TRIES_MAX {
+        assert_eq!(fault_reason(&orphaned), "yugen-verifier-failed");
     }
+    assert_eq!(fault_reason(&orphaned), "yugen-verifier-gave-up");
+    assert_eq!(fault_reason(&orphaned), "yugen-verifier-gave-up");
+    // The count is the body's, not the block hash's: the same hash delivered with other proof
+    // bytes (which no hash covers) starts again, so an honest copy is never given up on
+    // because of another delivery.
+    let mut other_proofs = (*orphaned.2).clone();
+    let mut leaf_tx = (*other_proofs.transactions[0]).clone();
+    if let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut leaf_tx
+    {
+        field.proof_a.push(0xff);
+    }
+    assert_eq!(leaf_tx.hash(), other_proofs.transactions[0].hash());
+    other_proofs.transactions[0] = Arc::new(leaf_tx);
+    let other_delivery = (orphaned.0, orphaned.1, Arc::new(other_proofs));
+    assert_eq!(fault_reason(&other_delivery), "yugen-verifier-failed");
+    assert_eq!(fault_reason(&orphaned), "yugen-verifier-gave-up");
 
     // With the state available the same kind of block gets its verdict.
     let mut chain = empty_chain(&network);
@@ -546,6 +574,43 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
         }
         other => panic!("not a verdict: {other:?}"),
     }
+
+    // TEST ONLY, regtest (`yugen.test_connect_faults`, ycash6 `-yugentestfault`): the next
+    // block finds the state unavailable, a node fault and no verdict; tried again, the same
+    // block connects.
+    let good = (
+        Height(ACTIVATION + 2),
+        hash_at(ACTIVATION + 2, 1),
+        block_of(vec![leaf("leaf-deposit", 7, ACTIVATION + 2)]),
+    );
+    crate::service::yugen::set_yugen_test_connect_faults(1);
+    match block_yugen_delta(&network, &chain, &db, &semantic(&good)) {
+        Err(ValidateContextError::YugenNotAVerdict { reason, .. }) => {
+            assert_eq!(reason, "yugen-verifier-failed")
+        }
+        other => panic!("not a node fault: {other:?}"),
+    }
+    let delta = block_yugen_delta(&network, &chain, &db, &semantic(&good)).expect("connects");
+    chain.update_chain_tip_with(&delta).expect("pushes");
+    assert_eq!(
+        ChainYugenView {
+            chain: &chain,
+            db: &db
+        }
+        .tip()
+        .expect("a pool tip")
+        .height,
+        ACTIVATION + 2
+    );
+    // Before Yugen's activation no fault is taken.
+    crate::service::yugen::set_yugen_test_connect_faults(1);
+    let early = (
+        Height(ACTIVATION - 2),
+        hash_at(ACTIVATION - 2, 1),
+        block_of(Vec::new()),
+    );
+    assert!(block_yugen_delta(&network, &empty_chain(&network), &db, &semantic(&early)).is_ok());
+    crate::service::yugen::set_yugen_test_connect_faults(0);
 }
 
 #[test]
@@ -1253,10 +1318,67 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
         let mut wrong = run.clone();
         wrong.last_mut().unwrap().1 = last.1 + 1;
         assert_eq!(
-            check(good, coinbase_with(&wrong), true),
+            check(good.clone(), coinbase_with(&wrong), true),
             Err("bad-yugen-coinbase-record-output")
         );
     }
+
+    // A late refusal (ycash6 addendum A-3, `yugen_bundle_once.py`'s `bad-cb-amount` case): the
+    // bundle's deposit is skipped (its coins are not there, S2), so its fee is not the
+    // block's; a coinbase that claims too much is refused after the block's Yugen transition
+    // was computed. The transition is a value until the block is pushed: the chain's pool
+    // state is where it was, and the same bundle then connects under an honest coinbase.
+    let attempt = |coinbase: Arc<Transaction>| -> Result<YugenDelta, &'static str> {
+        let mut block = (*block_of(vec![coinbase, good.clone()])).clone();
+        block.yugen_proofs = YugenSidecar {
+            entries: vec![YugenProofEntry {
+                txid: good.hash(),
+                proofs: vec![vec![1; 40], vec![2; 40]],
+            }],
+        };
+        let block = Arc::new(block);
+        let b = (Height(h), hash_at(h, 3), block.clone());
+        let t = transition(&network, &empty, &chain, &TestCoins::default(), &b, true)
+            .expect("the other transfers apply");
+        assert!(t.bundles[0].skipped_fees > 0);
+        let semantic = SemanticallyVerifiedBlock {
+            block: block.clone(),
+            hash: b.1,
+            height: b.0,
+            new_outputs: Default::default(),
+            transaction_hashes: hashes(&block).into(),
+            deferred_pool_balance_change: None,
+            auth_data_root: None,
+            receipt_order: None,
+        };
+        let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
+            &network,
+            semantic,
+            Default::default(),
+        )
+        .expect("the value balance computes");
+        crate::service::check::yugen::bundle_block_rules(&network, &contextual, &t.bundles)
+            .map_err(|r| {
+                assert!(r.is_verdict());
+                r.reason
+            })?;
+        Ok(YugenDelta(t.yugen.map(Arc::new), Arc::new(t.bundles)))
+    };
+    let tip = |chain: &Chain| ChainYugenView { chain, db: &empty }.tip();
+    let before = tip(&chain);
+    let greedy = {
+        let mut coinbase = (*coinbase_with(&run)).clone();
+        let first = &mut coinbase.outputs_mut()[0];
+        first.value = (first.value + Amount::try_from(1_000_000_000i64).unwrap()).unwrap();
+        Arc::new(coinbase)
+    };
+    assert_eq!(attempt(greedy).err(), Some("bad-cb-amount"));
+    assert_eq!(tip(&chain), before);
+    let delta = attempt(coinbase_with(&run)).expect("an honest coinbase");
+    let mut connected = chain.clone();
+    connected.update_chain_tip_with(&delta).expect("pushes");
+    assert_eq!(tip(&connected).expect("a pool tip").height, h);
+    assert_ne!(tip(&connected), before);
 }
 
 // Package Y9: the mempool's pool rules over a chain (`trial_over`, ycash6 `PreCheckMempoolTx`
@@ -1643,4 +1765,93 @@ fn rule_b1b_reads_its_window_once_a_block() {
     assert!(none < window, "{none}");
     assert!(one >= window && one < window + 8, "{one}");
     assert!(two - one < 8, "{one} {two}");
+}
+
+/// ycash6 addendum A-3b: the mempool's sweep after a block connects reads the pool state
+/// after that block, not its parent's. The mempool asks the state for the stale transactions
+/// (`ReadRequest::YugenStale`, answered by `stale_in_pool` over the best chain, which is
+/// `stale_over` with the pool balance and the next height of that chain's tip): over the
+/// chain with the new block, a pooled copy of a leaf the block mined is stale (its nullifiers
+/// are spent) and a pooled deposit that fitted the cap before the block no longer does; over
+/// the parent chain neither is.
+#[test]
+fn the_sweep_after_a_block_reads_the_state_after_it() {
+    use crate::service::yugen::stale_over;
+    let _init_guard = zakura_test::init();
+    let deposit = -delta_of(&leaf("leaf-deposit", 1, ACTIVATION + 1));
+    // Room for one of the vector's leaf deposits, not for two.
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            vault: Some(16),
+            yugen: Some(ACTIVATION),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        yugen_test_value_cap: Some(vec![(0, deposit + deposit / 2)]),
+        ..Default::default()
+    });
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let mut chain = empty_chain(&network);
+    for h in ACTIVATION - 1..ACTIVATION + 20 {
+        push(
+            &network,
+            &db,
+            &mut chain,
+            &(Height(h), hash_at(h, 1), block_of(Vec::new())),
+        );
+    }
+    let h = ACTIVATION + 20;
+    let (mined, pooled) = (
+        leaf("leaf-deposit", 1, h + 1),
+        leaf("leaf-deposit", 2, h + 1),
+    );
+    // `stale_in_pool` over a chain: the pool balance and the next height are its tip's.
+    let sweep = |chain: &Chain| -> Vec<bool> {
+        let view = ChainYugenView { chain, db: &db };
+        let tip = view.tip().expect("a pool tip");
+        [&mined, &pooled]
+            .iter()
+            .map(|tx| {
+                stale_over(
+                    &network,
+                    &view,
+                    &NoCoins,
+                    tip.balance,
+                    Height(tip.height + 1),
+                    None,
+                    tx,
+                )
+            })
+            .collect()
+    };
+    assert_eq!(sweep(&chain), [false, false], "before the block");
+
+    // The block at `h` mines one of them.
+    let mut block_tx = (*leaf("leaf-deposit", 1, h)).clone();
+    if let (
+        Transaction::V4 {
+            yugen: Some(field), ..
+        },
+        Some(pooled_field),
+    ) = (&mut block_tx, mined.yugen())
+    {
+        // The same nullifiers as the pooled copy.
+        field.transfer = pooled_field.transfer.clone();
+    }
+    push(
+        &network,
+        &db,
+        &mut chain,
+        &(Height(h), hash_at(h, 1), block_of(vec![Arc::new(block_tx)])),
+    );
+    assert_eq!(
+        sweep(&chain),
+        [true, true],
+        "the spent nullifiers and the filled cap"
+    );
 }

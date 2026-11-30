@@ -58,6 +58,29 @@ pub fn block_yugen_delta(
     db: &ZakuraDb,
     block: &SemanticallyVerifiedBlock,
 ) -> Result<YugenDelta, ValidateContextError> {
+    let node_fault = |why: &str| {
+        let reason = crate::service::yugen::yugen_node_fault(
+            crate::service::yugen::yugen_body_key(block.hash, &block.block),
+        );
+        tracing::error!(
+            height = ?block.height,
+            hash = %block.hash,
+            error = %why,
+            reason,
+            "the Yugen pool state cannot take the block: a node fault, not a verdict"
+        );
+        ValidateContextError::YugenNotAVerdict {
+            reason: reason.to_owned(),
+            height: block.height,
+            hash: block.hash,
+        }
+    };
+    // TEST ONLY, regtest (`yugen.test_connect_faults`, ycash6 `-yugentestfault`).
+    if network.is_yugen_active(block.height)
+        && crate::service::yugen::take_yugen_test_connect_fault(network)
+    {
+        return Err(node_fault("test fault (yugen.test_connect_faults)"));
+    }
     let view = ChainYugenView {
         chain: parent_chain,
         db,
@@ -104,23 +127,10 @@ pub fn block_yugen_delta(
         }),
         // The pool state cannot take the block (the parent's state is not at the parent's
         // height, or a bundle's coin decisions disagree with the pool): a fault of this node,
-        // never a verdict on the block. ycashd ends the connect with `state.Error`
-        // (`yugen-state-unavailable: a bundle's coins could not be decided`, and its own
-        // `yugen-bundle-coins` errors): no DoS score, the block is not marked invalid and is
-        // tried again.
-        Err(TransitionError::State(e)) => {
-            tracing::error!(
-                height = ?block.height,
-                hash = %block.hash,
-                error = %e,
-                "the Yugen pool state cannot take the block: a node fault, not a verdict"
-            );
-            Err(ValidateContextError::YugenNotAVerdict {
-                reason: format!("yugen-state-unavailable: {e}"),
-                height: block.height,
-                hash: block.hash,
-            })
-        }
+        // never a verdict on the block. ycashd takes its one fault path there
+        // (`yugen::NodeFault`, addendum A-2: `yugen-verifier-failed`, the block not marked
+        // invalid and fetched again, `yugen-verifier-gave-up` after 5 failures).
+        Err(TransitionError::State(e)) => Err(node_fault(&e)),
     }
 }
 
@@ -130,27 +140,38 @@ pub fn check_bundle_block_rules(
     block: &ContextuallyVerifiedBlock,
     delta: &YugenDelta,
 ) -> Result<(), ValidateContextError> {
+    if delta.0.is_none() {
+        return Ok(());
+    }
+    let body = crate::service::yugen::yugen_body_key(block.hash, &block.block);
     if delta.1.is_empty() {
+        crate::service::yugen::yugen_node_fault_cleared(&body);
         return Ok(());
     }
     // A refusal of class `CorruptionPossible` (a helper fault of the masked pass, the sidecar's
     // proof-dependent refusals) is never a verdict on the block (M5-D7; ycash6 `state.Error`,
-    // no score, the block retried).
-    bundle_block_rules(network, block, &delta.1).map_err(|reject| {
-        if reject.is_verdict() {
-            ValidateContextError::YugenRejected {
-                reason: reject.reason.to_owned(),
-                height: block.height,
-                hash: block.hash,
-            }
-        } else {
-            ValidateContextError::YugenNotAVerdict {
-                reason: reject.reason.to_owned(),
-                height: block.height,
-                hash: block.hash,
-            }
+    // no score, the block retried). A helper fault takes the node-fault count (ycash6
+    // `yugen::NodeFault`); a proof-dependent refusal keeps its reason.
+    match bundle_block_rules(network, block, &delta.1) {
+        Ok(()) => {
+            crate::service::yugen::yugen_node_fault_cleared(&body);
+            Ok(())
         }
-    })
+        Err(reject) if reject.is_verdict() => Err(ValidateContextError::YugenRejected {
+            reason: reject.reason.to_owned(),
+            height: block.height,
+            hash: block.hash,
+        }),
+        Err(reject) => Err(ValidateContextError::YugenNotAVerdict {
+            reason: if reject.reason == kogany_yugen::verify::VERIFIER_FAILED {
+                crate::service::yugen::yugen_node_fault(body).to_owned()
+            } else {
+                reject.reason.to_owned()
+            },
+            height: block.height,
+            hash: block.hash,
+        }),
+    }
 }
 
 /// kogany (Yugen M5, package Y8): the block's own transparent outputs with the record outputs

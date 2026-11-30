@@ -811,3 +811,94 @@ pub fn stale_in_pool(
         }
     }
 }
+
+// ---- node faults ---------------------------------------------------------------------------
+
+/// ycash6 `HELPER_RETRIES_MAX`: the failures of one block body after which the node's reason
+/// is [`VERIFIER_GAVE_UP`].
+pub const NODE_FAULT_TRIES_MAX: u32 = 5;
+/// ycash6's reason once a body failed [`NODE_FAULT_TRIES_MAX`] times on this node.
+pub const VERIFIER_GAVE_UP: &str = "yugen-verifier-gave-up";
+/// The bodies whose failures are remembered (ycash6 `BoundedMap(1000)`).
+const NODE_FAULT_BODIES_MAX: usize = 1000;
+
+fn node_faults() -> std::sync::MutexGuard<'static, std::collections::HashMap<[u8; 32], u32>> {
+    static FAULTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<[u8; 32], u32>>> =
+        std::sync::OnceLock::new();
+    FAULTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What identifies a block body for the fault count: the block hash and every byte of the
+/// block no hash covers, its proof sidecar and its leaves' proofs. Two deliveries of one block
+/// hash with other proof bytes are two bodies: a failure of one never counts against the other.
+pub fn yugen_body_key(hash: block::Hash, block: &zakura_chain::block::Block) -> [u8; 32] {
+    use std::io::Write;
+    use zakura_chain::serialization::ZcashSerialize;
+    let mut w = zakura_chain::serialization::sha256d::Writer::default();
+    let mut put = |bytes: &[u8]| {
+        // Length-prefixed, so two byte strings never run together.
+        let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        w.write_all(&len.to_le_bytes())
+            .and_then(|()| w.write_all(bytes))
+            .expect("hashing never fails")
+    };
+    put(&hash.0);
+    put(&block
+        .yugen_proofs
+        .zcash_serialize_to_vec()
+        .expect("serializing to a vector never fails"));
+    for field in block.transactions.iter().filter_map(|tx| tx.yugen()) {
+        put(&field.proof_a);
+        put(&field.proof_b);
+    }
+    w.finish()
+}
+
+/// kogany (Yugen; ycash6 `yugen::NodeFault`, addendum A-2): counts a failure of this node to
+/// judge the block body `body` and returns the reject reason, `yugen-verifier-failed` or,
+/// from the [`NODE_FAULT_TRIES_MAX`]th failure of that body, `yugen-verifier-gave-up`.
+///
+/// Never a verdict: the caller's error stays unscored and retryable, the block is not marked
+/// invalid, and no peer is scored. The count is per body and in memory: another delivery of
+/// the same block hash starts at zero, a restart forgets every count, and a body that
+/// connects is forgotten ([`yugen_node_fault_cleared`]). Whether the body is asked for again
+/// is the block sync's retry policy, which this count does not replace.
+pub fn yugen_node_fault(body: [u8; 32]) -> &'static str {
+    let mut faults = node_faults();
+    if faults.len() >= NODE_FAULT_BODIES_MAX && !faults.contains_key(&body) {
+        faults.clear();
+    }
+    let n = faults.entry(body).or_insert(0);
+    *n = n.saturating_add(1);
+    if *n >= NODE_FAULT_TRIES_MAX {
+        VERIFIER_GAVE_UP
+    } else {
+        kogany_yugen::verify::VERIFIER_FAILED
+    }
+}
+
+/// The body `body` passed its Yugen checks: its failures are forgotten.
+pub fn yugen_node_fault_cleared(body: &[u8; 32]) {
+    node_faults().remove(body);
+}
+
+static TEST_CONNECT_FAULTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// TEST ONLY, regtest (ycash6 `-yugentestfault=coins:<n>`): the next `n` blocks at or above
+/// Yugen's activation find the pool state unavailable when their Yugen transition is computed.
+/// The node's `yugen.test_connect_faults` sets it; it is read on a regtest network only.
+pub fn set_yugen_test_connect_faults(n: u32) {
+    TEST_CONNECT_FAULTS.store(n, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Takes one of the test faults, if any is left and `network` is a regtest.
+pub(crate) fn take_yugen_test_connect_fault(network: &zakura_chain::parameters::Network) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    network.is_regtest()
+        && TEST_CONNECT_FAULTS
+            .try_update(SeqCst, SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+}

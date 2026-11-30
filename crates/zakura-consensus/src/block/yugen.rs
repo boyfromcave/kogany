@@ -108,6 +108,10 @@ pub struct YugenConfig {
     pub peer_verify_rate: i64,
     /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
     pub test_stub_proofs: bool,
+    /// Regtest only, for tests: the next this many blocks at or above Yugen's activation find
+    /// the pool state unavailable when they connect, a node fault and never a verdict
+    /// (ycashd's `-yugentestfault=coins:<n>`).
+    pub test_connect_faults: u32,
 }
 
 impl Default for YugenConfig {
@@ -118,6 +122,7 @@ impl Default for YugenConfig {
             mempool_verify_timeout: kogany_yugen::verify::DEFAULT_MEMPOOL_VERIFY_TIMEOUT.as_secs(),
             peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
             test_stub_proofs: false,
+            test_connect_faults: 0,
         }
     }
 }
@@ -141,10 +146,16 @@ static CONFIG: OnceLock<NodeYugen> = OnceLock::new();
 
 /// Sets the node's Yugen configuration from its `[yugen]` section, once at startup before the
 /// first block or mempool candidate is verified. The first call wins; returns whether it was
-/// this one. Refuses `test_stub_proofs` off regtest, as ycashd does.
+/// this one. Refuses `test_stub_proofs` and `test_connect_faults` off regtest, as ycashd does.
 pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxError> {
     if config.test_stub_proofs && network.kind() != NetworkKind::Regtest {
         return Err("yugen.test_stub_proofs is regtest only".into());
+    }
+    if config.test_connect_faults > 0 {
+        if network.kind() != NetworkKind::Regtest {
+            return Err("yugen.test_connect_faults is regtest only".into());
+        }
+        zs::yugen::set_yugen_test_connect_faults(config.test_connect_faults);
     }
     let root = RootConfig::own_binary(config.b_plan.clone())?;
     let mut verifiers = Config::new(root);
