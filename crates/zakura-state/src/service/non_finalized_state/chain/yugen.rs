@@ -227,9 +227,14 @@ impl crate::service::finalized_state::yugen::YugenChainRead for ChainYugenView<'
 }
 
 impl Chain {
-    /// Is `height` below this chain's root (so in the finalized state)?
+    /// Is `height` below this chain's root (so in the finalized state)? An empty chain (the
+    /// first block above the finalized tip, say after a checkpoint sync) has no root: every
+    /// height is in the finalized state.
     fn is_below_root(&self, height: Height) -> bool {
-        height < self.non_finalized_root_height()
+        self.blocks
+            .keys()
+            .next()
+            .map_or(true, |root| height < *root)
     }
 }
 

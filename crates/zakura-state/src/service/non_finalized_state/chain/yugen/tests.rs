@@ -1100,6 +1100,46 @@ fn transition(
     )
 }
 
+/// The first block above a finalized tip past activation (a checkpoint sync) reads its parent
+/// from the finalized state while the non-finalized chain is still empty, with and without a
+/// bundle, and never panics.
+#[test]
+fn the_first_block_on_an_empty_chain_reads_the_finalized_state() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let h = ACTIVATION + 40;
+    let mut blocks = corpus(ACTIVATION - 3, h + 1, 3);
+    let next = blocks.pop().expect("the block at h");
+    for b in &blocks {
+        write(&db, &network, b);
+    }
+    let tip = db.yugen_tip().expect("the finalized pool state");
+    let chain = empty_chain(&network);
+    let view = ChainYugenView {
+        chain: &chain,
+        db: &db,
+    };
+    assert_eq!(view.tip(), Some(tip.clone()));
+    assert!(view.block_record(Height(tip.height)).is_some());
+    assert_eq!(
+        view.block_record(Height(h)),
+        db.yugen_block_record(Height(h))
+    );
+
+    // Without a bundle: a leaf block.
+    let mut leaf_chain = chain.clone();
+    let delta = push(&network, &db, &mut leaf_chain, &next);
+    assert_eq!(delta.0.expect("above activation").height(), h);
+
+    // With a bundle.
+    let (bundle, coins) = bundle_records(&chain, &db, h, 0xb1);
+    let block = (Height(h), hash_at(h, 3), block_of(vec![bundle]));
+    let t = transition(&network, &db, &chain, &coins, &block, true).expect("applies");
+    assert_eq!(t.bundles.len(), 1);
+}
+
 /// `Yugen.BundleVbRecordsConnect`'s node half: an applied deposit spends its coins, the record
 /// outputs are created at the bundle's txid with indices across every record, `B` moves by
 /// every transfer, and the strict and the total transitions agree; the chain takes the coins
