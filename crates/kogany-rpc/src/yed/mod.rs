@@ -51,10 +51,11 @@ pub use wallet::{
 #[cfg(not(feature = "yugen"))]
 pub const YED_RPC_VERSION: i64 = 11;
 
-/// `yed_getinfo.rpcversion` on the Yugen line: `12`, the Yugen RPCs (`yugen_*`,
+/// `yed_getinfo.rpcversion` on the Yugen line: `13`, the free-movement release (the pool cap fields, the
+/// coinbase template's record run; `fund` no longer includes it); `12` was the Yugen RPCs (`yugen_*`,
 /// `gettransferstatus`, `submittransfer`, `submitbundle`; kogany Yugen M5 Y11, decision Y-6).
 #[cfg(feature = "yugen")]
-pub const YED_RPC_VERSION: i64 = 12;
+pub const YED_RPC_VERSION: i64 = 13;
 
 /// The `yed_*` read and node-state methods over `state`, and the wallet refusals, for `network`.
 pub fn extension(state: Arc<dyn YedReadState>, network: &Network) -> RpcExtension {

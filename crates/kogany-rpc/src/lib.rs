@@ -111,7 +111,7 @@ where
     );
     #[cfg(not(feature = "ycash"))]
     drop(insight_read_state);
-    // Yugen M5 Y11: the Yugen RPCs (rpcversion 12).
+    // Yugen M5 Y11: the Yugen RPCs (rpcversion 12; 13 since the free-movement release).
     #[cfg(feature = "yugen")]
     let extension = extension.and(
         yugen::YugenRpcImpl::new(

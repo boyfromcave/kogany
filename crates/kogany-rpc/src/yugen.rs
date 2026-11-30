@@ -1,4 +1,4 @@
-//! The Yugen RPCs (kogany Yugen M5, package Y11; rpcversion 12, decision Y-6): `yugen_getinfo`,
+//! The Yugen RPCs (kogany Yugen M5, package Y11; rpcversion 12, decision Y-6; 13 since the free-movement release: pool_cap_zat, pool_cap_next_zat, yugenrun, yugenwithheld): `yugen_getinfo`,
 //! `yugen_getblockdata`, `yugen_getanchor`, `gettransferstatus`, `submittransfer` and
 //! `submitbundle`, with ycashd's shapes and errors (`ycash6 src/rpc/yugen.cpp`,
 //! `doc/yugen-node.md`).
@@ -41,7 +41,7 @@ use zakura_state::{BoxError, HashOrHeight, ReadRequest, ReadResponse};
 use crate::json::{raw_hex, rpc_error, Yec};
 
 /// ycashd's `YUGEN_RPC_VERSION`.
-pub const YUGEN_RPC_VERSION: i64 = 12;
+pub const YUGEN_RPC_VERSION: i64 = 13;
 
 /// The read state service the calls read.
 pub type ReadStateService = BoxCloneSyncService<ReadRequest, ReadResponse, BoxError>;
@@ -614,7 +614,7 @@ mod tests {
         );
         assert_eq!(info["pool_cap_zat"], 100_000_000_000_000i64);
         assert_eq!(info["pool_cap_next_zat"], 100_000_000_000_000i64);
-        assert_eq!(info["rpcversion"], 12);
+        assert_eq!(info["rpcversion"], 13);
         assert_eq!(info["network"], 2);
         assert_eq!(info["anchor_window"], 96);
     }

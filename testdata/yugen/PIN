@@ -1,6 +1,6 @@
 # Byte-identical copies of the Yugen specification's vector files (plan kogany-yugen-m5 §0.2 rule 4).
-# Source: boyfromcave/yugen-spec. bundle_rules.json, coinbase.json, safety.json and weight.json are at b81309aea335132ff430a39dc89bb5429023feda
-# (0.6.0, branch b5/free-movement: the free-movement rules, SPEC-219 to SPEC-221 and SPEC-226 to SPEC-234; the vectors ycash6
+# Source: boyfromcave/yugen-spec. bundle_rules.json, coinbase.json, safety.json and weight.json are at 4166114c61315caf4d95429fdcf7160c05631087
+# (0.6.0, branch b5/free-movement: the free-movement rules, SPEC-219 to SPEC-221 and SPEC-226 to SPEC-235; the vectors ycash6
 # b5/free-movement reads). Every other file is identical there and at e93f9775c017bd359e90866c3fea3e0718e6119c (0.5.5), the linked
 # yugen-ref crate's rev (ycash6 contrib/yugen-leafverify/PINS). Never edit; a change is a PIN bump.
 # sha256  kogany-path  yugen-spec-path
@@ -8,7 +8,7 @@ b3ee799e7e2ff39a495f622a4c5e83adc5ec0b367706b9ee8e3725de15dbb2d9  testdata/yugen
 2aca8a338bd92c1a411921ec539b983c21d21802db3e7ae34d7f2669bd206270  testdata/yugen/anchor.json  vectors/anchor.json
 1e95254b2127c39e46ca0df83a0bcf6c316e69208469ab55a5e91eeb8024e9c6  testdata/yugen/auth.json  vectors/auth.json
 fd5deae474c51f70ecadb195ec0aa8fdae3595f85d84aea9758b833b6d29e1aa  testdata/yugen/bundle.json  vectors/bundle.json
-3edf55ac9aca3ec9263ef95172ccec92ff9c298286012a4b0c8553d82e9aa566  testdata/yugen/bundle_rules.json  vectors/bundle_rules.json
+740fd2a54887ddc76b661ade31db6c4d3795e36a19f3a88c309ed3bcf274eacc  testdata/yugen/bundle_rules.json  vectors/bundle_rules.json
 66c7a1265d6719aab3309ce992a454c38d26d5b6068675030319e989b70e4d72  testdata/yugen/canary.json  vectors/canary.json
 e7de32b29bb52187512a8072e61d87963a4d746a2e3f139cd16f7e4decb67c2e  testdata/yugen/coinbase.json  vectors/coinbase.json
 ee43abecbd4369cda63637f681299c04ad86ccd436e38687f4ba163eb81ce580  testdata/yugen/exit.json  vectors/exit.json

@@ -320,6 +320,15 @@ fn op(i: u8) -> Outpoint {
     }
 }
 
+/// A P2SH script: a coin no deposit may spend (§15.5).
+const P2SH: [u8; 23] = {
+    let mut s = [0u8; 23];
+    s[0] = 0xa9;
+    s[1] = 0x14;
+    s[22] = 0x87;
+    s
+};
+
 fn coin(value: u64, height: u32, coinbase: bool) -> Coin {
     Coin {
         value,
@@ -622,13 +631,29 @@ fn bundle_rules_connect_vectors() {
         }
         for u in pool["utxos"].as_array().expect("utxos") {
             let from = num(&u["spendable_from"]);
-            let height = if from <= u64::from(h) { 0 } else { h };
+            // The coin's stored height when the vector gives one (a coin of this block is a skip).
+            let height = if u["height"].is_null() {
+                if from <= u64::from(h) {
+                    0
+                } else {
+                    h
+                }
+            } else {
+                u32::try_from(num(&u["height"])).expect("a height")
+            };
             w.coins.insert(
                 Outpoint {
                     txid: b32(&u["txid"]),
                     index: u32::try_from(num(&u["index"])).expect("index"),
                 },
-                coin(num(&u["value"]), height, false),
+                {
+                    // `coinbase` and `deposit_ok: false` (a coin of another kind, SPEC-235) as stored.
+                    let mut c = coin(num(&u["value"]), height, u["coinbase"] == true);
+                    if u["deposit_ok"] == false {
+                        c.script = P2SH.to_vec();
+                    }
+                    c
+                },
             );
         }
         let mut sig_ok = Vec::new();
@@ -710,6 +735,7 @@ fn bundle_rules_connect_vectors() {
             let same = match invalid {
                 "NoneApplied" | "Turnstile(1)" | "Signature(1)" => err == invalid,
                 "DepositBalance(0)" => err.contains("bad-yugen-bundle-deposit-balance"),
+                "DepositCoin(1)" => err.contains("bad-yugen-bundle-deposit-coin"),
                 other => panic!("{name}: an unexpected refusal {other}"),
             };
             assert!(same, "{name}: {invalid} expected, got {err}");
@@ -757,7 +783,7 @@ fn bundle_rules_connect_vectors() {
         }
         replayed += 1;
     }
-    assert_eq!((replayed, b0), (22, 0));
+    assert_eq!((replayed, b0), (32, 0));
 }
 
 /// `bundle_rules.json` `weight` (spec §16.2): the bounds this package adds, in ycashd's order
