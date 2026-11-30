@@ -888,6 +888,19 @@ where
     // 4. Build the coinbase; the proof of a Sapling payout is made off the async workers.
     let amounts = CoinbaseAmounts::derive(&node.network, height, fees, node.ydf_percentage)
         .map_err(construction_failed)?;
+    // kogany (Yugen): ycashd's -1 `coinbase-amount-negative: …`, checked before the coinbase is
+    // built: the record run and the withheld fees come out of the fees.
+    #[cfg(feature = "yugen")]
+    if yugen_tail
+        .run_total()
+        .and_then(|run| run.checked_add(yugen_tail.withheld_fees))
+        .is_none_or(|owed| i64::try_from(owed).map_or(true, |owed| owed > i64::from(fees)))
+    {
+        return Err(ErrorObject::new(
+            MISC_ERROR,
+            "coinbase-amount-negative: the Yugen record run and withheld fees exceed the fees",
+        ));
+    }
     #[cfg(feature = "yugen")]
     let amounts = amounts
         .with_yugen_run(yugen_tail.run, yugen_tail.withheld_fees)
