@@ -21,8 +21,9 @@
 
 use std::{collections::BTreeMap, num::NonZeroU64, ops::Range};
 
+#[cfg(not(feature = "ycash"))]
+use zakura_rt::collections::HashSet;
 use zakura_rt::{
-    collections::HashSet,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         futures::Notified,
@@ -216,6 +217,13 @@ fn record_decoded_memory_size(block: &block::Block, body_wire_bytes: Option<u64>
 /// peer serves the block its header names, so a mismatch is unambiguous. It is
 /// checked before the body enters the pipeline, because a body of junk
 /// transactions can decode to many times the memory of the real block.
+///
+/// kogany (`ycash`): only a repeat that mutates the Merkle tree is a mismatch
+/// ([`block::merkle::tree_is_mutated`]): that body is another list with the header's root. A
+/// repeated transaction that does not mutate the tree (`[c, t, t]`) is the body the header
+/// names, an invalid block that an honest peer serves as it is: it goes on to the verifier,
+/// which gives the block its verdict, as a submitted block gets it (ycashd refuses a mutated
+/// tree as a body in `CheckBlock` and any other repeat in `ConnectBlock`).
 fn transactions_match_header(block: &block::Block) -> bool {
     let hashes: Vec<_> = block
         .transactions
@@ -223,7 +231,11 @@ fn transactions_match_header(block: &block::Block) -> bool {
         .map(|transaction| transaction.hash())
         .collect();
     let root: block::merkle::Root = hashes.iter().copied().collect();
-    root == block.header.merkle_root && hashes.iter().collect::<HashSet<_>>().len() == hashes.len()
+    #[cfg(feature = "ycash")]
+    let repeats = block::merkle::tree_is_mutated(&hashes);
+    #[cfg(not(feature = "ycash"))]
+    let repeats = hashes.iter().collect::<HashSet<_>>().len() != hashes.len();
+    root == block.header.merkle_root && !repeats
 }
 
 /// Why a routine rejects a decoded body when its frame arrives.
@@ -2975,6 +2987,70 @@ mod tests {
     use super::PeerRoutine;
     use super::RoutineToReactor;
     use crate::zakura::framed_channel;
+
+    /// kogany (review M-3): a body with a repeated transaction is dropped at the peer only
+    /// when the repeat mutates the Merkle tree (another list under the header's root). A
+    /// repeat that does not (`[c, t, t]`) is the body its header names: an honest peer serves
+    /// it, it is not scored, and it reaches the verifier for the block's verdict.
+    #[cfg(feature = "ycash")]
+    #[test]
+    fn only_a_mutated_tree_is_a_body_that_does_not_match_its_header() {
+        use super::{check_frame_body, FrameBodyReject};
+        use zakura_chain::serialization::ZcashDeserializeInto;
+        use zakura_test::vectors::{
+            BLOCK_MAINNET_1_BYTES, BLOCK_MAINNET_2_BYTES, BLOCK_MAINNET_3_BYTES,
+        };
+
+        let parse = |bytes: &[u8]| -> block::Block { bytes.zcash_deserialize_into().unwrap() };
+        let base = parse(&BLOCK_MAINNET_1_BYTES);
+        let height = base.coinbase_height().expect("a coinbase height");
+        let c = base.transactions[0].clone();
+        let t = parse(&BLOCK_MAINNET_2_BYTES).transactions[0].clone();
+        let x = parse(&BLOCK_MAINNET_3_BYTES).transactions[0].clone();
+        // A block of `transactions` whose header commits to the Merkle root of `committed`.
+        let block = |transactions: Vec<_>, committed: &[_]| {
+            let mut block = base.clone();
+            let mut header = *block.header;
+            header.merkle_root = committed.iter().collect();
+            block.header = Arc::new(header);
+            block.transactions = transactions;
+            block
+        };
+        let (c, t, x) = (|| c.clone(), || t.clone(), || x.clone());
+
+        // The header names `[c, t, t]`: the body matches, and goes on to the verifier.
+        let repeated = vec![c(), t(), t()];
+        assert_eq!(
+            check_frame_body(&block(repeated.clone(), &repeated), height),
+            Ok(())
+        );
+        // A mutated tree: `[c, x, t, t]` under the header of `[c, x, t]`, `[c, t, t, t]` under
+        // the header of `[c, t, t]`. Not the body the header names.
+        for (mutated, honest) in [
+            (vec![c(), x(), t(), t()], vec![c(), x(), t()]),
+            (vec![c(), t(), t(), t()], vec![c(), t(), t()]),
+        ] {
+            assert_eq!(
+                check_frame_body(&block(mutated, &honest), height),
+                Err(FrameBodyReject::Transactions)
+            );
+            assert_eq!(
+                check_frame_body(&block(honest.clone(), &honest), height),
+                Ok(())
+            );
+        }
+        // Equal nodes above the leaves (ycashd's flag reads every level).
+        let doubled = vec![c(), t(), c(), t()];
+        assert_eq!(
+            check_frame_body(&block(doubled.clone(), &doubled), height),
+            Err(FrameBodyReject::Transactions)
+        );
+        // Another root: not the header's body, repeated or not.
+        assert_eq!(
+            check_frame_body(&block(vec![c(), t(), t()], &[c(), t()]), height),
+            Err(FrameBodyReject::Transactions)
+        );
+    }
     use crate::zakura::regulation::{ReservationPool, WriterFence};
     use crate::zakura::trace::ZakuraTrace;
     use crate::zakura::CloseCause;
