@@ -332,6 +332,13 @@ where
         o.insert("tip_height".into(), json!(tip));
         o.insert("anchor_window".into(), json!(96));
         o.insert("anchor_grid".into(), json!(16));
+        // §13.3.6: the pool cap, in zatoshi, always present: the cap the next block's deposits
+        // are held to, `cap(tip_height + 1)` (the room left is `pool_cap_zat -
+        // pool_balance_zat`).
+        o.insert(
+            "pool_cap_zat".into(),
+            json!(self.network.yugen_pool_cap(next)),
+        );
         if let ReadResponse::YugenSnapshot(Some(snapshot)) =
             self.read(ReadRequest::YugenSnapshot { hash: None }).await?
         {
@@ -595,9 +602,11 @@ mod tests {
                 "network",
                 "tip_height",
                 "anchor_window",
-                "anchor_grid"
+                "anchor_grid",
+                "pool_cap_zat"
             ]
         );
+        assert_eq!(info["pool_cap_zat"], 100_000_000_000_000i64);
         assert_eq!(info["rpcversion"], 12);
         assert_eq!(info["network"], 2);
         assert_eq!(info["anchor_window"], 96);

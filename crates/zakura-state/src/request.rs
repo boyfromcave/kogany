@@ -1818,16 +1818,22 @@ pub enum ReadRequest {
     /// chain tip cannot hold (ycash6 `StaleInPool`); `disconnected`: the lowest height a
     /// reorganisation disconnected.
     ///
-    /// kogany (Yugen M5, Y10): the record run of a template's Yugen `transactions` with their
-    /// sidecar `proofs` at the height after the best chain tip (ycash6 `TemplateRecordRun`).
+    /// kogany (Yugen M5, Y10; template policy): the coinbase tail of a template's
+    /// `transactions` with their sidecar `proofs` at the height after the best chain tip: the
+    /// record run and the skipped transfers' fees (ycash6 `TemplateCoinbaseTail`).
     ///
     /// Returns [`ReadResponse::YugenTemplateRun`].
     #[cfg(feature = "yugen")]
     YugenTemplateRun {
-        /// The template's transactions (non-Yugen ones are ignored).
+        /// The template's transactions, in template order (the non-Yugen ones are read only
+        /// to find those spending from a Yugen transaction that leaves).
         transactions: Vec<Arc<zakura_chain::transaction::Transaction>>,
         /// The bundles' proofs.
         proofs: zakura_chain::block::YugenSidecar,
+        /// On a failed trial, leave the refused Yugen transaction (else every one) out with
+        /// its dependents and try again (`getblocktemplate`), in place of the failure
+        /// (`getcoinbasetemplatefor`).
+        leave_out_refused: bool,
     },
 
     /// kogany (Yugen M5, Y10): the pool balance after the best chain tip and which of the

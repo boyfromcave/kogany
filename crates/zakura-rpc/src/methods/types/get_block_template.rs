@@ -576,12 +576,15 @@ impl BlockTemplateResponse {
             mempool_txs,
             submit_old,
             &[],
+            0,
         )
     }
 
     /// kogany (Yugen M5, Y10): [`Self::new_internal`] with the Yugen record run `run` at the
-    /// coinbase's tail (ycash6 `TemplateRecordRun`), each bundle's proofs and weight, and the
-    /// weight limit.
+    /// coinbase's tail (ycash6 `TemplateCoinbaseTail`), each bundle's proofs and weight, and the
+    /// weight limit. `withheld`: the fees of the bundled transfers the block skips, which the
+    /// coinbase never claims (validation takes them off the coinbase limit); the template's
+    /// fee fields exclude them.
     // The two `expect`s are `new_internal`'s, which returned `Self`.
     #[allow(clippy::too_many_arguments, clippy::unwrap_in_result)]
     pub(crate) fn new_internal_with_yugen_run(
@@ -593,6 +596,7 @@ impl BlockTemplateResponse {
         mempool_txs: Vec<zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
         run: &[(Vec<u8>, u64)],
+        withheld: u64,
     ) -> Result<Self, TransactionError> {
         #[cfg(not(feature = "yugen"))]
         let _ = run;
@@ -679,6 +683,17 @@ impl BlockTemplateResponse {
             .map(|tx| tx.miner_fee)
             .sum::<amount::Result<Amount<NonNegative>>>()
             .expect("mempool tx fees must be non-negative");
+        // kogany (Yugen, template policy): the skipped bundled transfers' fees are in their
+        // transactions' fees but are not the block's.
+        let txs_fee = i64::try_from(withheld)
+            .ok()
+            .and_then(|withheld| i64::from(txs_fee).checked_sub(withheld))
+            .and_then(|fee| Amount::<NonNegative>::try_from(fee).ok())
+            .ok_or_else(|| {
+                TransactionError::CoinbaseConstruction(
+                    "the withheld Yugen fees exceed the template's fees".to_string(),
+                )
+            })?;
 
         let coinbase_txn = match precomputed_coinbase {
             Some(coinbase_txn) => coinbase_txn,

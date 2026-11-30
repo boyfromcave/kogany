@@ -1699,6 +1699,7 @@ where
             mempool_txs,
             submit_old,
             Vec::new(),
+            0,
         )
         .await
     }
@@ -1714,6 +1715,7 @@ where
         mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
         yugen_run: Vec<(Vec<u8>, u64)>,
+        yugen_withheld: u64,
     ) -> Result<BlockTemplateResponse> {
         // An empty template with a completed coinbase has no proof work to queue.
         if precomputed_coinbase.is_some() && mempool_txs.is_empty() {
@@ -1743,6 +1745,7 @@ where
                     mempool_txs,
                     submit_old,
                     &yugen_run,
+                    yugen_withheld,
                 )
             })
             .await?
@@ -4561,50 +4564,76 @@ where
                 "selected transactions for the template from the mempool"
             );
 
-            // kogany (Yugen M5, Y10): the record run the template's bundles owe their provers
-            // (ycashd `TemplateRecordRun`; an empty run, logged, when the trial fails).
+            // kogany (Yugen M5, Y10; template policy): the coinbase tail of the template's Yugen
+            // transactions (ycashd `BlockAssembler::YugenTemplateTail`): the record run its
+            // bundles owe their provers and the skipped transfers' fees, which the coinbase
+            // never claims. A Yugen transaction the trial refuses leaves the template with every
+            // transaction spending from it; on any other failure every Yugen transaction does.
             #[cfg(feature = "yugen")]
-            let yugen_run = {
+            let (mempool_txs, yugen_run, yugen_withheld) = {
+                let mut mempool_txs = mempool_txs;
                 #[cfg(not(test))]
-                let selected = mempool_txs.iter();
-                #[cfg(test)]
-                let selected = mempool_txs.iter().map(|(_, tx)| tx);
-                let yugen: Vec<_> = selected
-                    .map(|tx| tx.transaction.transaction().clone())
-                    .filter(|tx| tx.is_yugen())
-                    .collect();
-                let entries: Vec<_> = yugen
+                let selected: Vec<_> = mempool_txs
                     .iter()
-                    .filter(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
-                    .filter_map(|tx| {
-                        let txid = tx.hash();
-                        zakura_consensus::transaction::yugen_mempool::proofs(&txid)
-                            .map(|proofs| zakura_chain::block::YugenProofEntry { txid, proofs })
-                    })
+                    .map(|tx| tx.transaction.transaction().clone())
                     .collect();
-                if entries.is_empty() {
-                    Vec::new()
+                #[cfg(test)]
+                let selected: Vec<_> = mempool_txs
+                    .iter()
+                    .map(|(_, tx)| tx.transaction.transaction().clone())
+                    .collect();
+                let tail = if !selected.iter().any(|tx| tx.is_yugen()) {
+                    zakura_state::yugen::YugenTemplateTail::default()
                 } else {
-                    match self
+                    let entries: Vec<_> = selected
+                        .iter()
+                        .filter(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+                        .filter_map(|tx| {
+                            let txid = tx.hash();
+                            zakura_consensus::transaction::yugen_mempool::proofs(&txid)
+                                .map(|proofs| zakura_chain::block::YugenProofEntry { txid, proofs })
+                        })
+                        .collect();
+                    let trial = self
                         .read_state
                         .clone()
                         .oneshot(zakura_state::ReadRequest::YugenTemplateRun {
-                            transactions: yugen,
+                            transactions: selected.clone(),
                             proofs: zakura_chain::block::YugenSidecar { entries },
+                            leave_out_refused: true,
                         })
-                        .await
-                    {
-                        Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(run))) => run,
-                        Ok(zakura_state::ReadResponse::YugenTemplateRun(Err(why))) => {
-                            tracing::info!(%why, "yugen: template record run");
-                            Vec::new()
+                        .await;
+                    match trial {
+                        Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(tail))) => tail,
+                        // The trial could not be run: no coinbase over the Yugen transactions
+                        // is known to be valid, so they all leave, with their dependents.
+                        other => {
+                            tracing::info!(?other, "yugen: template trial unavailable");
+                            let yugen = selected
+                                .iter()
+                                .filter(|tx| tx.is_yugen())
+                                .map(|tx| tx.hash());
+                            zakura_state::yugen::YugenTemplateTail {
+                                left_out: zakura_state::yugen::template_leaving(&selected, yugen)
+                                    .into_iter()
+                                    .collect(),
+                                ..Default::default()
+                            }
                         }
-                        _ => Vec::new(),
                     }
+                };
+                if !tail.left_out.is_empty() {
+                    #[cfg(not(test))]
+                    mempool_txs
+                        .retain(|tx| !tail.left_out.contains(&tx.transaction.id().mined_id()));
+                    #[cfg(test)]
+                    mempool_txs
+                        .retain(|(_, tx)| !tail.left_out.contains(&tx.transaction.id().mined_id()));
                 }
+                (mempool_txs, tail.run, tail.withheld_fees)
             };
             #[cfg(not(feature = "yugen"))]
-            let yugen_run = Vec::new();
+            let (yugen_run, yugen_withheld) = (Vec::new(), 0);
 
             // - After this point, the template only depends on the previously fetched data.
 
@@ -4617,6 +4646,7 @@ where
                     mempool_txs,
                     submit_old,
                     yugen_run,
+                    yugen_withheld,
                 )
                 .await?;
             if let Some(template) = self

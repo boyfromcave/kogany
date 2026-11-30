@@ -353,11 +353,16 @@ pub struct CoinbaseAmounts {
     pub fund_rule: &'static str,
     /// The sum of the fees of the named transactions.
     pub fees: Amount<NonNegative>,
-    /// What the address receives: `subsidy - fund + fees`.
+    /// What the address receives: `subsidy - fund + fees`, less the Yugen record run and the
+    /// withheld Yugen fees.
     pub amount: Amount<NonNegative>,
     /// kogany (Yugen M5, Y10): the Yugen record run, the coinbase's last outputs (script,
-    /// value), paid out of `amount` (ycash6 `getcoinbasetemplatefor` with `TemplateRecordRun`).
+    /// value), paid out of `amount` (ycash6 `getcoinbasetemplatefor` with
+    /// `TemplateCoinbaseTail`). It is not part of the fund.
     pub run: Vec<(Vec<u8>, u64)>,
+    /// kogany (Yugen, template policy): the Yugen fees no coinbase output may claim, those of
+    /// the bundled transfers the block skips (ycash6 `yugenwithheld`).
+    pub withheld: Amount<NonNegative>,
 }
 
 impl CoinbaseAmounts {
@@ -391,42 +396,40 @@ impl CoinbaseAmounts {
             fees,
             amount,
             run: Vec::new(),
+            withheld: Amount::zero(),
         })
     }
 
-    /// kogany (Yugen M5, Y10): these amounts with the record run `run` at the coinbase's tail:
-    /// the address receives the run's total less, and ycashd reports the run in `fund` (every
-    /// output after the first), with the fund rule of the height once `fund` is not zero.
+    /// kogany (Yugen M5, Y10; template policy): these amounts with the record run `run` at the
+    /// coinbase's tail and the skipped bundled transfers' fees `withheld`, which no output
+    /// claims: the address receives the run's total and the withheld fees less (ycash6
+    /// `amount = subsidy - fund + fees - yugenrun - yugenwithheld`). The run is not the fund.
     pub fn with_yugen_run(
         mut self,
-        network: &Network,
-        height: Height,
         run: Vec<(Vec<u8>, u64)>,
+        withheld: u64,
     ) -> Result<Self, String> {
         let total = run
             .iter()
             .try_fold(0u64, |acc, (_, v)| acc.checked_add(*v))
             .ok_or("the record run overflows")?;
         let total = Amount::<NonNegative>::try_from(total).map_err(|error| error.to_string())?;
-        self.amount = (self.amount - total).map_err(|error| error.to_string())?;
-        if self.fund.is_none() && !run.is_empty() {
-            self.fund_rule = if height < ydf::ydf_mandate_end_height(network) {
-                "mandated"
-            } else {
-                "optional"
-            };
-        }
+        let withheld = i64::try_from(withheld)
+            .ok()
+            .and_then(|w| Amount::<NonNegative>::try_from(w).ok())
+            .ok_or("the withheld Yugen fees are out of range")?;
+        self.amount = ((self.amount - total).map_err(|error| error.to_string())? - withheld)
+            .map_err(|error| error.to_string())?;
         self.run = run;
+        self.withheld = withheld;
         Ok(self)
     }
 
-    /// The value of every output after the payout: the fund output and the record run.
-    pub fn outputs_after_payout(&self) -> i64 {
-        self.run
-            .iter()
-            .fold(i64::from(self.fund_value()), |acc, (_, v)| {
-                acc.saturating_add(i64::try_from(*v).unwrap_or(i64::MAX))
-            })
+    /// The record run's total.
+    pub fn run_total(&self) -> i64 {
+        self.run.iter().fold(0i64, |acc, (_, v)| {
+            acc.saturating_add(i64::try_from(*v).unwrap_or(i64::MAX))
+        })
     }
 
     /// The value of the fund output, 0 without one.
@@ -669,8 +672,16 @@ pub struct CoinbaseTemplateFor {
     pub fundrule: String,
     /// The sum of the fees of the named transactions.
     pub fees: i64,
-    /// What the address receives: `subsidy - fund + fees`.
+    /// What the address receives: `subsidy - fund + fees - yugenrun - yugenwithheld`.
     pub amount: i64,
+    /// kogany (Yugen): the total of the Yugen record run, the coinbase's last outputs (provers'
+    /// pay); 0 before Yugen. Only a `yugen` build reports it (ycash6 `b5/free-movement`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yugenrun: Option<i64>,
+    /// kogany (Yugen): the Yugen fees no coinbase output may claim: those of the bundled
+    /// transfers the block skips. Only a `yugen` build reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yugenwithheld: Option<i64>,
     /// The number of transaction ids the amount was derived from.
     pub txcount: usize,
     /// The input script bytes after `<height> OP_0`, in hex: the Yellowback tag push, or empty.
@@ -837,7 +848,7 @@ where
     // kogany (Yugen M5, Y10): the record run the named bundles owe their provers (ycash6
     // `getcoinbasetemplatefor`: `TemplateRecordRun` over the named Yugen transactions).
     #[cfg(feature = "yugen")]
-    let yugen_run = {
+    let yugen_tail = {
         let entries: Vec<_> = yugen_txs
             .iter()
             .filter(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
@@ -847,24 +858,29 @@ where
                     .map(|proofs| zakura_chain::block::YugenProofEntry { txid, proofs })
             })
             .collect();
-        if entries.is_empty() || !node.network.is_yugen_active(height) {
-            Vec::new()
+        if yugen_txs.is_empty() || !node.network.is_yugen_active(height) {
+            zakura_state::yugen::YugenTemplateTail::default()
         } else {
+            // No coinbase over transactions whose trial fails is valid (getblocktemplate leaves
+            // them out): ycashd's -1 `yugen-template-trial-failed: <reason>`.
+            let failed = |reason: &str| {
+                ErrorObject::new(MISC_ERROR, format!("yugen-template-trial-failed: {reason}"))
+            };
             match tower::ServiceExt::oneshot(
                 node.read_state.clone(),
                 zakura_state::ReadRequest::YugenTemplateRun {
                     transactions: yugen_txs,
                     proofs: zakura_chain::block::YugenSidecar { entries },
+                    leave_out_refused: false,
                 },
             )
             .await
             {
-                Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(run))) => run,
-                Ok(zakura_state::ReadResponse::YugenTemplateRun(Err(why))) => {
-                    tracing::info!(%why, "yugen: template record run");
-                    Vec::new()
+                Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(tail))) => tail,
+                Ok(zakura_state::ReadResponse::YugenTemplateRun(Err(reason))) => {
+                    return Err(failed(&reason))
                 }
-                _ => Vec::new(),
+                _ => return Err(failed("yugen-state: unknown")),
             }
         }
     };
@@ -874,7 +890,7 @@ where
         .map_err(construction_failed)?;
     #[cfg(feature = "yugen")]
     let amounts = amounts
-        .with_yugen_run(&node.network, height, yugen_run)
+        .with_yugen_run(yugen_tail.run, yugen_tail.withheld_fees)
         .map_err(construction_failed)?;
     let coinbase = if matches!(payout, Payout::Sapling(_)) {
         if node.sapling_output_prover.is_none() {
@@ -902,10 +918,13 @@ where
 
     // The outputs must add up to the subsidy plus the fees: the builder is never trusted to have
     // paid another amount.
-    let expected_total = i64::from(amounts.subsidy).checked_add(i64::from(amounts.fees));
+    // kogany (Yugen): less the withheld Yugen fees, which no output claims.
+    let expected_total = i64::from(amounts.subsidy)
+        .checked_add(i64::from(amounts.fees))
+        .and_then(|total| total.checked_sub(i64::from(amounts.withheld)));
     if expected_total.is_none()
         || total_output(&coinbase) != expected_total
-        || amounts.outputs_after_payout() > i64::from(amounts.subsidy)
+        || amounts.fund_value() > amounts.subsidy
     {
         return Err(construction_failed(
             "outputs do not add up to subsidy plus fees",
@@ -938,10 +957,12 @@ where
         previousblockhash: tip_hash.to_string(),
         addresstype: payout.address_type().to_string(),
         subsidy: i64::from(amounts.subsidy),
-        fund: amounts.outputs_after_payout(),
+        fund: i64::from(amounts.fund_value()),
         fundrule: amounts.fund_rule.to_string(),
         fees: i64::from(amounts.fees),
         amount: i64::from(amounts.amount),
+        yugenrun: cfg!(feature = "yugen").then(|| amounts.run_total()),
+        yugenwithheld: cfg!(feature = "yugen").then(|| i64::from(amounts.withheld)),
         txcount: reference.txids.len(),
         flags: hex::encode(&flags),
         sigops,

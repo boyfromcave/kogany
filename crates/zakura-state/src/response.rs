@@ -556,10 +556,11 @@ pub enum ReadResponse {
     #[cfg(feature = "yugen")]
     YugenStale(Vec<zakura_chain::transaction::Hash>),
 
-    /// kogany (Yugen M5, Y10): response to [`ReadRequest::YugenTemplateRun`]: the record run
-    /// (script, value), or why the trial failed (ycashd then builds the template without one).
+    /// kogany (Yugen M5, Y10; template policy): response to
+    /// [`ReadRequest::YugenTemplateRun`]: the coinbase tail, or why the trial failed (the reject
+    /// reason, or `yugen-state: <detail>`): no coinbase over the transactions is valid.
     #[cfg(feature = "yugen")]
-    YugenTemplateRun(Result<Vec<(Vec<u8>, u64)>, String>),
+    YugenTemplateRun(Result<crate::service::yugen::YugenTemplateTail, String>),
 
     /// kogany (Yugen M5, Y11): response to [`ReadRequest::YugenBlockRecord`].
     #[cfg(feature = "yugen")]

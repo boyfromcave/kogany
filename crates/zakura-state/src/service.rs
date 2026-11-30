@@ -3130,12 +3130,14 @@ impl Service<ReadRequest> for ReadStateService {
             ReadRequest::YugenTemplateRun {
                 transactions,
                 proofs,
-            } => Ok(ReadResponse::YugenTemplateRun(yugen::template_run(
+                leave_out_refused,
+            } => Ok(ReadResponse::YugenTemplateRun(yugen::template_tail(
                 &state.network,
                 state.latest_best_chain().as_ref(),
                 &state.db,
                 &transactions,
                 proofs,
+                leave_out_refused,
             ))),
             #[cfg(feature = "yugen")]
             ReadRequest::YugenTemplateFilter(transactions) => {

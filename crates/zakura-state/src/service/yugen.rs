@@ -323,8 +323,151 @@ pub fn mempool_trial(
     }
 }
 
+/// kogany (Yugen, template policy): what a template's coinbase at the height after the best
+/// chain tip owes for its Yugen transactions (ycash6 `yugen::CoinbaseTail`): the record run
+/// (§13.3.12 CB-1) and the fees it may not claim, those of the bundled transfers the block
+/// skips (§15.6 S1 to S3), which validation takes off the coinbase limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct YugenTemplateTail {
+    /// The record run (script, value), the coinbase's last outputs.
+    pub run: Vec<(Vec<u8>, u64)>,
+    /// The skipped bundled transfers' fees (ycashd `withheldFees`).
+    pub withheld_fees: u64,
+    /// The template transactions left out because the trial failed with them in (only when the
+    /// request asked to leave them out): the refused Yugen transaction, or every Yugen
+    /// transaction, each time with every transaction spending from one.
+    pub left_out: Vec<zakura_chain::transaction::Hash>,
+}
+
+impl YugenTemplateTail {
+    /// The run's total, in zatoshi (`None` beyond 64 bits).
+    pub fn run_total(&self) -> Option<u64> {
+        self.run
+            .iter()
+            .try_fold(0u64, |acc, (_, v)| acc.checked_add(*v))
+    }
+}
+
+/// kogany (Yugen, template policy): the template transactions that leave with `drop` (ycash6
+/// `BlockAssembler::RemoveFromTemplate`): those named, and transitively every transaction that
+/// spends from one, by an input of its own or by a bundled deposit's input.
+pub fn template_leaving(
+    transactions: &[Arc<zakura_chain::transaction::Transaction>],
+    drop: impl IntoIterator<Item = zakura_chain::transaction::Hash>,
+) -> std::collections::HashSet<zakura_chain::transaction::Hash> {
+    let mut out: std::collections::HashSet<_> = drop.into_iter().collect();
+    loop {
+        let before = out.len();
+        for tx in transactions {
+            let txid = tx.hash();
+            if out.contains(&txid) {
+                continue;
+            }
+            let mut spends = tx
+                .inputs()
+                .iter()
+                .filter_map(|input| input.outpoint())
+                .any(|outpoint| out.contains(&outpoint.hash));
+            if let Some(field) = tx.yugen().filter(|f| f.is_bundle()) {
+                if let Ok(bundle) = kogany_yugen::bundle::decode(&field.transfer) {
+                    spends = spends
+                        || bundle.records.iter().flat_map(|r| r.vin.iter()).any(|i| {
+                            out.contains(&zakura_chain::transaction::Hash(i.prevout.txid))
+                        });
+                }
+            }
+            if spends {
+                out.insert(txid);
+            }
+        }
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// kogany (Yugen, template policy): the coinbase tail of a template's `transactions` at the
+/// height after the best chain tip (ycash6 `TemplateCoinbaseTail`, and with `leave_out`
+/// `BlockAssembler::YugenTemplateTail`, `b5/free-movement` `007870cf7`).
+///
+/// The Yugen transactions are tried as one block. `Err(reason)`: the trial failed and no
+/// coinbase over these transactions is valid (`reason` is the reject reason, or
+/// `yugen-state: <detail>`). With `leave_out` a failed trial does not end the call: the
+/// transaction a verdict named leaves the template (at most once per Yugen transaction), else
+/// every Yugen transaction does, each time with every transaction spending from a removed one,
+/// and the trial runs again; the tail lists them in `left_out`.
+pub fn template_tail(
+    network: &zakura_chain::parameters::Network,
+    best: Option<&Arc<Chain>>,
+    db: &ZakuraDb,
+    transactions: &[Arc<zakura_chain::transaction::Transaction>],
+    proofs: zakura_chain::block::YugenSidecar,
+    leave_out: bool,
+) -> Result<YugenTemplateTail, String> {
+    template_tail_with(transactions, proofs, leave_out, |kept, sidecar| {
+        template_trial(network, best, db, kept, sidecar)
+    })
+}
+
+/// [`template_tail`] over `trial`, the trial of a set of template transactions as one block.
+pub(crate) fn template_tail_with(
+    transactions: &[Arc<zakura_chain::transaction::Transaction>],
+    proofs: zakura_chain::block::YugenSidecar,
+    leave_out: bool,
+    trial: impl Fn(
+        &[Arc<zakura_chain::transaction::Transaction>],
+        zakura_chain::block::YugenSidecar,
+    ) -> Result<TrialTail, TrialFailure>,
+) -> Result<YugenTemplateTail, String> {
+    let mut kept: Vec<_> = transactions.to_vec();
+    let yugen_count = kept.iter().filter(|tx| tx.is_yugen()).count();
+    let mut left_out = Vec::new();
+    let mut tries = 0usize;
+    loop {
+        let entries = proofs
+            .entries
+            .iter()
+            .filter(|e| kept.iter().any(|tx| tx.hash() == e.txid))
+            .cloned()
+            .collect();
+        let sidecar = zakura_chain::block::YugenSidecar { entries };
+        let (reason, refused) = match trial(&kept, sidecar) {
+            Ok((run, withheld_fees)) => {
+                return Ok(YugenTemplateTail {
+                    run,
+                    withheld_fees,
+                    left_out,
+                })
+            }
+            Err(failed) => failed,
+        };
+        tracing::info!(%reason, ?refused, "yugen: template trial failed");
+        if !leave_out {
+            return Err(reason);
+        }
+        let drop: Vec<_> = match refused {
+            Some(txid) if tries < yugen_count => vec![txid],
+            _ => kept
+                .iter()
+                .filter(|tx| tx.is_yugen())
+                .map(|tx| tx.hash())
+                .collect(),
+        };
+        let leaving = template_leaving(&kept, drop);
+        let before = kept.len();
+        kept.retain(|tx| !leaving.contains(&tx.hash()));
+        if kept.len() == before {
+            // No transaction is left to remove: the failure is not theirs.
+            return Err(reason);
+        }
+        left_out.extend(leaving);
+        tries = tries.saturating_add(1);
+    }
+}
+
 /// kogany (Yugen M5, package Y10): the record run a template at the height after the best chain
-/// tip owes its bundles' provers.
+/// tip owes its bundles' provers, and the skipped bundled transfers' fees; or why the trial
+/// failed, with the transaction a verdict named.
 ///
 /// Four-part check (AGENTS.md rule 4): ycashd's `TemplateRecordRun` runs `Trial` over the
 /// template's Yugen transactions as one block at the next height, with their sidecar, and
@@ -333,137 +476,148 @@ pub fn mempool_trial(
 /// Zakura's template builder reads no Yugen state. So the adaptation is the same trial: the
 /// Y8 transition over the best chain, strict, then the masked bundle rules, which give the run.
 /// Rung: template policy over the existing rules.
-pub fn template_run(
+fn template_trial(
     network: &zakura_chain::parameters::Network,
     best: Option<&Arc<Chain>>,
     db: &ZakuraDb,
     transactions: &[Arc<zakura_chain::transaction::Transaction>],
     proofs: zakura_chain::block::YugenSidecar,
-) -> Result<Vec<(Vec<u8>, u64)>, String> {
+) -> Result<TrialTail, TrialFailure> {
     use crate::service::{
         check::yugen::ChainCoins,
-        finalized_state::yugen::{
-            transactions_transition, FinalizedCoins, FinalizedYugen, TransitionError,
-            YugenChainRead,
-        },
+        finalized_state::yugen::{FinalizedCoins, FinalizedYugen, YugenChainRead},
     };
+    match best {
+        Some(chain) => {
+            let view = ChainYugenView { chain, db };
+            let tip = (
+                chain.non_finalized_tip_height(),
+                chain.non_finalized_tip_hash(),
+            );
+            let pool_tip = view.tip();
+            let parent_root = pool_tip
+                .as_ref()
+                .and_then(|p| view.record(Height(p.height)).map(|r| r.root_after));
+            template_trial_over(
+                network,
+                &view,
+                &ChainCoins { chain, db },
+                pool_tip.as_ref(),
+                parent_root,
+                tip,
+                transactions,
+                proofs,
+            )
+        }
+        None => {
+            let Some(tip) = db.tip() else {
+                return Ok((Vec::new(), 0));
+            };
+            let pool_tip = db.yugen_tip();
+            let parent_root = pool_tip.as_ref().and_then(|p| {
+                db.yugen_block_record(Height(p.height))
+                    .map(|r| r.root_after)
+            });
+            template_trial_over(
+                network,
+                &FinalizedYugen(db),
+                &FinalizedCoins(db),
+                pool_tip.as_ref(),
+                parent_root,
+                tip,
+                transactions,
+                proofs,
+            )
+        }
+    }
+}
+
+/// A passed trial: the record run and the skipped bundled transfers' fees.
+type TrialTail = (Vec<(Vec<u8>, u64)>, u64);
+/// A failed trial: the reason, and the transaction a verdict named.
+type TrialFailure = (String, Option<zakura_chain::transaction::Hash>);
+
+/// [`template_trial`] over one chain view whose tip is `tip` (its pool state `pool_tip`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn template_trial_over(
+    network: &zakura_chain::parameters::Network,
+    view: &impl crate::service::finalized_state::yugen::YugenChainRead,
+    coins: &impl crate::service::finalized_state::yugen::YugenCoinsRead,
+    pool_tip: Option<&kogany_yugen::state::PoolTip>,
+    parent_root: Option<kogany_yugen::state::Root>,
+    tip: (Height, block::Hash),
+    transactions: &[Arc<zakura_chain::transaction::Transaction>],
+    proofs: zakura_chain::block::YugenSidecar,
+) -> Result<TrialTail, TrialFailure> {
+    use crate::service::finalized_state::yugen::{transactions_transition, TransitionError};
     let yugen: Vec<_> = transactions
         .iter()
         .filter(|tx| tx.is_yugen())
         .cloned()
         .collect();
     let Some(activation) = network.yugen_activation_height() else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     };
-    let txids: Vec<_> = yugen.iter().map(|tx| tx.hash()).collect();
-    let run = |tip: (Height, block::Hash),
-               transition: Result<
-        crate::service::finalized_state::yugen::BlockTransition,
-        TransitionError,
-    >| {
-        let height = tip.0.next().map_err(|_| "no next height".to_owned())?;
-        let transition = match transition {
-            Ok(transition) => transition,
-            Err(TransitionError::Rejected(_, reject)) => return Err(reject.reason.to_owned()),
-            Err(TransitionError::State(why)) => return Err(why),
-        };
-        if transition.bundles.is_empty() {
-            return Ok(Vec::new());
-        }
-        // The trial block: the template's Yugen transactions and their sidecar, no coinbase.
-        let header = block::Header {
-            version: 4,
-            previous_block_hash: tip.1,
-            merkle_root: zakura_chain::block::merkle::Root([0; 32]),
-            commitment_bytes: zakura_chain::fmt::HexDebug([0; 32]),
-            time: chrono::Utc::now(),
-            difficulty_threshold: zakura_chain::work::difficulty::CompactDifficulty::from_le_bytes(
-                [0; 4],
-            ),
-            nonce: zakura_chain::fmt::HexDebug([0; 32]),
-            solution: zakura_chain::work::equihash::Solution::for_proposal(),
-        };
-        let trial = zakura_chain::block::Block {
-            header: Arc::new(header),
-            transactions: yugen.clone(),
-            yugen_proofs: proofs.clone(),
-        };
-        crate::service::check::yugen::bundle_masked_rules_and_run(
-            network,
-            &trial,
-            height,
-            &transition.bundles,
-        )
-        .map(|(_skipped, run)| run)
-        .map_err(|reject| reject.reason.to_owned())
+    let Ok(height) = tip.0.next() else {
+        return Ok((Vec::new(), 0));
     };
-    match best {
-        Some(chain) => {
-            let view = ChainYugenView { chain, db };
-            let coins = ChainCoins { chain, db };
-            let tip = (
-                chain.non_finalized_tip_height(),
-                chain.non_finalized_tip_hash(),
-            );
-            let Ok(height) = tip.0.next() else {
-                return Ok(Vec::new());
-            };
-            if height < activation {
-                return Ok(Vec::new());
-            }
-            let pool_tip = view.tip();
-            let parent_root = pool_tip
-                .as_ref()
-                .and_then(|p| view.record(Height(p.height)).map(|r| r.root_after));
-            run(
-                tip,
-                transactions_transition(
-                    network,
-                    &view,
-                    &coins,
-                    pool_tip.as_ref(),
-                    parent_root,
-                    &yugen,
-                    height,
-                    block::Hash([0; 32]),
-                    &txids,
-                    true,
-                ),
-            )
-        }
-        None => {
-            let Some(tip) = db.tip() else {
-                return Ok(Vec::new());
-            };
-            let Ok(height) = tip.0.next() else {
-                return Ok(Vec::new());
-            };
-            if height < activation {
-                return Ok(Vec::new());
-            }
-            let view = FinalizedYugen(db);
-            let pool_tip = db.yugen_tip();
-            let parent_root = pool_tip.as_ref().and_then(|p| {
-                db.yugen_block_record(Height(p.height))
-                    .map(|r| r.root_after)
-            });
-            run(
-                tip,
-                transactions_transition(
-                    network,
-                    &view,
-                    &FinalizedCoins(db),
-                    pool_tip.as_ref(),
-                    parent_root,
-                    &yugen,
-                    height,
-                    block::Hash([0; 32]),
-                    &txids,
-                    true,
-                ),
-            )
-        }
+    if yugen.is_empty() || height < activation {
+        return Ok((Vec::new(), 0));
     }
+    let txids: Vec<_> = yugen.iter().map(|tx| tx.hash()).collect();
+    let transition = match transactions_transition(
+        network,
+        view,
+        coins,
+        pool_tip,
+        parent_root,
+        &yugen,
+        height,
+        block::Hash([0; 32]),
+        &txids,
+        true,
+    ) {
+        Ok(transition) => transition,
+        // A refusal names its transaction only when it is a verdict on it.
+        Err(TransitionError::Rejected(txid, reject)) => {
+            return Err((
+                reject.reason.to_owned(),
+                reject.is_verdict().then_some(txid),
+            ))
+        }
+        Err(TransitionError::State(why)) => return Err((format!("yugen-state: {why}"), None)),
+    };
+    if transition.bundles.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    // The trial block: the template's Yugen transactions and their sidecar, no coinbase.
+    let header = block::Header {
+        version: 4,
+        previous_block_hash: tip.1,
+        merkle_root: zakura_chain::block::merkle::Root([0; 32]),
+        commitment_bytes: zakura_chain::fmt::HexDebug([0; 32]),
+        time: chrono::Utc::now(),
+        difficulty_threshold: zakura_chain::work::difficulty::CompactDifficulty::from_le_bytes(
+            [0; 4],
+        ),
+        nonce: zakura_chain::fmt::HexDebug([0; 32]),
+        solution: zakura_chain::work::equihash::Solution::for_proposal(),
+    };
+    let trial = zakura_chain::block::Block {
+        header: Arc::new(header),
+        transactions: yugen,
+        yugen_proofs: proofs,
+    };
+    crate::service::check::yugen::bundle_masked_rules_and_run(
+        network,
+        &trial,
+        height,
+        &transition.bundles,
+    )
+    // The skipped transfers' fees are in their transactions' fees but not the block's
+    // (validation takes them off the coinbase limit), so the template withholds them.
+    .map(|(skipped, run)| (run, skipped))
+    .map_err(|reject| (reject.reason.to_owned(), None))
 }
 
 /// kogany (Yugen M5, package Y10): what the template filter reads before selection (ycash6

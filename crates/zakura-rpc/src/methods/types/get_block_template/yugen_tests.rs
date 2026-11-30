@@ -176,31 +176,28 @@ fn the_record_run_is_the_coinbase_tail_paid_out_of_the_reward() {
     );
 }
 
+/// ycash6 `getcoinbasetemplatefor` (`b5/free-movement`): `amount = subsidy - fund + fees -
+/// yugenrun - yugenwithheld`; the record run is not the fund.
 #[test]
-fn getcoinbasetemplatefor_reports_the_run_as_ycashd() {
+fn getcoinbasetemplatefor_reports_the_run_and_the_withheld_fees_as_ycashd() {
     let _init_guard = zakura_test::init();
     let net = network();
     let height = Height(40);
     let base = CoinbaseAmounts::derive(&net, height, amount(10_000), 0).expect("derives");
     let run = vec![(vec![0x51], 2_000u64)];
-    let amounts = base
-        .clone()
-        .with_yugen_run(&net, height, run.clone())
-        .expect("fits");
-    assert_eq!(i64::from(amounts.amount), i64::from(base.amount) - 2_000);
-    // ycashd's `fund` is every output after the payout.
-    assert_eq!(
-        amounts.outputs_after_payout(),
-        i64::from(base.fund_value()) + 2_000
-    );
-    assert_ne!(amounts.fund_rule, "none");
+    let amounts = base.clone().with_yugen_run(run.clone(), 300).expect("fits");
+    assert_eq!(i64::from(amounts.amount), i64::from(base.amount) - 2_300);
+    assert_eq!(amounts.run_total(), 2_000);
+    assert_eq!(i64::from(amounts.withheld), 300);
+    // The fund and its rule are the height's, with or without a run.
+    assert_eq!(amounts.fund_value(), base.fund_value());
+    assert_eq!(amounts.fund_rule, base.fund_rule);
     assert_eq!(amounts.run, run);
-    // Without a run nothing changes.
-    let same = base
-        .clone()
-        .with_yugen_run(&net, height, Vec::new())
-        .expect("fits");
+    // Without a run and withheld fees nothing changes.
+    let same = base.clone().with_yugen_run(Vec::new(), 0).expect("fits");
     assert_eq!(same, base);
+    // More withheld than the address would receive is refused.
+    assert!(base.clone().with_yugen_run(Vec::new(), u64::MAX).is_err());
 }
 
 #[test]

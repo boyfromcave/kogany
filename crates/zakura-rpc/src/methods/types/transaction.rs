@@ -736,6 +736,8 @@ impl TransactionTemplate<NegativeOrZero> {
             fees: miner_fees,
             amount,
             run: run.to_vec(),
+            // The reward this builds from is already net of the withheld Yugen fees.
+            withheld: Amount::zero(),
         };
         let prover = sapling_coinbase::installed_output_prover()
             .ok_or_else(|| construction(sapling_coinbase::NOT_LOADED.to_string()))?;

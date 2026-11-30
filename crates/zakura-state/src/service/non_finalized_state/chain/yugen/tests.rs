@@ -1373,3 +1373,114 @@ fn the_mempool_trial_prechecks_anchors_and_nullifiers_first() {
         other => panic!("a fresh leaf passes the trial: {other:?}"),
     }
 }
+
+/// Template policy (ycash6 `007870cf7`, `TemplateCoinbaseTail` and
+/// `BlockAssembler::YugenTemplateTail`): the tail withholds the fees of the bundled transfers
+/// the block skips; a failed trial is reported with its reason, or, when asked, the refused
+/// transaction leaves the template with every transaction spending from it.
+#[test]
+fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out() {
+    use crate::service::yugen::{template_leaving, template_tail_with, template_trial_over};
+    use zakura_chain::block::{YugenProofEntry, YugenSidecar};
+
+    let _init_guard = zakura_test::init();
+    let deposit = -delta_of(&leaf("leaf-deposit", 1, ACTIVATION + 1));
+    // Room for one of the vector's leaf deposits, not for two.
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            vault: Some(16),
+            yugen: Some(ACTIVATION),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        yugen_test_value_cap: Some(vec![(0, deposit + deposit / 2)]),
+        ..Default::default()
+    });
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&network, &dir);
+    let mut chain = empty_chain(&network);
+    for h in ACTIVATION - 1..ACTIVATION + 20 {
+        push(
+            &network,
+            &db,
+            &mut chain,
+            &(Height(h), hash_at(h, 1), block_of(Vec::new())),
+        );
+    }
+    let h = ACTIVATION + 20;
+    let view = ChainYugenView {
+        chain: &chain,
+        db: &db,
+    };
+    let pool_tip = view.tip().expect("active");
+    let parent_root = view.block_record(Height(h - 1)).map(|r| r.root_after);
+    let tail = |txs: &[Arc<Transaction>], sidecar: YugenSidecar, leave_out: bool| {
+        template_tail_with(txs, sidecar, leave_out, |kept, sidecar| {
+            template_trial_over(
+                &network,
+                &view,
+                &NoCoins,
+                Some(&pool_tip),
+                parent_root,
+                (Height(h - 1), hash_at(h - 1, 1)),
+                kept,
+                sidecar,
+            )
+        })
+    };
+
+    // Two leaf deposits fit the cap alone, not together: the second is refused.
+    let (first, second) = (leaf("leaf-deposit", 1, h), leaf("leaf-deposit", 2, h));
+    let child = spender(
+        transparent::OutPoint {
+            hash: second.hash(),
+            index: 0,
+        },
+        3,
+        h,
+    );
+    let other = spender(coin_outpoint(9), 4, h);
+    let txs = vec![first.clone(), second.clone(), child.clone()];
+    assert_eq!(
+        tail(&[first.clone()], Default::default(), false),
+        Ok(Default::default())
+    );
+    assert_eq!(
+        tail(&txs, Default::default(), false),
+        Err("bad-yugen-value-cap".to_owned())
+    );
+    let left = tail(&txs, Default::default(), true).expect("the refused one leaves");
+    let mut left_out = left.left_out.clone();
+    left_out.sort();
+    let mut want = vec![second.hash(), child.hash()];
+    want.sort();
+    assert_eq!(left_out, want);
+    assert_eq!((left.run.len(), left.withheld_fees), (0, 0));
+
+    // Leaving is transitive, by an input or by a bundled deposit's input.
+    let leaving = template_leaving(
+        &[first.clone(), second.clone(), child.clone(), other.clone()],
+        [second.hash()],
+    );
+    assert!(leaving.contains(&child.hash()) && leaving.contains(&second.hash()));
+    assert!(!leaving.contains(&first.hash()) && !leaving.contains(&other.hash()));
+
+    // A bundle whose deposit names coins the chain does not hold: the deposit is skipped (S2)
+    // and its fee is withheld; the other transfers apply.
+    let (bundle, _coins) = bundle_records(&chain, &db, h, 0xb7);
+    let sidecar = YugenSidecar {
+        entries: vec![YugenProofEntry {
+            txid: bundle.hash(),
+            proofs: vec![vec![1], vec![2]],
+        }],
+    };
+    // (The leaf deposit before it gives the pool what the applied transfers take.)
+    let got = tail(&[first.clone(), bundle.clone()], sidecar, false);
+    let got = got.expect("the bundle's trial passes");
+    assert_eq!(got.withheld_fees, 100_000);
+    assert!(got.left_out.is_empty());
+}
