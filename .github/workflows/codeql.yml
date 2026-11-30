@@ -20,9 +20,9 @@ name: codeql
 #   introduces.
 on:
   push:
-    branches: ['upgrade/vault', 'vaults/**']
+    branches: ['upgrade/vault', 'upgrade/yugen', 'vaults/**']
   pull_request:
-    branches: ['upgrade/vault', 'vaults/**', 'kc/**']
+    branches: ['upgrade/vault', 'upgrade/yugen', 'vaults/**', 'kc/**']
   schedule:
     - cron: '41 4 * * 1'
   workflow_dispatch:

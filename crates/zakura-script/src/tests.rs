@@ -733,6 +733,7 @@ fn build_and_verify_v4_p2pkh(sig_hash_type_byte: u8) -> std::result::Result<(), 
         expiry_height: block::Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let all_previous_outputs = Arc::new(vec![previous_output.clone()]);
@@ -776,6 +777,7 @@ fn build_and_verify_v4_p2pkh(sig_hash_type_byte: u8) -> std::result::Result<(), 
         expiry_height: block::Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let verifier = super::CachedFfiTransaction::new(
@@ -837,6 +839,7 @@ fn sighash_divergence_v4_raw_canonical_matches_typed() {
         expiry_height: block::Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let sighasher = SigHasher::new(&tx, NetworkUpgrade::Canopy, Arc::new(vec![previous_output]))

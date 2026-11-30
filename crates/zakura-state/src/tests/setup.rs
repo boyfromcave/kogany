@@ -139,5 +139,6 @@ pub(crate) fn transaction_v4_from_coinbase(coinbase: &Transaction) -> Transactio
         // invalid for coinbase transactions
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }

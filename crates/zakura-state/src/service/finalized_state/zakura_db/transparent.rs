@@ -542,6 +542,14 @@ impl ZakuraDb {
     }
 }
 
+/// A bundle transaction's coin moves for the address balance pass: its block index, the outputs
+/// its applied deposits spend, and its record outputs with their locations.
+type BundleBalanceMoves = (
+    usize,
+    Vec<transparent::Output>,
+    Vec<(OutputLocation, transparent::Output)>,
+);
+
 impl DiskWriteBatch {
     /// Prepare a database batch containing `finalized.block`'s transparent transaction indexes,
     /// and return it (without actually writing anything).
@@ -581,11 +589,44 @@ impl DiskWriteBatch {
         // intermediate per-address balance within the consensus range, even when the block
         // contains a same-address transparent self-spend chain whose batch credit-first
         // intermediate balance would otherwise exceed MAX_MONEY.
+        // A bundle's applied deposits spend coins and its record outputs create them after the
+        // bundle transaction (ycash6 `ConnectBundleCoins`); the balance pass takes them there.
+        #[cfg(feature = "yugen")]
+        let bundle_coins: Vec<BundleBalanceMoves> = finalized
+            .yugen
+            .iter()
+            .flat_map(|transition| transition.bundles.iter())
+            .map(|bundle| {
+                let tx_loc = TransactionLocation::from_usize(*height, bundle.tx_index);
+                (
+                    bundle.tx_index,
+                    bundle
+                        .spent
+                        .iter()
+                        .map(|(_, utxo, _)| utxo.utxo.output.clone())
+                        .collect(),
+                    bundle
+                        .created
+                        .iter()
+                        .map(|(outpoint, utxo)| {
+                            (
+                                OutputLocation::from_outpoint(tx_loc, outpoint),
+                                utxo.utxo.output.clone(),
+                            )
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+        #[cfg(not(feature = "yugen"))]
+        let bundle_coins: Vec<BundleBalanceMoves> = Vec::new();
+
         Self::prepare_transparent_address_balance_updates(
             network,
             *height,
             &block.transactions,
             spent_utxos_by_outpoint,
+            &bundle_coins,
             &mut address_balances,
         );
 
@@ -678,6 +719,7 @@ impl DiskWriteBatch {
         height: Height,
         transactions: &[Arc<Transaction>],
         spent_utxos_by_outpoint: &HashMap<transparent::OutPoint, transparent::Utxo>,
+        bundle_coins: &[BundleBalanceMoves],
         address_balances: &mut AddressBalanceLocationUpdates,
     ) {
         fn update_per_tx<
@@ -690,6 +732,7 @@ impl DiskWriteBatch {
             height: Height,
             transactions: &[Arc<Transaction>],
             spent_utxos_by_outpoint: &HashMap<transparent::OutPoint, transparent::Utxo>,
+            bundle_coins: &[BundleBalanceMoves],
         ) {
             for (tx_index, transaction) in transactions.iter().enumerate() {
                 // Debit transparent inputs first. Coinbase inputs have no outpoint, so
@@ -724,6 +767,30 @@ impl DiskWriteBatch {
                             .expect("balance overflow already checked");
                     }
                 }
+
+                // Then the bundle's deposit spends and record outputs, if it is one.
+                for (_, spent, created) in bundle_coins.iter().filter(|(i, ..)| *i == tx_index) {
+                    for output in spent {
+                        if let Some(sending_address) = output.address(network) {
+                            addr_locs
+                                .get_mut(&sending_address)
+                                .expect("spent outputs must already have an address balance")
+                                .spend_output(output)
+                                .expect("balance underflow already checked");
+                        }
+                    }
+                    for (new_output_location, output) in created {
+                        if let Some(receiving_address) = output.address(network) {
+                            addr_locs
+                                .entry(receiving_address)
+                                .or_insert_with(|| {
+                                    AddressBalanceLocationInner::new(*new_output_location).into()
+                                })
+                                .receive_output(output)
+                                .expect("balance overflow already checked");
+                        }
+                    }
+                }
             }
         }
 
@@ -734,6 +801,7 @@ impl DiskWriteBatch {
                 height,
                 transactions,
                 spent_utxos_by_outpoint,
+                bundle_coins,
             ),
             AddressBalanceLocationUpdates::Insert(balances) => update_per_tx(
                 balances,
@@ -741,6 +809,7 @@ impl DiskWriteBatch {
                 height,
                 transactions,
                 spent_utxos_by_outpoint,
+                bundle_coins,
             ),
         }
     }

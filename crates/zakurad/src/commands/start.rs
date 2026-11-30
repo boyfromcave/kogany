@@ -421,6 +421,10 @@ impl StartCmd {
         Self::validate_debug_blocksync_throughput_config(&config)?;
         #[cfg(feature = "ycash")]
         Self::validate_yellowback_payout_address(&config)?;
+        // kogany (Yugen M5, plan §2.12): the `[yugen]` section, before any verification.
+        #[cfg(feature = "yugen")]
+        zakura_consensus::configure_yugen(&config.network.network, &config.yugen)
+            .map_err(|error| eyre!("invalid [yugen] configuration: {error}"))?;
         // kogany (beta3 R1): a refused reorganisation on record keeps the node down, as a ycashd
         // meets the refused branch in its block index at every start and shuts down again
         // (ycash6 `src/main.cpp:5006-5022`).
@@ -905,6 +909,24 @@ impl StartCmd {
             .with_insight_explorer(zakura_rpc::ycash_insight_explorer::InsightExplorer::new(
                 config.rpc.insight_explorer,
             ));
+
+        // Yugen M5 Y11: submittransfer and submitbundle go through the node's own
+        // sendrawtransaction, as ycashd's do.
+        #[cfg(feature = "yugen")]
+        {
+            let send_rpc = rpc_impl.clone();
+            kogany_rpc::yugen::set_send_raw(std::sync::Arc::new(move |hex: String| {
+                let rpc = send_rpc.clone();
+                Box::pin(async move {
+                    use zakura_rpc::methods::RpcServer as _;
+                    let sent = rpc.send_raw_transaction(hex, None).await?;
+                    Ok(serde_json::to_value(sent)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        .unwrap_or_default())
+                })
+            }));
+        }
 
         let node_services = ready.as_ref().map(|_| crate::node::NodeServices {
             read_state: read_only_state_service.clone(),

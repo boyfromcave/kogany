@@ -251,6 +251,11 @@ pub fn remaining_transaction_value(
 
         // Check the remaining transparent value pool for this transaction
         let value_balance = transaction.value_balance_from_ordered_utxos(utxos);
+        // kogany (Yugen M5, Y7): a leaf's value balance and fee (ycash6 `GetValueOut`,
+        // `GetShieldedValueIn`).
+        #[cfg(feature = "yugen")]
+        let value_balance =
+            value_balance.and_then(|vb| super::yugen::with_leaf_value(transaction, vb));
         match value_balance {
             Ok(vb) => match vb.remaining_transaction_value() {
                 Ok(_) => Ok(()),

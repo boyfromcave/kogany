@@ -153,6 +153,11 @@ class TriggerPolicyTest(unittest.TestCase):
         self.assertTrue(self.problems("on:\n  push:\n    branches-ignore: ['semgrep/**']\n"))
         self.assertTrue(self.problems("on:\n  push:\n    branches: [upgrade/vault]\n    tags: ['v*']\n"))
 
+    def test_the_yugen_line_is_ours(self):
+        self.assertEqual(self.problems("on:\n  push:\n    branches: [upgrade/yugen]\n"), [])
+        self.assertEqual(self.problems("on:\n  pull_request:\n    branches: [upgrade/yugen, 'kc/**']\n"), [])
+        self.assertTrue(self.problems("on:\n  push:\n    branches: ['upgrade/**']\n"))
+
     def test_only_the_release_workflow_builds_release_tags(self):
         tag = "on:\n  push:\n    tags: ['v*-ycash.*']\n"
         rel = lambda text: audit.trigger_problems("kogany-release.yml", audit.workflow_triggers(text))

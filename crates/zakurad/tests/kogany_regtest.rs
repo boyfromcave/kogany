@@ -396,6 +396,7 @@ fn v4(inputs: Vec<Input>, outputs: Vec<Output>) -> Transaction {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 
@@ -498,6 +499,7 @@ fn unlock_tx(
         expiry_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     })
 }
 

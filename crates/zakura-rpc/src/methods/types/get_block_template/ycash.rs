@@ -599,6 +599,226 @@ pub struct TemplateFilter {
     height: Height,
     vault: VaultFilter,
     yed: Option<Box<dyn YedTemplateFilter>>,
+    /// kogany (Yugen M5, Y10): the Yugen half, asked first (`None`: Yugen inactive).
+    #[cfg(feature = "yugen")]
+    yugen: Option<YugenFilter>,
+}
+
+/// kogany (Yugen M5, Y10): ycashd's Yugen checks in `TestForBlock` and the running counters
+/// of `AddToBlock` (ycash6 `src/miner.cpp:605-626, 752-757` at `b5/free-movement` `d82a72002`):
+/// a stale candidate is left out; a bundle reserves the bytes its payee table may add to the
+/// coinbase's record run, and the reserve counts against the block size for every candidate
+/// after it; once the template holds sidecar proofs, every candidate, Yugen or not, keeps the
+/// block plus the proofs, the reserve and 50,000 bytes within W3, the bundles within W3 less
+/// `LEAF_RESERVE` (W5); the pool balance after the template's transactions, in order, stays in
+/// `[0, MAX_MONEY]`; a leaf deposit (`value_balance < 0`) may not take it above `cap(h)`. A
+/// bundle's deposit that only the template's earlier transactions crowd out is not tested: the
+/// block skips it (S3) and the template withholds its fee.
+#[cfg(feature = "yugen")]
+#[derive(Debug)]
+pub struct YugenFilter {
+    /// `cap(h)`: the pool cap in force at the template's height (§13.3.6).
+    cap: i64,
+    /// `None`: the pool state was unavailable, every Yugen candidate is left out.
+    state: Option<YugenFilterState>,
+    /// `nBlockSize`, from ycashd's 1,000-byte coinbase reserve (a transparent or Sapling miner),
+    /// or the template's own reserve when that is larger ([`Self::reserve_block_bytes`]).
+    block_size: u64,
+    proof_bytes: u64,
+    /// `nYugenRunBytes`: the selected bundles' record run reserve.
+    run_bytes: u64,
+    /// The template's sigops: those reserved before any candidate, and the kept candidates'.
+    block_sigops: u32,
+    /// The legacy sigops the selected bundles' record run may add to the coinbase.
+    run_sigops: u32,
+    w5: u64,
+    /// `nYugenW5Bytes`: the selected bundles' transaction bytes (W5's byte bound).
+    w5_bytes: u64,
+    pool_debit: i64,
+}
+
+/// What [`YugenFilter`] read of the pool before selection.
+#[cfg(feature = "yugen")]
+#[derive(Debug)]
+pub struct YugenFilterState {
+    /// The pool balance after the tip.
+    pub balance: i64,
+    /// The candidates stale at the template's height.
+    pub stale: std::collections::HashSet<transaction::Hash>,
+    /// Each Yugen candidate's pool debit.
+    pub debits: std::collections::HashMap<transaction::Hash, i64>,
+}
+
+/// What [`YugenFilter`] counts for a kept candidate.
+#[cfg(feature = "yugen")]
+#[derive(Clone, Copy, Debug, Default)]
+struct YugenCounted {
+    proof_bytes: u64,
+    run_bytes: u64,
+    run_sigops: u32,
+    bundle: bool,
+    debit: i64,
+}
+
+/// The sigops of `tx` as the template's selection charges them (legacy, P2SH and ycashd's
+/// policy charge for `OP_CHECKPQSIG`).
+#[cfg(feature = "yugen")]
+fn template_sigops(tx: &VerifiedUnminedTx) -> u32 {
+    tx.block_sigop_count().saturating_add(pq_sigops(tx))
+}
+
+#[cfg(feature = "yugen")]
+impl YugenFilter {
+    /// The filter of a template at a height where the pool cap in force is `cap`, over `state`.
+    pub fn new(cap: i64, state: Option<YugenFilterState>) -> Self {
+        Self {
+            cap,
+            state,
+            block_size: 1000,
+            proof_bytes: 0,
+            run_bytes: 0,
+            block_sigops: 0,
+            run_sigops: 0,
+            w5: 0,
+            w5_bytes: 0,
+            pool_debit: 0,
+        }
+    }
+
+    /// The bytes the template reserves for its header, transaction count and coinbase before
+    /// any candidate, when more than ycashd's 1,000, and the coinbase's sigops.
+    fn reserve(&mut self, bytes: u64, sigops: u32) {
+        self.block_size = self.block_size.max(bytes);
+        self.block_sigops = sigops;
+    }
+
+    /// `TestForBlock`'s Yugen half: `None` leaves `tx` out, else what it adds to the counters.
+    fn check(&self, tx: &VerifiedUnminedTx) -> Option<YugenCounted> {
+        use kogany_yugen::params::{
+            BLOCK_BYTES_MAX, BLOCK_WEIGHT_MAX, LEAF_BYTES_RESERVE, LEAF_RESERVE, MAX_MONEY,
+        };
+        let transaction = tx.transaction.transaction();
+        let size = tx.transaction.size() as u64;
+        let field = transaction.yugen();
+        let bundle = field.is_some_and(|f| f.is_bundle());
+        // ycashd `TxRunBytesMax`: the record run a bundle may add to the coinbase, and the
+        // legacy sigops of that run, which count against the block's limit as any coinbase
+        // output's do (ycash6 `GetLegacySigOpCount` over the block, `src/main.cpp:3927, 6281`).
+        let (run, run_sigops) = match field {
+            Some(field) if bundle => {
+                let decoded = kogany_yugen::bundle::decode(&field.transfer).ok()?;
+                let sigops = decoded.tree.payees().iter().fold(0u32, |acc, script| {
+                    acc.saturating_add(zakura_script::legacy_sigop_count(script))
+                });
+                (kogany_yugen::bundle::run_bytes_max(&decoded), sigops)
+            }
+            _ => (0, 0),
+        };
+        // The run's sigops are reserved for every candidate once a bundle is in or coming in
+        // (ycashd `TestForBlock`: `nBlockSigOps + sigops + nYugenRunSigOps + TxRunSigOpsMax >=
+        // MAX_BLOCK_SIGOPS` leaves the candidate out).
+        if self.run_sigops.saturating_add(run_sigops) > 0
+            && self
+                .block_sigops
+                .saturating_add(template_sigops(tx))
+                .saturating_add(self.run_sigops)
+                .saturating_add(run_sigops)
+                >= zakura_consensus::MAX_BLOCK_SIGOPS
+        {
+            return None;
+        }
+        // W2: the reserve counts against the block size (ycashd `nBlockMaxSize`, the block
+        // size limit less 1,000) for every candidate once a bundle is in or coming in.
+        if self.run_bytes + run > 0
+            && self.block_size + size + self.run_bytes + run
+                >= zakura_chain::block::MAX_BLOCK_BYTES - 1000
+        {
+            return None;
+        }
+        let Some(field) = field else {
+            // W3 for a candidate that is not Yugen's, once the template holds proofs.
+            if self.proof_bytes > 0
+                && self.block_size + size + self.proof_bytes + self.run_bytes + 50_000
+                    > BLOCK_WEIGHT_MAX
+            {
+                return None;
+            }
+            return Some(YugenCounted::default());
+        };
+        let txid = tx.transaction.id().mined_id();
+        let state = self.state.as_ref()?;
+        if state.stale.contains(&txid) {
+            return None;
+        }
+        let pb = if bundle {
+            // ycashd `TxProofBytes` over `GetProofs`: a bundle without its proofs in the
+            // mempool has no sidecar entry, so a block with it would be refused (B5).
+            zakura_consensus::transaction::yugen_mempool::proofs(&txid)?
+                .iter()
+                .map(|p| p.len() as u64)
+                .sum()
+        } else {
+            0
+        };
+        if self.block_size + size + self.proof_bytes + pb + self.run_bytes + run + 50_000
+            > BLOCK_WEIGHT_MAX
+        {
+            return None;
+        }
+        if bundle
+            && self.w5 + size + pb + self.run_bytes + run + 50_000
+                > BLOCK_WEIGHT_MAX - LEAF_RESERVE as u64
+        {
+            return None;
+        }
+        // W5's byte bound, as consensus tests it (`bad-yugen-bundle-weight-w5`): the bundles'
+        // transaction bytes and the run within `BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE`.
+        if bundle
+            && self.w5_bytes + size + self.run_bytes + run
+                > BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE as u64
+        {
+            return None;
+        }
+        let debit = *state.debits.get(&txid)?;
+        let nb = state
+            .balance
+            .saturating_sub(self.pool_debit)
+            .saturating_sub(debit);
+        if !(0..=MAX_MONEY).contains(&nb) {
+            return None;
+        }
+        // ycashd `DepositsFit` for a leaf: a deposit is a transfer with `value_balance < 0`,
+        // as consensus tests it (its net debit is not negative when its fee is larger).
+        if !bundle
+            && kogany_yugen::leaf::decode_transfer(&field.transfer)
+                .is_ok_and(|t| t.value_balance < 0)
+            && nb > self.cap
+        {
+            return None;
+        }
+        Some(YugenCounted {
+            proof_bytes: pb,
+            run_bytes: run,
+            run_sigops,
+            bundle,
+            debit,
+        })
+    }
+
+    /// `AddToBlock`'s Yugen counters.
+    fn commit(&mut self, tx: &VerifiedUnminedTx, counted: YugenCounted) {
+        let size = tx.transaction.size() as u64;
+        self.block_size += size;
+        self.proof_bytes += counted.proof_bytes;
+        self.run_bytes += counted.run_bytes;
+        self.block_sigops = self.block_sigops.saturating_add(template_sigops(tx));
+        self.run_sigops = self.run_sigops.saturating_add(counted.run_sigops);
+        if counted.bundle {
+            self.w5 += size + counted.proof_bytes;
+            self.w5_bytes += size;
+        }
+        self.pool_debit = self.pool_debit.saturating_add(counted.debit);
+    }
 }
 
 /// The vault half of the template filter.
@@ -673,7 +893,26 @@ impl TemplateFilter {
             height,
             vault,
             yed: hooks.yed_template_filter(height, parent).await,
+            #[cfg(feature = "yugen")]
+            yugen: None,
         }
+    }
+
+    /// kogany (Yugen, template policy): the bytes (header, transaction count, coinbase) and
+    /// the coinbase sigops the template reserves before any candidate, which the Yugen half's
+    /// size and sigop tests start from.
+    #[cfg(feature = "yugen")]
+    pub fn reserve(&mut self, bytes: u64, sigops: u32) {
+        if let Some(yugen) = self.yugen.as_mut() {
+            yugen.reserve(bytes, sigops);
+        }
+    }
+
+    /// kogany (Yugen M5, Y10): this filter with its Yugen half.
+    #[cfg(feature = "yugen")]
+    pub fn with_yugen(mut self, yugen: Option<YugenFilter>) -> Self {
+        self.yugen = yugen;
+        self
     }
 
     /// A filter with the vault half running over `state` under `rules` (`None`: Vault inactive)
@@ -695,6 +934,8 @@ impl TemplateFilter {
                 None => VaultFilter::Inactive,
             },
             yed,
+            #[cfg(feature = "yugen")]
+            yugen: None,
         }
     }
 
@@ -705,6 +946,8 @@ impl TemplateFilter {
             height,
             vault: VaultFilter::Unavailable,
             yed: None,
+            #[cfg(feature = "yugen")]
+            yugen: None,
         }
     }
 
@@ -717,9 +960,35 @@ impl TemplateFilter {
         }
     }
 
-    /// `TestForBlock`'s vault trial, the YED filter and the vault commit
-    /// (`src/miner.cpp:555-609`): keep `tx` and apply its effect, or skip it and change nothing.
+    /// `TestForBlock`'s Yugen checks (kogany Yugen M5, Y10), vault trial, the YED filter and
+    /// the vault commit (`src/miner.cpp:555-609`): keep `tx` and apply its effect, or skip it and
+    /// change nothing.
     pub fn keep(&mut self, tx: &VerifiedUnminedTx) -> bool {
+        #[cfg(feature = "yugen")]
+        let yugen = match &self.yugen {
+            Some(filter) => match filter.check(tx) {
+                Some(counted) => Some(counted),
+                None => {
+                    tracing::debug!(
+                        txid = ?tx.transaction.id().mined_id(),
+                        "template filter: skipping a candidate (Yugen: stale, size, weight, turnstile or cap)"
+                    );
+                    return false;
+                }
+            },
+            None => None,
+        };
+        let keep = self.keep_vault_and_yed(tx);
+        #[cfg(feature = "yugen")]
+        if keep {
+            if let (Some(filter), Some(counted)) = (self.yugen.as_mut(), yugen) {
+                filter.commit(tx, counted);
+            }
+        }
+        keep
+    }
+
+    fn keep_vault_and_yed(&mut self, tx: &VerifiedUnminedTx) -> bool {
         let height = i64::from(self.height.0);
         let delta = match &self.vault {
             VaultFilter::Inactive => None,

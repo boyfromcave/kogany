@@ -1290,6 +1290,7 @@ async fn mempool_request_with_present_input_is_accepted() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -1357,6 +1358,7 @@ async fn mempool_request_with_invalid_lock_time_is_rejected() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -1439,6 +1441,7 @@ async fn mempool_request_with_lock_time_max_sequence_number_is_accepted() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -1506,6 +1509,7 @@ async fn mempool_request_with_past_lock_time_is_accepted() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -1587,6 +1591,7 @@ async fn mempool_request_with_unmined_output_spends_is_accepted() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -1878,6 +1883,7 @@ async fn mempool_request_with_immature_spend_is_rejected() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -2083,6 +2089,7 @@ async fn state_error_converted_correctly() {
         expiry_height: height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match tx.inputs()[0] {
@@ -2292,6 +2299,7 @@ async fn v4_transaction_with_transparent_transfer_is_accepted() {
         expiry_height: (transaction_block_height + 1).expect("expiry height is too large"),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let transaction_hash = transaction.unmined_id();
@@ -2345,6 +2353,7 @@ async fn v4_transaction_with_last_valid_expiry_height() {
         expiry_height: block_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let result = verifier
@@ -2393,6 +2402,7 @@ async fn v4_coinbase_transaction_with_low_expiry_height() {
         expiry_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let result = verifier
@@ -2443,6 +2453,7 @@ async fn v4_transaction_with_too_low_expiry_height() {
         expiry_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let result = verifier
@@ -2496,6 +2507,7 @@ async fn v4_transaction_with_exceeding_expiry_height() {
         expiry_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let result = verifier
@@ -2555,6 +2567,7 @@ async fn v4_coinbase_transaction_with_exceeding_expiry_height() {
         expiry_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let result = verifier
@@ -2603,6 +2616,7 @@ async fn v4_coinbase_transaction_is_accepted() {
         expiry_height: transaction_block_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let transaction_hash = transaction.unmined_id();
@@ -2663,6 +2677,7 @@ async fn v4_transaction_with_transparent_transfer_is_rejected_by_the_script() {
         expiry_height: (transaction_block_height + 1).expect("expiry height is too large"),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let state_service =
@@ -2720,6 +2735,7 @@ async fn v4_transaction_with_conflicting_transparent_spend_is_rejected() {
         expiry_height: (transaction_block_height + 1).expect("expiry height is too large"),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let state_service =
@@ -2778,6 +2794,7 @@ fn v4_transaction_with_conflicting_sprout_nullifier_inside_joinsplit_is_rejected
             expiry_height: (transaction_block_height + 1).expect("expiry height is too large"),
             joinsplit_data: Some(Box::new(joinsplit_data)),
             sapling_shielded_data: None,
+            yugen: None,
         };
 
         // Sign the transaction
@@ -2854,6 +2871,7 @@ fn v4_transaction_with_conflicting_sprout_nullifier_across_joinsplits_is_rejecte
             expiry_height: (transaction_block_height + 1).expect("expiry height is too large"),
             joinsplit_data: Some(Box::new(joinsplit_data)),
             sapling_shielded_data: None,
+            yugen: None,
         };
 
         // Sign the transaction
@@ -4750,6 +4768,7 @@ fn configured_network_with_nu7(nu7: Option<Height>) -> Network {
             shadow: None,
             ycash: None,
             vault: None,
+            yugen: None,
             pq_falcon: None,
             before_overwinter: Some(1),
             overwinter: Some(2),
@@ -4982,6 +5001,7 @@ async fn orchard_disabling_soft_fork_accepts_non_orchard_transactions() {
         expiry_height: (transaction_block_height + 1).expect("expiry height is too large"),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let input_outpoint = match transaction.inputs()[0] {
@@ -6441,6 +6461,7 @@ async fn block_transaction_past_expiry_height_is_rejected() {
         expiry_height: mempool_height,
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
 
     let tx_hash = tx.hash();

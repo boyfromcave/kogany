@@ -322,6 +322,7 @@ fn generated_nu5_graph_matches_full_state_before_finalization() {
                 shadow: None,
                 ycash: None,
                 vault: None,
+                yugen: None,
                 pq_falcon: None,
                 before_overwinter: Some(1),
                 overwinter: Some(10),
@@ -412,6 +413,7 @@ fn generated_nu5_graph_matches_full_state_before_finalization() {
                     expiry_height: height,
                     joinsplit_data: None,
                     sapling_shielded_data: None,
+                    yugen: None,
                 },
                 NetworkUpgrade::Nu5 => Transaction::V5 {
                     network_upgrade: upgrade,
@@ -442,6 +444,7 @@ fn generated_nu5_graph_matches_full_state_before_finalization() {
             let mut block = Arc::new(Block {
                 header: Arc::new(header),
                 transactions,
+                yugen_proofs: Default::default(),
             });
             let commitment = match upgrade {
                 NetworkUpgrade::Sapling | NetworkUpgrade::Blossom => <[u8; 32]>::from(sapling_root),

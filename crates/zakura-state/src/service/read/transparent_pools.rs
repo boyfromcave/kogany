@@ -97,16 +97,36 @@ fn chain_block_index_info(
             .zip(u64::try_from(block.block.transactions.len()).ok())
             .and_then(|(count, transactions)| count.checked_add(transactions));
         parent_pools = pools;
-        pools = pools.and_then(|pools| {
-            pools
-                .apply_block(&block.block, |outpoint| {
-                    block
-                        .spent_outputs
-                        .get(outpoint)
-                        .map(|utxo| &utxo.utxo.output)
-                })
-                .ok()
-        });
+        // Without the `yugen` feature the inner closure only re-wraps the pools.
+        #[allow(clippy::bind_instead_of_map)]
+        {
+            pools = pools.and_then(|pools| {
+                pools
+                    .apply_block(&block.block, |outpoint| {
+                        block
+                            .spent_outputs
+                            .get(outpoint)
+                            .map(|utxo| &utxo.utxo.output)
+                    })
+                    .ok()
+                    .and_then(|pools| {
+                        // kogany (Yugen M5, Y8): the bundles' record outputs and deposit coins.
+                        #[cfg(feature = "yugen")]
+                        let pools =
+                            pools
+                                .apply_record_coins(
+                                    block.yugen_delta.1.iter().flat_map(|b| {
+                                        b.created.iter().map(|(_, u)| &u.utxo.output)
+                                    }),
+                                    block.yugen_delta.1.iter().flat_map(|b| {
+                                        b.spent.iter().map(|(_, u, _)| &u.utxo.output)
+                                    }),
+                                )
+                                .ok()?;
+                        Some(pools)
+                    })
+            });
+        }
     }
 
     Some(BlockIndexInfo {

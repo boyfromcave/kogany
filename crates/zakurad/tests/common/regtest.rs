@@ -49,6 +49,7 @@ pub(crate) async fn submit_blocks_test() -> Result<()> {
 
     let net = Network::new_regtest(
         ConfiguredActivationHeights {
+            canopy: Some(1),
             nu5: Some(NU5_ACTIVATION_HEIGHT),
             ..Default::default()
         }

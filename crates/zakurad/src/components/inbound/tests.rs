@@ -125,6 +125,7 @@ async fn zcashd_compat_block_requests_skip_the_byte_limit() -> Result<(), crate:
             Arc::new(Block {
                 header: Arc::new(header),
                 transactions: vec![transaction.clone()],
+                yugen_proofs: Default::default(),
             })
         })
         .collect();

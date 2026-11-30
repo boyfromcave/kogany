@@ -146,6 +146,8 @@ pub use zakura_db::highest_completed_checkpoint::*;
 pub use zakura_db::ZakuraDb;
 // kogany (W4-c)
 pub use zakura_db::vault;
+#[cfg(feature = "yugen")]
+pub use zakura_db::yugen;
 // kogany (W5-e)
 pub use zakura_db::yed;
 
@@ -257,6 +259,19 @@ pub const STATE_COLUMN_FAMILIES_IN_CODE: &[&str] = &[
     // Ycash (beta3 item 2): the transparent value pools by address type
     #[cfg(feature = "ycash")]
     zakura_db::transparent_pools::YCASH_TRANSPARENT_POOLS,
+    // kogany (Yugen M5, Y6): the Yugen pool state
+    #[cfg(feature = "yugen")]
+    zakura_db::yugen::YUGEN_COLUMN_FAMILIES[0],
+    #[cfg(feature = "yugen")]
+    zakura_db::yugen::YUGEN_COLUMN_FAMILIES[1],
+    #[cfg(feature = "yugen")]
+    zakura_db::yugen::YUGEN_COLUMN_FAMILIES[2],
+    #[cfg(feature = "yugen")]
+    zakura_db::yugen::YUGEN_COLUMN_FAMILIES[3],
+    #[cfg(feature = "yugen")]
+    zakura_db::yugen::YUGEN_COLUMN_FAMILIES[4],
+    #[cfg(feature = "yugen")]
+    zakura_db::yugen::YUGEN_COLUMN_FAMILIES[5],
 ];
 
 /// Fork-aware header-chain node rows keyed by canonical hash.

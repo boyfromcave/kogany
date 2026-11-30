@@ -110,6 +110,11 @@ fn ycash_drop_index_column_family(cf_names: &mut Vec<String>) {
     cf_names.retain(|name| {
         name != crate::service::finalized_state::zakura_db::transparent_pools::YCASH_TRANSPARENT_POOLS
     });
+    // kogany (Yugen M5, Y6): the Yugen pool state families, in the `yugen` build only.
+    #[cfg(feature = "yugen")]
+    cf_names.retain(|name| {
+        !crate::service::finalized_state::yugen::YUGEN_COLUMN_FAMILIES.contains(&name.as_str())
+    });
     #[cfg(not(feature = "ycash"))]
     let _ = cf_names;
 }

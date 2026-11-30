@@ -101,6 +101,14 @@ fn peer_source_from_queue_source(source: &QueueSource) -> Option<zn::PeerSource>
     }
 }
 
+/// The reject reason of a Yugen candidate deferred by its peer's back-off or the budget.
+fn kogany_yugen_deferred() -> &'static str {
+    #[cfg(feature = "yugen")]
+    return kogany_yugen::relay::VERIFY_DEFERRED;
+    #[cfg(not(feature = "yugen"))]
+    "yugen-verify-deferred"
+}
+
 /// Returns the peer address to attribute a peer-pushed transaction's verification
 /// failure to, for the mempool's peer cooldowns.
 ///
@@ -324,6 +332,11 @@ where
     /// announcing peer ([`MAX_DEFERRED_PER_PEER`]).
     #[cfg(feature = "ycash")]
     deferred: std::collections::VecDeque<(UnminedTxId, QueueSource)>,
+
+    /// kogany (Yugen M5, Y9): the relaying peers' Yugen back-offs (ycashd
+    /// `nYugenRefusedUntil`), shared by the download tasks.
+    #[cfg(feature = "yugen")]
+    yugen_backoff: Arc<std::sync::Mutex<kogany_yugen::relay::BackoffTable<std::net::IpAddr>>>,
 }
 
 impl<ZN, ZV, ZS> Stream for Downloads<ZN, ZV, ZS>
@@ -476,6 +489,8 @@ where
             state_failures,
             #[cfg(feature = "ycash")]
             deferred: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_backoff: Default::default(),
         }
     }
 
@@ -583,6 +598,8 @@ where
         let pushed_advertiser_addr = source.as_ref().and_then(advertiser_addr_from_queue_source);
         let max_transaction_bytes = self.max_transaction_bytes;
         let peer_cooldowns = self.peer_cooldowns.clone();
+        #[cfg(feature = "yugen")]
+        let (yugen_state, yugen_backoff) = (self.state.clone(), self.yugen_backoff.clone());
 
         let gossiped_tx_req = gossiped_tx.clone();
         #[cfg(feature = "ycash")]
@@ -697,19 +714,68 @@ where
 
             let transaction_version = tx.transaction().version();
             let transaction_network_upgrade = tx.transaction().network_upgrade();
-            let result = verifier
-                .oneshot(tx::Request::Mempool {
-                    transaction: tx.clone(),
-                    height: next_height,
-                })
-                .map_ok(|rsp| {
-                    let tx::Response::Mempool { transaction, spent_mempool_outpoints } = rsp else {
-                        panic!("unexpected non-mempool response to mempool request")
-                    };
+            // kogany (Yugen M5, Y9): a peer whose Yugen transaction was refused gets no other one
+            // judged for its back-off (ycash6 `src/main.cpp:9022-9032`): deferred, not refused.
+            #[cfg(feature = "yugen")]
+            let yugen_peer = advertiser_addr
+                .map(|addr| addr.ip())
+                .filter(|_| tx.transaction().is_yugen());
+            #[cfg(feature = "yugen")]
+            let yugen_deferred = yugen_peer.is_some_and(|ip| {
+                yugen_backoff
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .deferred(&ip, chrono::Utc::now().timestamp_micros())
+            });
+            #[cfg(not(feature = "yugen"))]
+            let yugen_deferred = false;
+            let verified = if yugen_deferred {
+                Err(BoxError::from(zakura_consensus::error::TransactionError::YugenRejected {
+                    reason: kogany_yugen_deferred(),
+                    score: 0,
+                    corruption_possible: true,
+                }))
+            } else {
+                verifier
+                    .oneshot(tx::Request::Mempool {
+                        transaction: tx.clone(),
+                        height: next_height,
+                    })
+                    .await
+            };
+            // kogany (Yugen M5, Y9): ycashd's Yugen mempool check after the cheap rules, inputs
+            // and scripts (`yugen::CheckMempoolTx`), with the relaying peer's budget; a judged
+            // refusal starts the peer's back-off.
+            #[cfg(feature = "yugen")]
+            let verified = match verified {
+                Ok(rsp) => match zakura_consensus::transaction::yugen_mempool::check(
+                    yugen_state,
+                    &tx,
+                    yugen_peer,
+                    zakura_consensus::yugen_peer_verify_rate(),
+                )
+                .await
+                {
+                    Ok(()) => Ok(rsp),
+                    Err(refusal) => {
+                        if let (true, Some(ip)) = (refusal.judged, yugen_peer) {
+                            yugen_backoff
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .refused(ip, chrono::Utc::now().timestamp_micros());
+                        }
+                        Err(BoxError::from(refusal.error))
+                    }
+                },
+                Err(error) => Err(error),
+            };
+            let result = verified.map(|rsp| {
+                let tx::Response::Mempool { transaction, spent_mempool_outpoints } = rsp else {
+                    panic!("unexpected non-mempool response to mempool request")
+                };
 
-                    (transaction, spent_mempool_outpoints, tip_height)
-                })
-                .await;
+                (transaction, spent_mempool_outpoints, tip_height)
+            });
 
             // Hide the transaction data to avoid filling the logs
             trace!(?txid, result = ?result.as_ref().map(|_tx| ()), "verified transaction for the mempool");

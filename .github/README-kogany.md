@@ -16,11 +16,16 @@ keeps to this policy, and the `workflows` leg of `kogany-audit.yml` fails when o
 
 | Event | Allowed |
 | --- | --- |
-| `push` | only with a `branches:` filter within `upgrade/vault` and `vaults/**`; no `branches-ignore`, no tag pushes, except `kogany-release.yml`: tags `v*-ycash.*` only, no branch |
-| `pull_request` | only with a `branches:` filter (the base) within `upgrade/vault`, `vaults/**` and `kc/**` (agent branches are pushed without CI and tested by their pull request) |
+| `push` | only with a `branches:` filter within `upgrade/vault`, `upgrade/yugen` and `vaults/**`; no `branches-ignore`, no tag pushes, except `kogany-release.yml`: tags `v*-ycash.*` only, no branch |
+| `pull_request` | only with a `branches:` filter (the base) within `upgrade/vault`, `upgrade/yugen`, `vaults/**` and `kc/**` (agent branches are pushed without CI and tested by their pull request) |
 | `schedule` | yes: GitHub runs it from the default branch, `upgrade/vault`, only |
 | `workflow_dispatch`, `workflow_call` | yes (`workflow_call` only on `called` and `kogany` workflows) |
 | anything else | no: in particular no `create` or `delete` (the inherited-branch cleanup deletes hundreds of branches), no `merge_group` (kogany has no merge queue), no `pull_request_target`, no `workflow_run` |
+
+`upgrade/yugen` is the Yugen line (the workspace plan `docs/plans/kogany/kogany-yugen-m5-plan.md`,
+package Y0): every kogany workflow that runs on `upgrade/vault` runs on it too, and its pushes save
+the Rust cache; merges flow `upgrade/vault` → `upgrade/yugen` only. Scheduled runs stay on the
+default branch, `upgrade/vault`.
 
 So a push to a `kc/*` branch, to one of the ~600 inherited upstream branches, or a branch
 deletion starts nothing. The leg's tests (`qa/test_kogany_audit.py`, `TriggerPolicyTest`) pin
@@ -110,6 +115,7 @@ re-runs its consumers.
 | | `clippy kogany-pure`, `kogany-rpc`, `zakura-chain`, `zakura-consensus`, `zakura-state`, `zakura-rpc-network`, `zakurad` | `cargo clippy --all-targets -D warnings`, ycash feature on (feature off is `lint.yml`'s) | yes | each | 5–35 / 3–10 min |
 | | `rustfmt (kogany crates)` | `cargo fmt --check` over `kogany-*` | yes | yes | 1 min |
 | `kogany-tests` | `kogany crates (dev / release / ci-tests)` | `kogany-pq`, `kogany-vault`, `kogany-yellowback` | yes | each | 5 / 2 min |
+| | `kogany-yugen (build, tests, clippy)` | `kogany-yugen` (nextest, clippy `-D warnings`) and `cargo check -p kogany --features yugen`; on `upgrade/yugen` | yes | yes | not measured yet |
 | | `<crate> (feature off)` for `zakura-chain`, `-state`, `-consensus`, `-rpc`, `-network` | nextest profile `all-tests` | yes | each | 20–45 / 8–20 min |
 | | `<crate> (ycash)` for `zakura-chain`, `-header-chain`, `-consensus`, `-network`, `-rpc`, `kogany-rpc`, `zakura` | nextest profile `kogany-ycash` (the Ycash-gated tests: `.config/nextest.toml`) | yes | each | 20–50 / 8–20 min |
 | | `vault fuzz verdicts` | the 3,735 ycash6 verdicts (W3-e) | yes | yes | 15 / 5 min |

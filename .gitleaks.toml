@@ -11,3 +11,7 @@ paths = ['''^testdata/yellowback/[^/]+\.json$''']
 [[allowlists]]
 description = "Vault script fuzz verdicts (qa/fuzz/vault/verdicts/*.tsv): hex scripts and their verdicts, generated fuzz vectors; no secrets."
 paths = ['''^qa/fuzz/vault/verdicts/[^/]+\.tsv$''']
+
+[[allowlists]]
+description = "Yugen cross-line test vectors pinned from yugen-spec (testdata/yugen/, see its PIN): hex keys, proofs and hashes of test fixtures; never keys of a live network."
+paths = ['''^testdata/yugen/''']

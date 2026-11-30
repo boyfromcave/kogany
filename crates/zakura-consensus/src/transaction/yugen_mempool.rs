@@ -1,0 +1,655 @@
+//! kogany (Yugen M5, package Y9): ycashd's mempool check of a Yugen candidate
+//! (`yugen::PreCheckMempoolTx` and `yugen::CheckMempoolTx`), run by the mempool's download task
+//! after the transaction verifier passed the candidate's cheap rules, inputs and scripts.
+//!
+//! Four-part check (AGENTS.md rule 4): ycashd checks a Yugen candidate's anchors and the
+//! chain's nullifiers before its inputs, then, after the scripts, answers a peer's candidate from
+//! a refusal cache keyed by the tip and every byte it carries, proofs included, takes a token of
+//! the shared verification budget, and runs the pool rules and the helper on a one-transaction
+//! block at the next height; every refusal there is DoS 0 and "corruption possible", a bundle
+//! with any skip is refused, and the refusal, the helper failure and the token decide what is
+//! remembered and whether the relaying peer backs off (ycash6 `src/yugen/state.cpp:1369-1551`,
+//! `src/main.cpp:9017-9128` at `upgrade/yugen` `2e17f797b`). Zakura's transaction verifier is a
+//! service that knows neither the relaying peer nor the Yugen pool. So the adaptation is this
+//! check in the downloader, after the verifier, with the peer it knows: the pool rules through
+//! [`zs::ReadRequest::YugenMempoolTrial`], the proofs through the verifiers the block verifier
+//! uses (in-process for System A, a child process for System B's root: nothing is held while
+//! they run, so ycash6's K-4, proofs under `cs_main`, does not arise, M5-I8), the policy from
+//! [`kogany_yugen::relay`]. Rung: policy over the existing rules.
+
+use std::{
+    net::IpAddr,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+use chrono::Utc;
+use kogany_yugen::{
+    cache::{BoundedMap, Context, RefusalCache, REFUSED_CACHE_MAX},
+    relay::{judge, CheckEnd, VerifyBudget, VERIFY_DEFERRED},
+    verify::{bundle::BundleInput, leaf::LeafInput, Fault, Outcome, VERIFIER_FAILED},
+};
+use tower::{Service, ServiceExt};
+use zakura_chain::{
+    block::{self, merkle, Block, Header, Height, YugenProofEntry, YugenSidecar},
+    fmt::HexDebug,
+    parameters::{Network, NetworkKind, NetworkUpgrade},
+    serialization::ZcashSerialize,
+    transaction::{self, UnminedTx},
+    work::{difficulty::CompactDifficulty, equihash::Solution},
+};
+use zakura_state as zs;
+
+use crate::{
+    block::yugen::{network_byte, verifiers},
+    error::TransactionError,
+    BoxError,
+};
+
+/// The bundle proofs a node holds for bundles not yet in a block (ycashd's proof store,
+/// `PutProofs`/`GetProofs`), filled by `yugen_submitbundle` (package Y11b).
+const PROOF_STORE_MAX: usize = kogany_yugen::cache::BUNDLE_OK_MAX;
+
+/// Why the Yugen mempool check refused a candidate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    /// The refusal (always a [`TransactionError::YugenRejected`] with score 0).
+    pub error: TransactionError,
+    /// The relaying peer's back-off counts it (ycashd `PeerVerifyScope::Judged`).
+    pub judged: bool,
+    /// No verification token: not a refusal, asked for again (`yugen-verify-deferred`).
+    pub deferred: bool,
+}
+
+impl Refusal {
+    fn new(reason: &'static str, corruption_possible: bool, judged: bool) -> Self {
+        Refusal {
+            error: TransactionError::YugenRejected {
+                reason,
+                score: 0,
+                corruption_possible,
+            },
+            judged,
+            deferred: false,
+        }
+    }
+}
+
+/// The refusals at one tip (ycashd `g_refused`, emptied when the tip moves).
+#[derive(Debug)]
+struct Refused {
+    tip: Option<block::Hash>,
+    map: BoundedMap<[u8; 32], &'static str>,
+}
+
+/// The mempool's Yugen policy state, shared by every download task.
+struct Policy {
+    refused: Refused,
+    budget: VerifyBudget<IpAddr>,
+    proofs: BoundedMap<transaction::Hash, Vec<Vec<u8>>>,
+}
+
+fn policy() -> &'static Mutex<Policy> {
+    static POLICY: OnceLock<Mutex<Policy>> = OnceLock::new();
+    POLICY.get_or_init(|| {
+        Mutex::new(Policy {
+            refused: Refused {
+                tip: None,
+                map: BoundedMap::new(REFUSED_CACHE_MAX),
+            },
+            budget: VerifyBudget::new(),
+            proofs: BoundedMap::new(PROOF_STORE_MAX),
+        })
+    })
+}
+
+fn with_policy<T>(f: impl FnOnce(&mut Policy) -> T) -> T {
+    let mut guard = policy()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(&mut guard)
+}
+
+/// Keeps a bundle's proofs for the mempool (ycashd `PutProofs`).
+pub fn put_proofs(txid: transaction::Hash, proofs: Vec<Vec<u8>>) {
+    with_policy(|p| p.proofs.put(txid, proofs));
+}
+
+/// A bundle's proofs the mempool holds (ycashd `GetProofs`).
+pub fn proofs(txid: &transaction::Hash) -> Option<Vec<Vec<u8>>> {
+    with_policy(|p| p.proofs.get(txid).cloned())
+}
+
+/// The active tip moved: the refusal cache is emptied (ycashd `TipChanged`). A check also
+/// empties it when it finds another tip than the cache's.
+pub fn tip_changed(tip: block::Hash) {
+    with_policy(|p| {
+        if p.refused.tip != Some(tip) {
+            p.refused.map.clear();
+            p.refused.tip = Some(tip);
+        }
+    });
+}
+
+/// The refusal key: the tip and every byte the candidate carries, proofs included (ycashd
+/// `RefusalKey`; M5-D8: a copy with other proofs is judged on its own).
+fn refusal_key(tip: &block::Hash, tx: &UnminedTx, bundle_proofs: &[Vec<u8>]) -> [u8; 32] {
+    let field = tx.transaction().yugen();
+    let mut proofs: Vec<&[u8]> = Vec::new();
+    if let Some(field) = field {
+        proofs.push(&field.proof_a);
+        proofs.push(&field.proof_b);
+    }
+    proofs.extend(bundle_proofs.iter().map(Vec::as_slice));
+    let auth = tx
+        .id()
+        .auth_digest()
+        .map(|d| d.0.to_vec())
+        .unwrap_or_else(|| vec![0xff; 32]);
+    RefusalCache::key(&tip.0, &tx.id().mined_id().0, &auth, &proofs)
+}
+
+/// Is this exact candidate refused at `tip` (ycashd `KnownRefused`, cheap)? A peer's candidate
+/// that is, is not judged again; the peer's back-off counts it.
+pub fn known_refused(tip: &block::Hash, tx: &UnminedTx) -> Option<&'static str> {
+    if !tx.transaction().is_yugen() {
+        return None;
+    }
+    let bundle = proofs(&tx.id().mined_id()).unwrap_or_default();
+    let key = refusal_key(tip, tx, &bundle);
+    with_policy(|p| {
+        (p.refused.tip == Some(*tip))
+            .then(|| p.refused.map.get(&key).copied())
+            .flatten()
+    })
+}
+
+/// A trial block at `height` on `parent` holding `tx` alone, with a bundle's proofs as its
+/// sidecar (ycashd `CheckMempoolTx`'s `one`). Never verified as a block: only its
+/// transactions and sidecar are read.
+fn trial_block(parent: block::Hash, tx: &UnminedTx, bundle_proofs: Option<Vec<Vec<u8>>>) -> Block {
+    let header = Header {
+        version: 4,
+        previous_block_hash: parent,
+        merkle_root: merkle::Root([0; 32]),
+        commitment_bytes: HexDebug([0; 32]),
+        time: Utc::now(),
+        difficulty_threshold: CompactDifficulty::from_le_bytes([0; 4]),
+        nonce: HexDebug([0; 32]),
+        solution: Solution::for_proposal(),
+    };
+    Block {
+        header: Arc::new(header),
+        transactions: vec![tx.transaction().clone()],
+        yugen_proofs: YugenSidecar {
+            entries: bundle_proofs
+                .map(|proofs| {
+                    vec![YugenProofEntry {
+                        txid: tx.id().mined_id(),
+                        proofs,
+                    }]
+                })
+                .unwrap_or_default(),
+        },
+    }
+}
+
+/// The current time in microseconds (ycashd `GetTimeMicros`).
+fn now_micros() -> i64 {
+    Utc::now().timestamp_micros()
+}
+
+/// ycashd's Yugen mempool check of `tx` (on the state's network), relayed by `peer` (`None`: the node's own, from
+/// `sendrawtransaction` or the wallet, never answered from the cache and never budgeted),
+/// at the height after the best chain tip. `per_minute` is the verification budget
+/// (`-yugenpeerverifyrate`, 0 for none).
+pub async fn check<S>(
+    state: S,
+    tx: &UnminedTx,
+    peer: Option<IpAddr>,
+    per_minute: i64,
+) -> Result<(), Refusal>
+where
+    S: Service<zs::ReadRequest, Response = zs::ReadResponse, Error = BoxError> + Send + 'static,
+    S::Future: Send + 'static,
+{
+    if !tx.transaction().is_yugen() {
+        return Ok(());
+    }
+    let trial = match state
+        .oneshot(zs::ReadRequest::YugenMempoolTrial(tx.transaction().clone()))
+        .await
+    {
+        Ok(zs::ReadResponse::YugenMempoolTrial(trial)) => trial,
+        _ => return Err(Refusal::new("yugen-state-unavailable", false, false)),
+    };
+    let network = &trial.network;
+    let Some((tip_height, tip)) = trial.tip else {
+        return Err(Refusal::new("yugen-state-unavailable", false, false));
+    };
+    let outcome = match trial.outcome {
+        zs::yugen::YugenTrialOutcome::NotYugen => return Ok(()),
+        // ycashd `PreCheckMempoolTx`: DoS 0, no token, not corruption possible.
+        zs::yugen::YugenTrialOutcome::PreCheck(reason) => {
+            return Err(Refusal::new(reason, false, false))
+        }
+        outcome => outcome,
+    };
+    let is_bundle = tx.transaction().yugen().is_some_and(|f| f.is_bundle());
+    let bundle_proofs = if is_bundle {
+        match proofs(&tx.id().mined_id()) {
+            Some(p) => Some(p),
+            None => {
+                return Err(Refusal::new(
+                    "bad-yugen-bundle-proofs-missing",
+                    false,
+                    false,
+                ))
+            }
+        }
+    } else {
+        None
+    };
+    tip_changed(tip);
+    let key = refusal_key(&tip, tx, bundle_proofs.as_deref().unwrap_or_default());
+    if let Some(peer) = peer {
+        if let Some(reason) = with_policy(|p| p.refused.map.get(&key).copied()) {
+            return Err(Refusal::new(reason, true, true));
+        }
+        if !with_policy(|p| p.budget.take(now_micros(), per_minute, peer)) {
+            let mut refusal = Refusal::new(VERIFY_DEFERRED, true, false);
+            refusal.deferred = true;
+            return Err(refusal);
+        }
+    }
+    let Ok(height) = tip_height.next() else {
+        return Err(Refusal::new("yugen-state-unavailable", false, false));
+    };
+    let ended = match outcome {
+        zs::yugen::YugenTrialOutcome::Refused(reject) => Err((CheckEnd::Refused, reject.reason)),
+        zs::yugen::YugenTrialOutcome::NodeFault(_) => {
+            Err((CheckEnd::NodeFault, "yugen-state-unavailable"))
+        }
+        zs::yugen::YugenTrialOutcome::Pass {
+            leaf_anchor: Some((ha, anchor)),
+            ..
+        } => verify_leaf(network, height, tx, ha, anchor).await,
+        zs::yugen::YugenTrialOutcome::Pass {
+            bundle: Some(coins),
+            ..
+        } => {
+            let block = trial_block(tip, tx, bundle_proofs);
+            verify_bundle(network, height, &block, *coins).await
+        }
+        zs::yugen::YugenTrialOutcome::Pass { .. } => {
+            Err((CheckEnd::NodeFault, "yugen-state-unavailable"))
+        }
+        zs::yugen::YugenTrialOutcome::NotYugen | zs::yugen::YugenTrialOutcome::PreCheck(_) => {
+            unreachable!("answered above")
+        }
+    };
+    let Err((end, reason)) = ended else {
+        return Ok(());
+    };
+    let judgement = judge(&end, peer.is_some());
+    if judgement.remembered {
+        with_policy(|p| {
+            if p.refused.tip == Some(tip) {
+                p.refused.map.put(key, reason);
+            }
+        });
+    }
+    // Every refusal here may follow from the proofs: corruption possible (M5-D7).
+    Err(Refusal::new(reason, true, judgement.judged))
+}
+
+type Ended = Result<(), (CheckEnd, &'static str)>;
+
+fn branch_id(network: &Network, height: Height) -> u32 {
+    NetworkUpgrade::current(network, height)
+        .branch_id_on(network)
+        .map(u32::from)
+        .unwrap_or_default()
+}
+
+fn helper_end<T>(outcome: Outcome<T>, refused: &'static str) -> Ended {
+    match outcome {
+        Outcome::Accept(_) => Ok(()),
+        Outcome::Reject(_) => Err((CheckEnd::Refused, refused)),
+        Outcome::Failure(f) => Err((CheckEnd::HelperFailed(f.fault), VERIFIER_FAILED)),
+    }
+}
+
+/// A leaf's proofs against its anchor (§7.9 rules 5 and 6, as the block verifier checks them).
+async fn verify_leaf(
+    network: &Network,
+    height: Height,
+    tx: &UnminedTx,
+    anchor_height: u32,
+    anchor: kogany_yugen::state::AnchorRecord,
+) -> Ended {
+    let transaction::Transaction::V4 {
+        outputs,
+        yugen: Some(field),
+        ..
+    } = tx.transaction().as_ref()
+    else {
+        return Err((CheckEnd::NodeFault, "yugen-state-unavailable"));
+    };
+    let input = LeafInput {
+        transfer: field.transfer.clone(),
+        branch_id: branch_id(network, height),
+        network: network_byte(network),
+        anchor_height,
+        anchor_root: anchor.root,
+        anchor_block_hash: anchor.block_hash,
+        reg_root: anchor.reg_root,
+        vout: outputs
+            .zcash_serialize_to_vec()
+            .expect("serializing to a vector never fails"),
+        auth_mode: 0,
+        proof_a: field.proof_a.clone(),
+        proof_b: field.proof_b.clone(),
+    };
+    match tokio::task::spawn_blocking(move || verifiers().verify_leaf(&input)).await {
+        Ok(outcome) => helper_end(outcome, "bad-yugen-proof"),
+        Err(_) => Err((CheckEnd::HelperFailed(Fault::None), VERIFIER_FAILED)),
+    }
+}
+
+/// A bundle's proofs (B5) and its masked rules (B6, B8, the record run, W5) for its decision.
+async fn verify_bundle(
+    network: &Network,
+    height: Height,
+    block: &Block,
+    coins: zs::yugen::BundleCoins,
+) -> Ended {
+    let (Some(activation), Some(tx), Some(entry)) = (
+        network.yugen_activation_height(),
+        block.transactions.first(),
+        block.yugen_proofs.entries.first(),
+    ) else {
+        return Err((CheckEnd::NodeFault, "yugen-state-unavailable"));
+    };
+    let Some(field) = tx.yugen() else {
+        return Err((CheckEnd::NodeFault, "yugen-state-unavailable"));
+    };
+    let [proof_a, proof_b] = entry.proofs.as_slice() else {
+        return Err((CheckEnd::Refused, "bad-yugen-bundle-proof-count"));
+    };
+    let max = kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX;
+    if [proof_a, proof_b]
+        .iter()
+        .any(|p| p.is_empty() || u64::try_from(p.len()).unwrap_or(u64::MAX) > max)
+    {
+        return Err((CheckEnd::Refused, "bad-yugen-proof-too-long"));
+    }
+    let input = BundleInput {
+        bundle: field.transfer.clone(),
+        height: height.0,
+        branch_id: branch_id(network, height),
+        network: network_byte(network),
+        activation: activation.0,
+        mode: 0,
+        proof_a: proof_a.clone(),
+        proof_b: proof_b.clone(),
+        check_proofs: true,
+        stub: crate::block::yugen::stub_proofs() && network.kind() == NetworkKind::Regtest,
+        applied: None,
+    };
+    let outcome = match tokio::task::spawn_blocking(move || {
+        verifiers().verify_bundle(&input, Context::Mempool)
+    })
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(_) => return Err((CheckEnd::HelperFailed(Fault::None), VERIFIER_FAILED)),
+    };
+    match outcome {
+        Outcome::Accept(_) => {}
+        Outcome::Reject(reject) if reject.proofs_bound => {
+            return Err((CheckEnd::Refused, "bad-yugen-bundle-proof"))
+        }
+        Outcome::Reject(_) => return Err((CheckEnd::Refused, "bad-yugen-bundle-proof-unbound")),
+        Outcome::Failure(f) => return Err((CheckEnd::HelperFailed(f.fault), VERIFIER_FAILED)),
+    }
+    let network = network.clone();
+    let block = block.clone();
+    match tokio::task::spawn_blocking(move || {
+        zs::check::yugen::bundle_masked_rules(
+            &network,
+            &block,
+            height,
+            std::slice::from_ref(&coins),
+        )
+    })
+    .await
+    {
+        Ok(Ok(_)) => Ok(()),
+        // The masked pass's own helper failure (ycashd `fail` after the transfer hashes).
+        Ok(Err(reject)) if reject.reason == VERIFIER_FAILED => {
+            Err((CheckEnd::HelperFailed(Fault::None), VERIFIER_FAILED))
+        }
+        Ok(Err(reject)) => Err((CheckEnd::Refused, reject.reason)),
+        Err(_) => Err((CheckEnd::HelperFailed(Fault::None), VERIFIER_FAILED)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr};
+
+    use kogany_yugen::reject::Reject;
+    use zakura_chain::{
+        parameters::testnet::{ConfiguredActivationHeights, RegtestParameters},
+        serialization::ZcashDeserializeInto,
+    };
+    use zs::yugen::{YugenMempoolTrial, YugenTrialOutcome};
+
+    use super::*;
+
+    fn network() -> Network {
+        Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            vault: Some(16),
+            yugen: Some(32),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        }))
+    }
+
+    fn leaf() -> UnminedTx {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let v = doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == "leaf-plain")
+            .expect("the vector exists")
+            .clone();
+        let tx: transaction::Transaction = hex::decode(v["encoding"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses");
+        UnminedTx::from(tx)
+    }
+
+    /// A read state answering every trial with `outcome` at tip `tip` (height 40), counting
+    /// the trials.
+    fn state(
+        tip: u8,
+        outcome: YugenTrialOutcome,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> impl Service<
+        zs::ReadRequest,
+        Response = zs::ReadResponse,
+        Error = BoxError,
+        Future = futures::future::Ready<Result<zs::ReadResponse, BoxError>>,
+    > + Send
+           + 'static {
+        tower::service_fn(move |request| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            futures::future::ready(match request {
+                zs::ReadRequest::YugenMempoolTrial(_) => {
+                    Ok(zs::ReadResponse::YugenMempoolTrial(YugenMempoolTrial {
+                        network: network(),
+                        tip: Some((Height(40), block::Hash([tip; 32]))),
+                        outcome: outcome.clone(),
+                    }))
+                }
+                _ => Err("unexpected request".into()),
+            })
+        })
+    }
+
+    fn peer(n: u8) -> Option<IpAddr> {
+        Some(IpAddr::V4(Ipv4Addr::new(10, 9, 0, n)))
+    }
+
+    fn reason(refusal: &Refusal) -> &'static str {
+        match refusal.error {
+            TransactionError::YugenRejected { reason, .. } => reason,
+            _ => panic!("not a Yugen refusal"),
+        }
+    }
+
+    /// The policy state is the process's (one tip at a time): these tests take turns.
+    async fn serial() -> tokio::sync::MutexGuard<'static, ()> {
+        static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        LOCK.lock().await
+    }
+
+    fn calls() -> Arc<std::sync::atomic::AtomicUsize> {
+        Arc::new(std::sync::atomic::AtomicUsize::new(0))
+    }
+
+    /// ycash6 `PreCheckMempoolTx`: cheap, no token, not judged, not corruption possible.
+    #[tokio::test]
+    async fn precheck_refusals_are_not_judged() {
+        let _serial = serial().await;
+        let refusal = check(
+            state(1, YugenTrialOutcome::PreCheck("bad-yugen-anchor"), calls()),
+            &leaf(),
+            peer(1),
+            0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(reason(&refusal), "bad-yugen-anchor");
+        assert!(!refusal.judged && !refusal.deferred);
+        assert!(matches!(
+            refusal.error,
+            TransactionError::YugenRejected {
+                score: 0,
+                corruption_possible: false,
+                ..
+            }
+        ));
+    }
+
+    /// ycash6 `Yugen.MempoolBundleSkipsIsRemembered` (a refusal by the pool rules): remembered
+    /// at this tip, judged, answered from the cache for a peer, never for the node's own.
+    #[tokio::test]
+    async fn a_refusal_is_remembered_at_its_tip_for_peers_only() {
+        let _serial = serial().await;
+        let outcome = YugenTrialOutcome::Refused(Reject::consensus("bad-yugen-bundle-skips", 0));
+        let refusal = check(state(2, outcome.clone(), calls()), &leaf(), peer(2), 0)
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&refusal), "bad-yugen-bundle-skips");
+        assert!(refusal.judged);
+        assert_eq!(
+            known_refused(&block::Hash([2; 32]), &leaf()),
+            Some("bad-yugen-bundle-skips")
+        );
+        // Another peer's copy is answered from the cache, and counts in its back-off.
+        let cached = check(
+            state(2, YugenTrialOutcome::NodeFault(String::new()), calls()),
+            &leaf(),
+            peer(3),
+            0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(reason(&cached), "bad-yugen-bundle-skips");
+        assert!(cached.judged);
+        // The node's own copy is checked again (here, a node fault: not remembered).
+        let own = check(
+            state(2, YugenTrialOutcome::NodeFault(String::new()), calls()),
+            &leaf(),
+            None,
+            0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(reason(&own), "yugen-state-unavailable");
+        assert!(!own.judged);
+        // A copy with other proofs has another key (M5-D8).
+        let mut other = leaf().transaction().as_ref().clone();
+        if let transaction::Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut other
+        {
+            field.proof_a[0] ^= 1;
+        }
+        assert_eq!(
+            known_refused(&block::Hash([2; 32]), &UnminedTx::from(other)),
+            None
+        );
+        // The tip moves: the cache is emptied.
+        tip_changed(block::Hash([0x22; 32]));
+        assert_eq!(known_refused(&block::Hash([2; 32]), &leaf()), None);
+    }
+
+    /// ycash6 `Yugen.MempoolModuleFaultIsNotJudged`: a node-local fault is neither remembered
+    /// nor judged.
+    #[tokio::test]
+    async fn a_node_fault_is_not_judged() {
+        let _serial = serial().await;
+        let refusal = check(
+            state(
+                4,
+                YugenTrialOutcome::NodeFault("module".to_owned()),
+                calls(),
+            ),
+            &leaf(),
+            peer(4),
+            0,
+        )
+        .await
+        .unwrap_err();
+        assert!(!refusal.judged);
+        assert_eq!(known_refused(&block::Hash([4; 32]), &leaf()), None);
+    }
+
+    /// ycash6 `Yugen.PeerVerifyBudget` in the check: without a token a peer's candidate is
+    /// deferred, not refused; the node's own is never budgeted.
+    #[tokio::test]
+    async fn no_token_defers() {
+        let _serial = serial().await;
+        let outcome = YugenTrialOutcome::NodeFault(String::new());
+        let peer = peer(5);
+        let mut deferred = None;
+        for _ in 0..3 {
+            let refusal = check(state(5, outcome.clone(), calls()), &leaf(), peer, 1)
+                .await
+                .unwrap_err();
+            if refusal.deferred {
+                deferred = Some(refusal);
+                break;
+            }
+        }
+        let deferred = deferred.expect("one token a minute runs out");
+        assert_eq!(reason(&deferred), VERIFY_DEFERRED);
+        assert!(!deferred.judged);
+        let own = check(state(5, outcome, calls()), &leaf(), None, 1)
+            .await
+            .unwrap_err();
+        assert!(!own.deferred);
+    }
+}

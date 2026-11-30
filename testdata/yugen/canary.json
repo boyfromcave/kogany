@@ -1,0 +1,26 @@
+{
+  "construction": "canary root and funded canary note (constants)",
+  "spec_section": "13.2",
+  "spec_version": "0.4",
+  "vectors": [
+    {
+      "asset": 0,
+      "auth_d": "3fad309246a5370dda416929c9c93eade8e3e7d85814d609b948603a2012a31d",
+      "canary_root": "b4fe1ebc1558e8a2cd02fb67caff19cfd216b94848ba6fbe2075a754a63b68e9f8cfe6dffdc8f5997f42094d12b16ad2",
+      "cm": "afcab81f961865b44b2569a10cac8a463983b6f1ff8c35fed487deea2cf3651ec14d2c7ced13f33035cce1ccce4a544b",
+      "nf": "08cc993712027718ec8ed4696d645116eefcdf876869f139ab669d63e9fe1f59",
+      "nk_d": "cc9aa004fce176c398590027fca038be686d87bedc25e8eacd6f3ca792c0c2c6",
+      "nkc_d": "3405f0109f540bc485d1dc78e2a2343c58407334b349a7135f2da707173d3032a96d24dba404e82803d823c69e81bf48",
+      "pos": "0",
+      "rcm": "74e2942a3f7166371176176dbb97d9a0a90e689c017d1c796fec9994fd1ccc52",
+      "rho": "7dfd6b01d0866c575ed072430815f85f167de0547e5f5334bd38f355d79f6c6fac4dc5cb1d2e705ee7338da745f37a69",
+      "root_after_insertion": "ef5860fda9426769f228a35e47da16a279df26c977e04dac6422c64ece09c9afdfdf2de6c886fe73675dcdfec9a937af",
+      "v": "100000000000"
+    },
+    {
+      "canary_a_root": "bb5e70f1392a24a8d5b7f8ee74afe121f599dd1e8d018dcf162a1ccb349ab5c08c44e3a984ae9bfb40e83391f62ff7d3",
+      "canary_b_root": "cee43cea49d878c7286d179cd3534e41d485aa906bdbb95b9e6af787bf88a17399d098048fb1d08126ccfde8c3a44bab",
+      "canary_r_root": "4c045a492a4031086b14a0694a7ab9c4fd09ce79f5867721e004f380f3bbc7267bdaf11c6aa56fd84feff5bf217fcd8f"
+    }
+  ]
+}

@@ -308,6 +308,29 @@ impl DiskWriteBatch {
                 }
             })?;
 
+        // kogany (Yugen M5, Y8): the bundles' record outputs less their deposit coins, as the
+        // non-finalized chain's (`check::yugen::bundle_value_pool_change`).
+        #[cfg(feature = "yugen")]
+        let block_value_pool_change = match &finalized.yugen {
+            Some(transition) if !transition.bundles.is_empty() => (block_value_pool_change
+                + ValueBalance::from_transparent_amount(
+                    transition
+                        .transparent_delta()
+                        .try_into()
+                        .expect("the delta is checked to be within MAX_MONEY"),
+                ))
+            .map_err(|value_balance_error| {
+                ValidateContextError::CalculateBlockChainValueChange {
+                    value_balance_error,
+                    height: finalized.height,
+                    block_hash: finalized.hash,
+                    transaction_count: finalized.transaction_hashes.len(),
+                    spent_utxo_count: utxos_spent_by_block.len(),
+                }
+            })?,
+            _ => block_value_pool_change,
+        };
+
         check::nsm_value_balance_is_non_negative(
             &db.network(),
             finalized.height,

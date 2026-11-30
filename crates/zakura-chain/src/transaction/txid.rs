@@ -36,6 +36,18 @@ impl<'a> TxIdBuilder<'a> {
     /// In these cases it's simply the hash of the serialized transaction.
     fn txid_v1_to_v4(self) -> Option<Hash> {
         let mut hash_writer = sha256d::Writer::default();
+        if let Some(yugen) = self.trans.yugen() {
+            // kogany: a Yugen transaction's txid is SHA-256d of its serialization with both
+            // proof fields empty (ycashd `CTransaction::UpdateHash`, decision N-D7): the Yugen
+            // field is last, so the serialization is cut before the proofs and two empty
+            // CompactSize lengths are written instead.
+            let mut bytes = self.trans.zcash_serialize_to_vec().ok()?;
+            let without_proofs = bytes.len().checked_sub(yugen.serialized_proofs_len())?;
+            bytes.truncate(without_proofs);
+            bytes.extend_from_slice(&[0, 0]);
+            std::io::Write::write_all(&mut hash_writer, &bytes).ok()?;
+            return Some(Hash(hash_writer.finish()));
+        }
         self.trans.zcash_serialize(&mut hash_writer).ok()?;
         Some(Hash(hash_writer.finish()))
     }

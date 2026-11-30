@@ -186,6 +186,7 @@ fn coinbase(outputs: Vec<Output>) -> Transaction {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 
@@ -228,6 +229,63 @@ fn block_fee_is_the_value_the_pools_lost_to_fees() {
         block_fee(Height(0), Some(transparent_delta(0)), Some(&only)),
         Some(0)
     );
+}
+
+/// kogany (Yugen M5, KY-38; ycash6 `44043d669` §7.1): over a Yugen block the chain value pools
+/// move by coins, and a Yugen transfer's fee leaves `B`, so `blockfee` and the chain supply's
+/// change read `B`'s change too. A deposit leaf (coins 200,500,000 in, 50,500,000 out, value
+/// balance −150,000,000, fee 255,600), a withdrawal leaf (200,000,000 out, fee 255,600) and a
+/// bundle with a skipped deposit (fee 100,000; applied: a plain transfer and a 400,000
+/// withdrawal, fees 100,000 each). Each coinbase claims the subsidy and `p = F − floor(F × 20 /
+/// 1000)`. The chain supply's change is `Σ coinbase − Σ fee + skipped` (ycash6
+/// `chainSupplyDelta`); `blockfee` is the applied transfers' fees (ycash6's `nBlockFee` also
+/// counts the skipped transfer's 100,000: finding KY-48).
+#[test]
+fn a_yugen_block_s_fee_and_supply_change_read_the_yugen_pool() {
+    use crate::methods::types::get_blockchain_info::YugenValuePool;
+    let script = || Script::new(&[0x51]);
+    let subsidy = 312_500_000i64;
+    let p = |f: i64| f - f * 20 / 1000;
+    // (stock transparent change less the coinbase, B before, B after, applied fees, skipped)
+    // B before the deposit block, from earlier deposits.
+    let (b0, b1) = (1_000_000_000, 1_000_000_000 + 149_744_400);
+    let b2 = b1 - 200_255_600;
+    let blocks = [
+        (50_500_000 - 200_500_000, b0, b1, 255_600, 0),
+        (200_000_000, b1, b2, 255_600, 0),
+        (400_000, b2, b2 - 600_000, 200_000, 100_000),
+    ];
+    for (i, (moved, before, after, fees, skipped)) in blocks.into_iter().enumerate() {
+        let cb_value = subsidy + p(fees);
+        let cb = coinbase(vec![Output::new(zat(cb_value), script())]);
+        let stock = transparent_delta(cb_value + moved);
+        let pool = YugenValuePool::from_balances(before, after, true);
+        let with_b = with_yugen_delta(Some(stock), Some(&pool), true).expect("known");
+        assert_eq!(
+            with_b.transparent_amount().zatoshis(),
+            cb_value - (fees + skipped) + skipped,
+            "block {i}: Σ coinbase − Σ fee + skipped"
+        );
+        assert_eq!(
+            block_fee(Height(10), Some(with_b), Some(&cb)),
+            Some(fees),
+            "block {i}"
+        );
+        // Without B's change (the error KY-38 fixes) the fee would be off by it.
+        assert_eq!(
+            block_fee(Height(10), Some(stock), Some(&cb)),
+            Some(fees + (after - before)),
+            "block {i}"
+        );
+    }
+    // Below the activation B does not move; above it an unknown change gives no field.
+    let stock = transparent_delta(subsidy);
+    assert_eq!(with_yugen_delta(Some(stock), None, false), Some(stock));
+    assert_eq!(
+        with_yugen_delta(Some(stock), Some(&YugenValuePool::unknown()), true),
+        None
+    );
+    assert_eq!(with_yugen_delta(None, None, false), None);
 }
 
 /// Missing data is a missing field, never a wrong number: unknown pools (this block's or its

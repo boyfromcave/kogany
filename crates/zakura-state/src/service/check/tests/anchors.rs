@@ -180,6 +180,7 @@ fn prepare_sprout_block(
                     expiry_height: Height(0),
                     joinsplit_data: joinsplit_data.map(Box::new),
                     sapling_shielded_data: None,
+                    yugen: None,
                 }))
         });
 
@@ -246,6 +247,7 @@ fn check_sapling_anchors() {
                 expiry_height: Height(0),
                 joinsplit_data: None,
                 sapling_shielded_data,
+                yugen: None,
             }))
         });
 
@@ -292,6 +294,7 @@ fn check_sapling_anchors() {
                 expiry_height: Height(0),
                 joinsplit_data: None,
                 sapling_shielded_data,
+                yugen: None,
             }))
         });
 

@@ -200,10 +200,12 @@ impl Fixture {
 
 /// Whether a verifier error is `want`.
 ///
-/// Run these tests one per process, as nextest does (CI's `kogany-ycash` profile). Under
-/// `cargo test` they share the global batch verifiers with tests on other runtimes, and an
-/// answer can come back as `InternalDowncastError` (`ServiceError { inner: Closed }` or a
-/// cancelled join) instead of the verdict.
+/// The async tests here run on `zakura_test::MULTI_THREADED_RUNTIME`, as upstream's Sapling
+/// tests in `tests.rs` do: the global batch verifiers (`primitives::sapling::VERIFIER`, …) spawn
+/// their worker on the runtime that first uses them, and a per-test `#[tokio::test]` runtime
+/// stops it when that test ends, so under `cargo test` (one process for every test) a later test
+/// got `InternalDowncastError` (`ServiceError { inner: Closed }` or `JoinError::Cancelled`)
+/// instead of its verdict (finding KY-16). nextest runs one test a process and never saw it.
 fn refused_with(error: &str, want: &str) -> bool {
     error.contains(want)
 }
@@ -260,6 +262,7 @@ fn without_sapling(tx: &Transaction) -> Transaction {
             expiry_height,
             joinsplit_data,
             sapling_shielded_data: None,
+            yugen: None,
         },
         _ => panic!("the mixed shapes are v4"),
     }
@@ -282,6 +285,7 @@ fn with_bad_pq_signature(tx: &Transaction, n: usize) -> Transaction {
         expiry_height,
         joinsplit_data,
         sapling_shielded_data,
+        yugen: _,
     } = tx.clone()
     else {
         panic!("the mixed shapes are v4")
@@ -298,15 +302,18 @@ fn with_bad_pq_signature(tx: &Transaction, n: usize) -> Transaction {
         expiry_height,
         joinsplit_data,
         sapling_shielded_data,
+        yugen: None,
     }
 }
 
-#[tokio::test]
-async fn mixed_shapes_verify_at_their_height_and_not_before_vault() {
+#[test]
+fn mixed_shapes_verify_at_their_height_and_not_before_vault() {
     let _init_guard = zakura_test::init();
-    for f in fixtures() {
-        verify_at_height_and_not_before_vault(&f).await;
-    }
+    zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
+        for f in fixtures() {
+            verify_at_height_and_not_before_vault(&f).await;
+        }
+    });
 }
 
 async fn verify_at_height_and_not_before_vault(f: &Fixture) {
@@ -349,12 +356,14 @@ async fn verify_at_height_and_not_before_vault(f: &Fixture) {
     }
 }
 
-#[tokio::test]
-async fn a_wrong_pq_signature_or_a_changed_sapling_output_is_invalid() {
+#[test]
+fn a_wrong_pq_signature_or_a_changed_sapling_output_is_invalid() {
     let _init_guard = zakura_test::init();
-    for f in fixtures() {
-        wrong_pq_signature_or_changed_sapling_output_is_invalid(&f).await;
-    }
+    zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
+        for f in fixtures() {
+            wrong_pq_signature_or_changed_sapling_output_is_invalid(&f).await;
+        }
+    });
 }
 
 async fn wrong_pq_signature_or_changed_sapling_output_is_invalid(f: &Fixture) {
@@ -460,9 +469,13 @@ fn check_pq_signatures(f: &Fixture) -> usize {
 /// a consensus reject (`16: …`) is invalid in a block, a policy reject (`64: …`, the
 /// standardness rules: the C++ nodes ran with `-acceptnonstdtxn=0`) is valid in a block and is
 /// the mempool's to refuse (`kogany_mixed_shapes.rs` offers each one to koganyd's mempool).
-#[tokio::test]
-async fn recorded_rejects_get_the_cxx_verdict_in_a_block() {
+#[test]
+fn recorded_rejects_get_the_cxx_verdict_in_a_block() {
     let _init_guard = zakura_test::init();
+    zakura_test::MULTI_THREADED_RUNTIME.block_on(recorded_rejects_get_the_cxx_verdict());
+}
+
+async fn recorded_rejects_get_the_cxx_verdict() {
     let mut offered = 0;
     for f in fixtures() {
         for (name, of, tx, ycash6, ycash_dd) in &f.rejects {

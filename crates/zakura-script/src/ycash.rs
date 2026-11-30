@@ -286,3 +286,92 @@ impl SignatureChecker for YcashSignatureChecker<'_> {
             .is_some_and(|sighash| kogany_pq::verify(scheme, pub_key, &sighash, sig))
     }
 }
+
+/// kogany (Yugen M5, package Y8): the script flags of a bundle deposit's inputs at `height`
+/// (ycash6 `yugen::ApplyBlockInner`: the block's flags, plus `P2SH | STRICTENC | LOW_S |
+/// SIGPUSHONLY | MINIMALDATA | CLEANSTACK`).
+pub fn deposit_script_flags(network: &Network, height: Height) -> Flags {
+    script_flags(network, height)
+        | Flags::P2SH
+        | Flags::StrictEnc
+        | Flags::LowS
+        | Flags::SigPushOnly
+        | Flags::MinimalData
+        | Flags::CleanStack
+}
+
+/// The one hash type a deposit signature may carry (ycash6 `DepositSignatureChecker::Digest`:
+/// the signature's last byte is `SIGHASH_ALL`).
+const DEPOSIT_HASH_TYPE: i32 = 0x01;
+
+/// kogany (Yugen M5, package Y8): ycash6 `DepositSignatureChecker` (spec §15.5). Every signature
+/// check signs the deposit sighash of the scriptCode (`sighash`, which the caller binds to the
+/// transfer hash, the prevouts, the input and the coin's value) under `SIGHASH_ALL` only; the
+/// lock time is 0 and the sequence `0xffffffff`, so `CHECKLOCKTIMEVERIFY` and
+/// `CHECKSEQUENCEVERIFY` fail; the vault opcodes see no set.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd verifies each input of an applied deposit with
+/// `VerifyScript` and this checker (ycash6 `src/yugen/state.cpp:464` at `upgrade/yugen`
+/// `2e17f797b`). Zakura's checkers sign a transaction sighash of one of the transaction's
+/// inputs, and a deposit input is not one. So the adaptation is a checker over upstream's
+/// callback checker whose callback refuses any hash type but `SIGHASH_ALL` and returns the
+/// deposit sighash; the flags exist in the common fork. Rung: no new rule.
+struct DepositSignatureChecker<'a> {
+    base: interpreter::CallbackTransactionSignatureChecker<'a>,
+    sighash: &'a dyn Fn(&[u8]) -> [u8; 32],
+}
+
+impl SignatureChecker for DepositSignatureChecker<'_> {
+    fn check_sig(
+        &self,
+        sig: &signature::Decoded,
+        vch_pub_key: &[u8],
+        script_code: &script::Code,
+    ) -> bool {
+        self.base.check_sig(sig, vch_pub_key, script_code)
+    }
+
+    fn check_lock_time(&self, lock_time: i64) -> bool {
+        self.base.check_lock_time(lock_time)
+    }
+
+    fn check_pq_sig(
+        &self,
+        scheme: u8,
+        sig: &[u8],
+        hash_type: &signature::HashType,
+        pub_key: &[u8],
+        script_code: &script::Code,
+    ) -> bool {
+        hash_type.raw_bits() == DEPOSIT_HASH_TYPE
+            && kogany_pq::verify(scheme, pub_key, &(self.sighash)(&script_code.0), sig)
+    }
+}
+
+/// kogany (Yugen M5, package Y8): verifies input `scriptSig` of a bundle deposit against the
+/// coin's `script_pub_key` with `flags` ([`deposit_script_flags`]); `sighash` maps a scriptCode
+/// to the deposit sighash (`yugen_ref::bundle::deposit_sighash`).
+pub fn verify_deposit_input(
+    script_sig: &[u8],
+    script_pub_key: &[u8],
+    flags: Flags,
+    sighash: &dyn Fn(&[u8]) -> [u8; 32],
+) -> Result<(), crate::Error> {
+    let callback = |script_code: &script::Code, hash_type: &signature::HashType| {
+        (hash_type.raw_bits() == DEPOSIT_HASH_TYPE).then(|| sighash(&script_code.0))
+    };
+    let checker = DepositSignatureChecker {
+        base: interpreter::CallbackTransactionSignatureChecker {
+            sighash: &callback,
+            lock_time: 0,
+            is_final: true,
+        },
+        sighash,
+    };
+    let script = script::Raw::from_raw_parts(script_sig.to_vec(), script_pub_key.to_vec());
+    match script.eval(flags, &checker) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(crate::Error::ScriptInvalid),
+        Err((component, error)) => Err(crate::Error::Interpreter { component, error }),
+    }
+}

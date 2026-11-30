@@ -151,6 +151,8 @@ pub(crate) fn min_specified_for_upgrade(
         // `UPGRADE_VAULT.nProtocolVersion` on every network (`ycash6 src/chainparams.cpp:154,463,
         // 766`), as the W2-b row of the upstream table says.
         (_, Vault) => 270_200,
+        // `UPGRADE_YUGEN.nProtocolVersion` on every network: Vault's (`ycash6 src/chainparams.cpp`).
+        (_, Yugen) => 270_200,
         (_, Nu6_3) | (_, Nu7) => UNREACHABLE_PROTOCOL_VERSION,
 
         #[cfg(zcash_unstable = "zfuture")]

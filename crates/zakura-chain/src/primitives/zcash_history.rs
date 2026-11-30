@@ -440,6 +440,7 @@ impl Version for zakura_mmr_tree::V1 {
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
             | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen
             | NetworkUpgrade::Nu5
             | NetworkUpgrade::Nu6
             | NetworkUpgrade::Nu6_1

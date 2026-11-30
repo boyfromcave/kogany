@@ -147,6 +147,8 @@ fn test_block_db_round_trip_with(
                 deferred_pool_balance_change: None,
                 auth_data_root: None,
                 receipt_order: None,
+                #[cfg(feature = "yugen")]
+                yugen_leaf_proofs: Default::default(),
             })
         };
 

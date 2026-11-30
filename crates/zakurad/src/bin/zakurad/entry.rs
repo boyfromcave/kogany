@@ -44,6 +44,18 @@ fn main() {
         std::process::exit(2);
     }
 
+    // kogany (Yugen M5, M5-D2): `koganyd yugen-verify-root …` is the node's own child process
+    // for one System B root verification (about 9.6 GB); it never boots the node.
+    #[cfg(feature = "yugen")]
+    {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        if args.get(1).is_some_and(|a| a == kogany_yugen::verify::root::SUBCOMMAND) {
+            std::process::exit(kogany_yugen::verify::root::subcommand_main(
+                args.get(2..).unwrap_or_default(),
+            ));
+        }
+    }
+
     #[cfg(target_arch = "x86_64")]
     cpu_features::exit_if_cpu_lacks_pasta_assembly_features();
 

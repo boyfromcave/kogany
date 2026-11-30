@@ -42,6 +42,11 @@ pub const MAX_ORPHANS: usize = 100;
 /// How many times one transaction is verified again before it is dropped.
 pub const MAX_RETRIES: u8 = 10;
 
+/// kogany (Yugen M5, Y9): ycashd asks a peer again for a deferred Yugen transaction two
+/// minutes after the last request (`CNode::AskFor`, "Each retry is 2 minutes after the last",
+/// ycash6 `src/net.cpp:2317-2318`; `src/main.cpp:9028-9033` for the deferral).
+pub const YUGEN_DEFERRAL_RETRY: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Returns true if `error` depends on this node's tip (or mempool) state rather than on the
 /// transaction: the verdict can change when a block or a parent transaction arrives.
 pub fn is_tip_state_dependent(error: &TransactionError) -> bool {
@@ -51,6 +56,9 @@ pub fn is_tip_state_dependent(error: &TransactionError) -> bool {
         VaultTemplateSetState { .. } => true,
         // A failed evaluation (`yellowback-check-error`) is refused once, as ycashd's.
         YellowbackRejected { .. } => !error.is_yellowback_check_error(),
+        // kogany (Yugen M5, Y9): a deferral (no token, the peer's back-off) and a node-local
+        // fault of the pool state say nothing about the transaction.
+        YugenRejected { reason, .. } => is_yugen_retry(reason),
         ValidateContextError(error) => matches!(
             **error,
             ContextError::UnsatisfiedSequenceLock { .. }
@@ -68,6 +76,13 @@ pub fn is_tip_state_dependent(error: &TransactionError) -> bool {
 /// and has no such answer).
 pub fn is_tip_moved(error: &TransactionError) -> bool {
     error.is_tip_moved()
+}
+
+/// kogany (Yugen M5, Y9): returns true if `error` is a Yugen deferral (no verification token,
+/// the peer's back-off), which ycashd asks for again on its two-minute schedule rather than
+/// at the next block.
+pub fn is_yugen_deferral(error: &TransactionError) -> bool {
+    matches!(error, TransactionError::YugenRejected { reason, .. } if *reason == "yugen-verify-deferred")
 }
 
 /// Returns true if `error` is a missing input: a parent this node does not have yet (ycashd's
@@ -96,7 +111,69 @@ pub fn is_stale(
 /// a parent arrives or the tip changes: a missing input (ycashd's orphan), or a tip that moved
 /// during the verification (the best tip this node reports can still be the one it verified at).
 pub fn is_kept(error: &TransactionError) -> bool {
-    is_missing_input(error) || is_tip_moved(error)
+    is_missing_input(error)
+        || is_tip_moved(error)
+        || matches!(error, TransactionError::YugenRejected { reason, .. } if is_yugen_retry(reason))
+}
+
+#[cfg(test)]
+mod deferral_tests {
+    use super::*;
+
+    #[test]
+    fn a_yugen_deferral_is_due_two_minutes_later_and_not_before() {
+        let deferred = TransactionError::YugenRejected {
+            reason: "yugen-verify-deferred",
+            score: 0,
+            corruption_possible: true,
+        };
+        assert!(is_yugen_deferral(&deferred) && is_kept(&deferred));
+        let unavailable = TransactionError::YugenRejected {
+            reason: "yugen-state-unavailable",
+            score: 0,
+            corruption_possible: true,
+        };
+        assert!(!is_yugen_deferral(&unavailable));
+
+        let tx: UnminedTx = zakura_chain::transaction::Transaction::V4 {
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            lock_time: zakura_chain::transaction::LockTime::unlocked(),
+            expiry_height: Height(0),
+            joinsplit_data: None,
+            sapling_shielded_data: None,
+            yugen: None,
+        }
+        .into();
+        let mut retries = StateRetries::default();
+        let t0 = std::time::Instant::now();
+        retries.keep_deferred((tx.clone(), None), t0);
+        // A second deferral of the same transaction moves it, as ycashd's AskFor does.
+        retries.keep_deferred((tx.clone(), None), t0 + std::time::Duration::from_secs(10));
+        assert!(retries
+            .take_due_deferred(t0 + YUGEN_DEFERRAL_RETRY)
+            .is_empty());
+        let due = retries
+            .take_due_deferred(t0 + YUGEN_DEFERRAL_RETRY + std::time::Duration::from_secs(10));
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0.id(), tx.id());
+        assert!(retries
+            .take_due_deferred(t0 + 10 * YUGEN_DEFERRAL_RETRY)
+            .is_empty());
+    }
+}
+
+/// kogany (Yugen M5, Y9): the Yugen mempool answers that are asked again later (ycashd's
+/// `AskFor` after `yugen-verify-deferred`; a pool state that could not answer).
+fn is_yugen_retry(reason: &str) -> bool {
+    reason == "yugen-verify-deferred" || reason == "yugen-state-unavailable"
+}
+
+/// kogany (Yugen M5, Y9): ycashd keeps no Yugen orphan (`src/main.cpp:9084-9090`): a Yugen
+/// transaction missing an input is dropped, never kept for its parent, so its proofs are never
+/// verified outside a peer's budget.
+pub fn keeps_orphan(tx: &UnminedTx, error: &TransactionError) -> bool {
+    !(tx.transaction().is_yugen() && is_missing_input(error))
 }
 
 /// A transaction to verify again, and the peer that relayed it.
@@ -117,6 +194,9 @@ pub struct StateRetries {
 
     /// How many times each transaction was verified again.
     attempts: HashMap<UnminedTxId, u8>,
+
+    /// kogany (Yugen M5, Y9): deferred Yugen transactions and when each is due again, oldest first.
+    deferred: VecDeque<(std::time::Instant, Retry)>,
 }
 
 impl StateRetries {
@@ -198,6 +278,28 @@ impl StateRetries {
             .filter_map(|txid| self.orphan_entries.remove(txid))
             .map(|(retry, _parents)| retry)
             .collect()
+    }
+
+    /// kogany (Yugen M5, Y9): keeps a deferred Yugen transaction until [`YUGEN_DEFERRAL_RETRY`]
+    /// after `now`, at most [`MAX_ORPHANS`] (the oldest dropped).
+    pub fn keep_deferred(&mut self, retry: Retry, now: std::time::Instant) {
+        let txid = retry.0.id();
+        self.deferred.retain(|(_, (tx, _))| tx.id() != txid);
+        self.deferred.push_back((now + YUGEN_DEFERRAL_RETRY, retry));
+        while self.deferred.len() > MAX_ORPHANS {
+            self.deferred.pop_front();
+        }
+    }
+
+    /// kogany (Yugen M5, Y9): takes the deferred Yugen transactions due at `now`.
+    pub fn take_due_deferred(&mut self, now: std::time::Instant) -> Vec<Retry> {
+        let mut due = Vec::new();
+        while self.deferred.front().is_some_and(|(at, _)| *at <= now) {
+            if let Some((_, retry)) = self.deferred.pop_front() {
+                due.push(retry);
+            }
+        }
+        due
     }
 
     /// Forgets `txid`: it entered the mempool.

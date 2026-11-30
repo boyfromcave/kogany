@@ -47,6 +47,8 @@ mod policy;
 mod verified_set;
 #[cfg(feature = "ycash")]
 mod ycash_policy;
+#[cfg(feature = "yugen")]
+pub mod yugen_pool;
 
 #[cfg(feature = "mempool-bench")]
 pub(super) use verified_set::benchmarks::mempool_eviction_benchmarks;
@@ -110,6 +112,12 @@ pub enum SameEffectsTipRejectionError {
         its inputs"
     )]
     SpendConflict,
+
+    /// kogany (Yugen M5, Y9): a Yugen nullifier or a bundle's deposit coin already spent in the
+    /// mempool (ycashd `REJECT_DUPLICATE`, no score).
+    #[cfg(feature = "yugen")]
+    #[error("transaction rejected: {}", .0.reason())]
+    YugenConflict(yugen_pool::YugenPoolConflict),
 
     #[error(
         "transaction rejected because it spends missing outputs from \
@@ -586,6 +594,35 @@ impl Storage {
             return (Err(error), HashSet::new());
         }
 
+        // kogany (Yugen M5, Y9): the Yugen conflicts, and the pooled leaves a bundle supersedes.
+        #[cfg(feature = "yugen")]
+        let superseded = match yugen_pool::admit(
+            tx.transaction.transaction(),
+            self.verified
+                .transactions()
+                .values()
+                .map(|t| t.transaction.transaction().as_ref()),
+        ) {
+            Ok(superseded) => superseded,
+            Err(conflict) => {
+                return (
+                    Err(self.reject_insert(
+                        unmined_tx_id,
+                        SameEffectsTipRejectionError::YugenConflict(conflict),
+                    )),
+                    HashSet::new(),
+                );
+            }
+        };
+        // ycashd `removeConflicts` before the bundle is added: the superseded leaves and their
+        // descendants leave the pool, unrejected.
+        #[cfg(feature = "yugen")]
+        let superseded_ids: HashSet<UnminedTxId> = superseded
+            .iter()
+            .flat_map(|id| self.verified.remove(id))
+            .map(|removed| removed.transaction.id())
+            .collect();
+
         // Check for conflicts before evicting anything, so a rejected transaction leaves the
         // mempool unchanged.
         let ancestors = match self
@@ -623,6 +660,9 @@ impl Storage {
             Err(rejection_error) => Err(self.reject_insert(unmined_tx_id, rejection_error)),
         };
 
+        #[cfg(feature = "yugen")]
+        let evicted_ids: HashSet<UnminedTxId> =
+            evicted_ids.into_iter().chain(superseded_ids).collect();
         (result, evicted_ids)
     }
 
@@ -928,6 +968,12 @@ impl Storage {
         self.verified.transactions()
     }
 
+    /// kogany (Yugen M5, Y9): ycashd's `YugenRelayDepth` of a verified transaction.
+    #[cfg(feature = "yugen")]
+    pub fn yugen_relay_depth(&self, id: &transaction::Hash) -> u64 {
+        self.verified.yugen_relay_depth(id)
+    }
+
     /// Returns a reference to the [`TransactionDependencies`] in the verified set.
     pub fn transaction_dependencies(&self) -> &TransactionDependencies {
         self.verified.transaction_dependencies()
@@ -1099,6 +1145,28 @@ impl Storage {
         }
     }
 
+    /// kogany (Y13 review M-1, KY-25): the node's own submission (`sendrawtransaction`,
+    /// `yugen_submitbundle`) of a bundle a peer's copy got refused
+    /// `bad-yugen-bundle-proofs-missing`: that refusal is about this node's proof store, which
+    /// `yugen_submitbundle` has just filled, so it is forgotten and the transaction judged again,
+    /// as ycashd's `sendrawtransaction` judges it without `recentRejects`. Any other kept refusal
+    /// stands.
+    #[cfg(feature = "yugen")]
+    pub fn forget_local_resubmission_rejection(&mut self, txid: &UnminedTxId) {
+        if matches!(
+            self.tip_rejected_exact.get(txid),
+            Some(ExactTipRejectionError::FailedVerification(
+                zakura_consensus::error::TransactionError::YugenRejected {
+                    reason: "bad-yugen-bundle-proofs-missing",
+                    ..
+                }
+            ))
+        ) {
+            self.tip_rejected_exact.remove(txid);
+            self.update_rejected_metrics();
+        }
+    }
+
     /// Returns the set of [`UnminedTxId`]s matching `tx_ids` in the rejected list.
     ///
     /// This matches transactions based on each rejection list's matching rule.
@@ -1150,6 +1218,32 @@ impl Storage {
 
             // Consensus verification failed. Reject transaction to avoid
             // having to download and verify it again just for it to fail again.
+            // kogany (Yugen M5, M5-D8): a Yugen refusal that may follow from the proofs (a leaf's
+            // are outside its txid) or a deferral never keeps another copy out (ycashd keeps it
+            // out of `recentRejects`, N-D7); the Yugen refusal cache, keyed by the proofs, holds it.
+            TransactionDownloadVerifyError::Invalid {
+                error: zakura_consensus::error::TransactionError::YugenRejected {
+                    corruption_possible: true,
+                    ..
+                },
+                ..
+            } => {}
+            // kogany (Yugen M5, review L-a): a node-local fault (the Yugen state or the mempool
+            // could not answer) says nothing about the transaction and is not kept; ycashd's
+            // `yugen-state-unavailable` is not a verdict either.
+            TransactionDownloadVerifyError::Invalid {
+                error: zakura_consensus::error::TransactionError::YugenRejected {
+                    reason: "yugen-state-unavailable",
+                    ..
+                },
+                ..
+            } => {}
+            // kogany (Y13 review M-1): a bundle refused `bad-yugen-bundle-proofs-missing` (a
+            // peer relayed it, this node holds no proofs for it) is kept until the next tip like
+            // any refusal, as ycashd's `recentRejects` keeps it (ycash6 `src/main.cpp:9125`), so a
+            // peer's re-announcement is not verified again. The node's own submission does not
+            // read it (ycashd's `sendrawtransaction` never reads `recentRejects`): see
+            // [`Self::forget_local_resubmission_rejection`] (KY-25).
             TransactionDownloadVerifyError::Invalid { error, .. }  => {
                 self.reject(tx_id, ExactTipRejectionError::FailedVerification(error).into())
             }

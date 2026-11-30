@@ -64,6 +64,11 @@ fn bip68_error(sequence: u32) -> ValidateContextError {
     };
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(1),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }));
     let outpoint = transparent::OutPoint {
@@ -81,6 +86,7 @@ fn bip68_error(sequence: u32) -> ValidateContextError {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
     zakura_state::check::transparent_sequence_locks(&network, &tx, Height(11), |_| Some(Height(10)))
         .expect_err("the lock is not satisfied")
@@ -595,6 +601,14 @@ fn mempool_rejections_render_from_the_type_or_the_storage_text() {
          could not contextually validate transaction on best chain: some other rule"
     );
     assert!(!other.contains("until the next chain tip block"), "{other}");
+    // kogany (Y13, KY-25): a cached Yugen refusal gets ycashd's reason.
+    assert_eq!(
+        storage(
+            "the transaction will be rejected from the mempool until the next chain tip block: \
+             transaction did not pass consensus validation: yugen rule violation: bad-yugen-anchor"
+        ),
+        "16: bad-yugen-anchor"
+    );
     let in_mempool: Box<dyn StdError + Send + Sync> =
         "transaction already exists in mempool".into();
     assert!(send_raw_transaction_error(in_mempool.as_ref()).is_none());
@@ -797,6 +811,20 @@ fn block_reasons_are_bip22_strings() {
         ))),
         "rejected"
     );
+}
+
+/// KY-36: a block on a parent in no chain (an `invalidateblock`ed one) is `bad-prevblk`, as
+/// ycashd's `AcceptBlockHeader` answers it (ycash6 `src/main.cpp:6487`), not `rejected`.
+#[test]
+fn a_block_on_an_invalidated_parent_is_bad_prevblk() {
+    let error = RouterError::Block {
+        source: Box::new(VerifyBlockError::Commit(
+            CommitBlockError::ValidateContextError(Box::new(
+                ValidateContextError::not_ready_to_be_committed_for_test(),
+            )),
+        )),
+    };
+    assert_eq!(block_reject(&error), "bad-prevblk");
 }
 
 /// beta3 R3 (decision note `reorg-parity.md` T2): the three contextual header reasons are

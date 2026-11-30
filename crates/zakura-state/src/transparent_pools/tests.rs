@@ -418,6 +418,7 @@ fn transaction(inputs: Vec<Input>, outputs: Vec<Output>) -> Arc<Transaction> {
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     })
 }
 
@@ -447,6 +448,7 @@ fn block(transactions: Vec<Arc<Transaction>>) -> Block {
     Block {
         header: genesis.header,
         transactions,
+        yugen_proofs: Default::default(),
     }
 }
 

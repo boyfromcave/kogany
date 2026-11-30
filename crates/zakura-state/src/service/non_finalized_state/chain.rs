@@ -54,6 +54,9 @@ pub use height_map::benchmark::{benchmark_height_map, HeightMapBenchmarkSample};
 pub mod index;
 // kogany (W4-c): the Vault upgrade's set state on a fork.
 pub mod vault;
+// kogany (Yugen M5, Y6)
+#[cfg(feature = "yugen")]
+pub mod yugen;
 // kogany (W5-e): the Yellowback (YED) index on a fork.
 pub mod yed;
 
@@ -273,6 +276,10 @@ pub struct ChainInner {
 
     /// kogany (W5-e): the YED index entries this chain's blocks wrote, over the finalized state.
     pub(crate) yed_overlay: ChainYedOverlay,
+
+    /// kogany (Yugen M5, Y6): the Yugen pool transitions of this chain's blocks.
+    #[cfg(feature = "yugen")]
+    pub(crate) yugen_state: self::yugen::ChainYugenState,
 }
 
 impl Chain {
@@ -321,6 +328,8 @@ impl Chain {
             block_info_by_height: Default::default(),
             vault_overlay: Default::default(),
             yed_overlay: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_state: Default::default(),
         };
 
         let mut chain = Self {
@@ -1946,6 +1955,9 @@ impl UpdateWith<ContextuallyVerifiedBlock> for Chain {
         self.update_chain_tip_with_block_parallel(contextually_valid)?;
         // kogany (W4-c)
         self.update_chain_tip_with(contextually_valid.vault_delta.as_ref())?;
+        // kogany (Yugen M5, Y6)
+        #[cfg(feature = "yugen")]
+        self.update_chain_tip_with(contextually_valid.yugen_delta.as_ref())?;
         // kogany (W5-e)
         self.update_chain_tip_with(&contextually_valid.yed_effect.delta)
     }
@@ -2110,6 +2122,10 @@ impl UpdateWith<ContextuallyVerifiedBlock> for Chain {
 
         // kogany (W5-e)
         self.revert_chain_with(&contextually_valid.yed_effect.delta, position);
+
+        // kogany (Yugen M5, Y6)
+        #[cfg(feature = "yugen")]
+        self.revert_chain_with(contextually_valid.yugen_delta.as_ref(), position);
     }
 }
 

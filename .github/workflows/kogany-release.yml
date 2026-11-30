@@ -151,14 +151,14 @@ jobs:
           cache: false
       # No setup-zakura-build here: without a system RocksDB (ROCKSDB_LIB_DIR, librocksdb-dev) the
       # build compiles the bundled RocksDB statically, so the released binary needs no RocksDB package.
-      - name: cargo build --release koganyd --features ycash
+      - name: cargo build --release koganyd --features "ycash yugen"
         env:
           # The user agent carries the release name (`/koganyd:1.8.0-ycash.beta1/`, build.rs),
           # from the tag the guard job checked.
           KOGANY_RELEASE_TAG: ${{ needs.guard.outputs.tag }}
         run: |
           set -euo pipefail
-          cargo build --release --locked -p kogany --bin koganyd --features "default-release-binaries ycash"
+          cargo build --release --locked -p kogany --bin koganyd --features "default-release-binaries ycash yugen"
       # Upstream keeps `debug = "line-tables-only"` in the release profile for file:line in panic
       # backtraces, and ships the binary unstripped. On Linux that DWARF stays in the binary (beta1
       # linux-x86_64: 168 MB, 110 MB of it .debug_*), while the macOS linker leaves it in the object

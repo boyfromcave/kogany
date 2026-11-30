@@ -230,6 +230,8 @@ impl DiskWriteBatch {
             return;
         };
         let height = finalized.height;
+        // Without the `yugen` feature the closure below only re-wraps the record.
+        #[allow(clippy::bind_instead_of_map)]
         let record = match zakura_db.parent_transparent_pools(height) {
             None => Err("the index does not cover its parent".to_string()),
             Some(parent) => parent
@@ -237,6 +239,23 @@ impl DiskWriteBatch {
                     spent_utxos_by_outpoint
                         .get(outpoint)
                         .map(|utxo| &utxo.output)
+                })
+                .and_then(|record| {
+                    // kogany (Yugen M5, Y8): the bundles' record outputs and deposit coins.
+                    #[cfg(feature = "yugen")]
+                    if let Some(transition) = finalized.yugen.as_ref() {
+                        return record.apply_record_coins(
+                            transition
+                                .bundles
+                                .iter()
+                                .flat_map(|b| b.created.iter().map(|(_, u)| &u.utxo.output)),
+                            transition
+                                .bundles
+                                .iter()
+                                .flat_map(|b| b.spent.iter().map(|(_, u, _)| &u.utxo.output)),
+                        );
+                    }
+                    Ok(record)
                 })
                 .map_err(|error| error.to_string()),
         };

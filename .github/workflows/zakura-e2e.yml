@@ -19,7 +19,7 @@ on:
   pull_request:
     # kogany (2026-11-01): only PRs into kogany's branches, for the pr-gate (K-15,
     # .github/README-kogany.md "Triggers").
-    branches: [upgrade/vault, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, upgrade/yugen, "vaults/**", "kc/**"]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
   # kogany (2026-11-01): pushes run nothing here (K-15).

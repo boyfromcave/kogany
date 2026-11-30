@@ -267,7 +267,11 @@ fn finalized_rows_equal_the_oracle_and_survive_restart() {
             Some(state_database_format_version_in_code()),
             "{name}: a new database is created in the current format"
         );
-        assert_eq!(state_database_format_version_in_code().minor, 3);
+        // kogany (Yugen M5, Y6): the `yugen` build is one minor version on (the Yugen pool state).
+        assert_eq!(
+            state_database_format_version_in_code().minor,
+            3 + u64::from(cfg!(feature = "yugen"))
+        );
         assert_rows(&state.db, &fx, 0..fx.blocks.len(), "fresh");
         // By hash too, and nothing above the tip.
         let tip = fx.blocks.len() - 1;

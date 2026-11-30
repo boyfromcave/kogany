@@ -29,6 +29,11 @@ fn the_vault_grace_period_names_canopy_as_ycashd_s_previous_epoch() {
     let network = Network::new_regtest(
         ConfiguredActivationHeights {
             vault: Some(VAULT),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             ..Default::default()
         }
         .into(),

@@ -30,12 +30,25 @@ const WITH_NU5_OR_LATER: &str = "NU5..NU6.2 cannot be scheduled together with th
 /// `ParametersBuilderError::OutOfOrderUpgrades`.
 const OUT_OF_ORDER: &str = "network upgrades must be activated in order specified by the protocol";
 
-/// A regtest network with Vault at `vault` (and the regtest back-fill below it).
+/// A regtest network with Vault at `vault` over Overwinter .. Canopy at 1 (KY-34: Vault lends no
+/// height below it, as on ycashd, so the list names them).
 fn regtest_with_vault(vault: u32) -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(vault),
-        ..Default::default()
+        ..canopy_era()
     }))
+}
+
+/// Overwinter .. Canopy at 1 (Ycash back-fills from Blossom), the mixed rig's list.
+fn canopy_era() -> ConfiguredActivationHeights {
+    ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        ..Default::default()
+    }
 }
 
 /// Every height at, just below and just above an activation height of `network`, plus the ends.
@@ -350,15 +363,17 @@ fn vault_schedule_accept_refuse_table_equals_ycashd() {
             .map(|error| error.to_string()),
         Some(WITH_NU5_OR_LATER.to_string())
     );
-    // Regtest back-fills Sapling to 1, so `vault` alone is a valid Regtest (ycashd's start_node
-    // always passes Overwinter and Sapling); NU5 with Vault is refused there too.
+    // KY-34: Vault lends no height below it, so `vault` alone has no Sapling and is refused, as
+    // ycashd refuses `-nuparams=6d5b7a31:10` alone; NU5 with Vault is refused there too.
+    // The feature-off build keeps Zakura's fill (Overwinter .. Canopy at 1), so it accepts that.
+    #[cfg(feature = "ycash")]
     assert!(testnet::Parameters::new_regtest(RegtestParameters::from(
         ConfiguredActivationHeights {
             vault: Some(10),
             ..Default::default()
         }
     ))
-    .is_ok());
+    .is_err());
     assert!(testnet::Parameters::new_regtest(RegtestParameters::from(
         ConfiguredActivationHeights {
             vault: Some(10),
@@ -436,7 +451,7 @@ fn configured_pq_falcon_height() {
         let later = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
             vault: Some(7),
             pq_falcon: Some(12),
-            ..Default::default()
+            ..canopy_era()
         }));
         assert_eq!(later.pq_falcon_height(), Some(Height(12)));
         // Mainnet and the testnets: 0 (quantum plan D-Q-2), unless a configured testnet sets it.
@@ -472,7 +487,8 @@ fn vault_takes_canopy_behaviour_in_every_match() {
     // network_upgrade.rs: spacing and averaging window.
     assert_eq!(Vault.target_spacing(), Canopy.target_spacing());
     assert_eq!(Vault.averaging_window(), Canopy.averaging_window());
-    assert_eq!(Vault.next_upgrade(), Some(Nu5));
+    // kogany (Yugen M5 Y2): Yugen sits between Vault and NU5.
+    assert_eq!(Vault.next_upgrade(), Some(Yugen));
     assert_eq!(Canopy.next_upgrade(), Some(Shadow));
     assert_eq!(Shadow.next_upgrade(), Some(Vault));
     assert_eq!(Shadow.target_spacing(), Canopy.target_spacing());
@@ -621,7 +637,7 @@ fn only_is_vault_active_asks_whether_vault_is_on() {
 
 /// Whether `text` ends (`before`) or starts (`!before`) with `<`, `<=`, `>` or `>=` used as a
 /// comparison, not as part of `=>`, `->`, `<<`, `>>` or a generic bracket next to a word.
-fn is_ordinal_operator(text: &str, before: bool) -> bool {
+pub(super) fn is_ordinal_operator(text: &str, before: bool) -> bool {
     let chars: Vec<char> = if before {
         text.chars().rev().take(3).collect()
     } else {

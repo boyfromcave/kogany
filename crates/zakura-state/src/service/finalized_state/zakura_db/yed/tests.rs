@@ -895,6 +895,11 @@ fn config_maps_to_params_as_params_from_args() {
     let network = Network::new_regtest(
         ConfiguredActivationHeights {
             vault: Some(vault),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             ..Default::default()
         }
         .into(),
@@ -924,6 +929,11 @@ fn config_maps_to_params_as_params_from_args() {
             ConfiguredActivationHeights {
                 vault: Some(vault),
                 pq_falcon: Some(falcon),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
                 ..Default::default()
             }
             .into(),
@@ -1720,6 +1730,55 @@ fn mempool_check_over_the_tip_snapshot() {
     assert!(!off_snapshot.is_live());
     assert_eq!(off_snapshot.mempool_check(&bad.input.txs[1], 0), None);
     assert_eq!(off_snapshot.attested_fee_price(), None);
+}
+
+/// N-D12 (review M-2): `YedSnapshot::tracks` answers as ycash6 `TracksAtParent` does, per coin
+/// type: an outpoint with a token, a vault, an intent or a bond-index record after the
+/// snapshot's block is tracked, any other is not, and nothing is where Yellowback is not live.
+/// Over the golden chain, at every height.
+#[test]
+fn the_module_tracks_tokens_vaults_intents_and_bonds() {
+    use kogany_yellowback::state::Table;
+
+    let _init_guard = zakura_test::init();
+    let g = golden();
+    let network = network_with(g.p);
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&config_at(dir.path()), &network);
+    let off = Network::new_regtest(ConfiguredActivationHeights::default().into());
+    let off_dir = TempDir::new().unwrap();
+    let off_snapshot = finalized_yed_snapshot(&open_db(&config_at(off_dir.path()), &off));
+    let untracked = kogany_vault::OutPoint {
+        txid: Hash32([0x5a; 32]),
+        n: 7,
+    };
+    let mut seen = [0usize; 4];
+    for b in g.blocks.iter().filter(|b| !b.invalid) {
+        let e = finalized_yed_effect(&db, Some(&g.p), &b.input).unwrap();
+        commit(&db, b.input.height, b.input.hash, &e);
+        let snapshot = finalized_yed_snapshot(&db);
+        assert!(snapshot.is_live());
+        assert!(!snapshot.tracks(&untracked));
+        let tables = [Table::Token, Table::Vault, Table::Intent, Table::BondIndex];
+        for (count, table) in seen.iter_mut().zip(tables) {
+            for (key, _) in snapshot.scan(table) {
+                let outpoint = match key {
+                    YedKey::Token(o)
+                    | YedKey::Vault(o)
+                    | YedKey::Intent(o)
+                    | YedKey::BondIndex(o) => o,
+                    other => panic!("a key of another table: {other:?}"),
+                };
+                assert!(snapshot.tracks(&outpoint), "{table:?} {outpoint:?}");
+                assert!(!off_snapshot.tracks(&outpoint));
+                *count += 1;
+            }
+        }
+    }
+    assert!(
+        seen.iter().all(|count| *count > 0),
+        "the golden chain holds every tracked type (token, vault, intent, bond): {seen:?}"
+    );
 }
 
 /// ycash6 `mempool_non_storage_exception_refuses_without_unhealthy`, through the real

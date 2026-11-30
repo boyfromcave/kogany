@@ -433,8 +433,8 @@ impl zcash_protocol::consensus::Parameters for Network {
         &self,
         nu: zcash_protocol::consensus::NetworkUpgrade,
     ) -> Option<zcash_protocol::consensus::BlockHeight> {
-        // kogany: Vault (and, in a Zcash build, Ycash) only where this network schedules it,
-        // never through the fallback to a later upgrade's height (plan §2.2).
+        // kogany: Vault and Yugen (and, in a Zcash build, Ycash) only where this network
+        // schedules them, never through the fallback to a later upgrade's height (plan §2.2).
         if !self.is_kogany_upgrade_scheduled(NetworkUpgrade::from(nu)) {
             return None;
         }

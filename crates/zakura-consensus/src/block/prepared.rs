@@ -41,6 +41,7 @@ impl CandidateId {
         let bytes = Block {
             header: Arc::new(header),
             transactions: block.transactions.clone(),
+            yugen_proofs: Default::default(),
         }
         .zcash_serialize_to_vec()
         .expect("serialization to memory cannot fail");
@@ -140,10 +141,16 @@ impl PreparedCandidateCache {
         let mut cache = self.lock();
         cache.iter_mut().for_each(Partition::prune_expired);
         let hit = cache.iter().find_map(|partition| {
-            partition.get(id).map(|entry| CacheHit {
-                source: partition.source,
-                prepared: Arc::clone(&entry.prepared),
-            })
+            // The id leaves the Yugen proof sidecar out, so a hit also needs the submitted
+            // sidecar to be the verified one: other proofs are verified in full (ycashd checks
+            // every proof of a submitted body).
+            partition
+                .get(id)
+                .filter(|entry| entry.prepared.block.yugen_proofs == block.yugen_proofs)
+                .map(|entry| CacheHit {
+                    source: partition.source,
+                    prepared: Arc::clone(&entry.prepared),
+                })
         });
 
         metrics::counter!(if hit.is_some() {
@@ -402,6 +409,33 @@ mod tests {
             .transactions
             .push(changed_transactions.transactions[0].clone());
         assert!(cache.lookup(&changed_transactions, &network).is_none());
+    }
+
+    #[test]
+    fn changed_yugen_sidecar_misses_the_cache() {
+        use zakura_chain::block::yugen::YugenProofEntry;
+        let network = Network::Mainnet;
+        let mut original = test_block();
+        let txid = original.transactions[0].hash();
+        original.yugen_proofs.entries.push(YugenProofEntry {
+            txid,
+            proofs: vec![vec![1; 64]],
+        });
+        let cache = PreparedCandidateCache::default();
+        insert(
+            &cache,
+            &original,
+            PreparedCandidateSource::ServerTemplate,
+            &network,
+        );
+        assert!(cache.lookup(&original, &network).is_some());
+
+        let mut garbage = original.clone();
+        garbage.yugen_proofs.entries[0] = YugenProofEntry {
+            txid,
+            proofs: vec![vec![2; 64]],
+        };
+        assert!(cache.lookup(&garbage, &network).is_none());
     }
 
     /// Filling one partition past its entry bound must not evict the other partition's entries.

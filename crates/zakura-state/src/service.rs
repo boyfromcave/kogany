@@ -91,7 +91,10 @@ pub(crate) mod read;
 // kogany (W4-c): the Vault upgrade's set state across finalized and non-finalized states.
 mod traits;
 pub mod vault;
+// kogany (Yugen M5, Y6): the Yugen pool state's reads.
 mod write;
+#[cfg(feature = "yugen")]
+pub mod yugen;
 // kogany (W5-e): the Yellowback (YED) index across finalized and non-finalized states.
 pub mod yed;
 
@@ -2274,6 +2277,21 @@ impl Service<Request> for StateService {
                 async { Ok(Response::CheckpointHandoffChecked) }.boxed()
             }
 
+            // kogany (Yugen M5, Y7): the anchor a block's leaves name, read concurrently.
+            #[cfg(feature = "yugen")]
+            Request::YugenAnchor { .. } => {
+                let read_service = self.read_service.clone();
+                async move {
+                    let req = req
+                        .try_into()
+                        .expect("ReadRequest conversion should not fail");
+                    let rsp = read_service.oneshot(req).await?;
+                    let rsp = rsp.try_into().expect("Response conversion should not fail");
+                    Ok(rsp)
+                }
+                .boxed()
+            }
+
             // Runs concurrently using the ReadStateService
             Request::Tip
             | Request::BestChainNextMedianTimePast
@@ -3075,6 +3093,85 @@ impl Service<ReadRequest> for ReadStateService {
             ))),
 
             // kogany (W5-f): the yed_* read RPCs' index snapshot.
+            // kogany (Yugen M5, Y6): the Yugen pool state and its anchors (fork-aware).
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenSnapshot { hash } => Ok(ReadResponse::YugenSnapshot(match hash {
+                None => Some(yugen::tip_yugen_snapshot(
+                    state.latest_best_chain().as_ref(),
+                    &state.db,
+                )),
+                Some(hash) => yugen::yugen_snapshot_by_hash(
+                    state.latest_non_finalized_state().chain_iter(),
+                    &state.db,
+                    hash,
+                ),
+            })),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenAnchor {
+                parent_hash,
+                height,
+            } => Ok(ReadResponse::YugenAnchor(yugen::yugen_anchor_by_parent(
+                state.latest_non_finalized_state().chain_iter(),
+                &state.db,
+                parent_hash,
+                height,
+            ))),
+
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenMempoolTrial(tx) => {
+                Ok(ReadResponse::YugenMempoolTrial(yugen::mempool_trial(
+                    &state.network,
+                    state.latest_best_chain().as_ref(),
+                    &state.db,
+                    &tx,
+                )))
+            }
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateRun {
+                transactions,
+                proofs,
+                leave_out_refused,
+            } => Ok(ReadResponse::YugenTemplateRun(yugen::template_tail(
+                &state.network,
+                state.latest_best_chain().as_ref(),
+                &state.db,
+                &transactions,
+                proofs,
+                leave_out_refused,
+            ))),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateFilter(transactions) => {
+                let (balance, stale, debits) = yugen::template_filter_state(
+                    &state.network,
+                    state.latest_best_chain().as_ref(),
+                    &state.db,
+                    &transactions,
+                );
+                Ok(ReadResponse::YugenTemplateFilter {
+                    balance,
+                    stale,
+                    debits,
+                })
+            }
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenBlockRecord(height) => Ok(ReadResponse::YugenBlockRecord(
+                yugen::best_block_record(state.latest_best_chain().as_ref(), &state.db, height),
+            )),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenNullifierHeight(nf) => Ok(ReadResponse::YugenNullifierHeight(
+                yugen::best_nullifier_height(state.latest_best_chain().as_ref(), &state.db, &nf),
+            )),
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenStale {
+                transactions,
+                disconnected,
+            } => Ok(ReadResponse::YugenStale(yugen::stale_in_pool(
+                &state.network,
+                state.latest_best_chain().as_ref(),
+                &state.db,
+                &transactions,
+                disconnected,
+            ))),
             ReadRequest::BestChainYedSnapshot => Ok(ReadResponse::YedSnapshot(Some(
                 yed::tip_yed_snapshot(state.latest_best_chain().as_ref(), &state.db),
             ))),

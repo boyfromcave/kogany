@@ -703,12 +703,18 @@ impl ZcashSerialize for Transaction {
                 expiry_height,
                 sapling_shielded_data,
                 joinsplit_data,
+                yugen,
             } => {
                 // Transaction V4 spec:
                 // https://zips.z.cash/protocol/protocol.pdf#txnencoding
 
-                // Denoted as `nVersionGroupId` in the spec.
-                writer.write_u32::<LittleEndian>(SAPLING_VERSION_GROUP_ID)?;
+                // Denoted as `nVersionGroupId` in the spec. kogany: a Yugen transaction is the
+                // v4 layout under the Yugen version group, with the Yugen field last (M5-D3).
+                writer.write_u32::<LittleEndian>(if yugen.is_some() {
+                    YUGEN_VERSION_GROUP_ID
+                } else {
+                    SAPLING_VERSION_GROUP_ID
+                })?;
 
                 // Denoted as `tx_in_count` and `tx_in` in the spec.
                 inputs.zcash_serialize(writer)?;
@@ -768,6 +774,11 @@ impl ZcashSerialize for Transaction {
                 // Denoted as `bindingSigSapling` in the spec.
                 if let Some(shielded_data) = sapling_shielded_data {
                     writer.write_all(&<[u8; 64]>::from(shielded_data.binding_sig)[..])?;
+                }
+
+                // kogany: the Yugen field (ycashd `YugenField`), serialized last.
+                if let Some(yugen) = yugen {
+                    yugen.zcash_serialize(writer)?;
                 }
             }
 
@@ -1010,8 +1021,12 @@ impl ZcashDeserialize for Transaction {
                 // https://zips.z.cash/protocol/protocol.pdf#txnencoding
 
                 // Denoted as `nVersionGroupId` in the spec.
+                // kogany: the Yugen version group is the v4 layout plus the Yugen field
+                // (ycashd `isYugenV4`; M5-D3). Whether it is valid at a height is a consensus
+                // rule (`bad-yugen-tx-before-activation`), not a parse rule.
                 let id = limited_reader.read_u32::<LittleEndian>()?;
-                if id != SAPLING_VERSION_GROUP_ID {
+                let is_yugen = id == YUGEN_VERSION_GROUP_ID;
+                if id != SAPLING_VERSION_GROUP_ID && !is_yugen {
                     return Err(SerializationError::Parse(
                         "expected SAPLING_VERSION_GROUP_ID",
                     ));
@@ -1108,6 +1123,13 @@ impl ZcashDeserialize for Transaction {
                     None => None,
                 };
 
+                // kogany: the Yugen field, last.
+                let yugen = if is_yugen {
+                    Some(Box::new(limited_reader.read_value::<YugenField>()?))
+                } else {
+                    None
+                };
+
                 Ok(Transaction::V4 {
                     inputs,
                     outputs,
@@ -1115,6 +1137,7 @@ impl ZcashDeserialize for Transaction {
                     expiry_height,
                     sapling_shielded_data: sapling_shielded_data.map(Box::new),
                     joinsplit_data: joinsplit_data.map(Box::new),
+                    yugen,
                 })
             }
             (5, true) => {

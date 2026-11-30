@@ -67,6 +67,9 @@ pub(crate) use chain::{Chain, SpendingTransactionId};
 pub use chain::vault::{ChainVaultOverlay, ChainVaultView, VaultDelta};
 // kogany (W5-e)
 pub use chain::yed::{ChainYedOverlay, ChainYedView};
+// kogany (Yugen M5, Y6)
+#[cfg(feature = "yugen")]
+pub use chain::yugen::{ChainYugenView, YugenDelta};
 pub(crate) use created_utxos::CreatedUtxos;
 pub(crate) use shared_map::SharedMap;
 
@@ -902,9 +905,23 @@ impl NonFinalizedState {
             });
         }
 
+        // kogany (Yugen M5, Y6): the block's Yugen pool transition over the parent fork's state,
+        // pushed onto the chain with the block; a refused transfer rejects the block. Package Y8:
+        // computed before the transparent spends, which may spend the record outputs the
+        // block's bundles created (ycash6 `ConnectBundleCoins` at the bundle's place).
+        #[cfg(feature = "yugen")]
+        let yugen_delta =
+            check::yugen::block_yugen_delta(&self.network, &new_chain, finalized_state, &prepared)?;
+        #[cfg(feature = "yugen")]
+        let spend_view = check::yugen::outputs_with_record_outputs(&prepared, &yugen_delta);
+        #[cfg(feature = "yugen")]
+        let spend_block = spend_view.as_ref().unwrap_or(&prepared);
+        #[cfg(not(feature = "yugen"))]
+        let spend_block = &prepared;
+
         let transparent_spend_start = Instant::now();
         let spent_utxos = check::utxo::transparent_spend(
-            &prepared,
+            spend_block,
             &new_chain.created_utxos,
             &new_chain.spent_utxos,
             finalized_state,
@@ -998,6 +1015,30 @@ impl NonFinalizedState {
             finalized_state,
             &contextual,
         )?);
+
+        // kogany (Yugen M5, Y8): the bundle rules that read the applied masks (deposit scripts,
+        // record run, W5, the coinbase without the skipped fees), then the transition joins the
+        // block.
+        #[cfg(feature = "yugen")]
+        {
+            check::yugen::check_bundle_block_rules(&self.network, &contextual, &yugen_delta)?;
+            // Package Y8: the bundles' record outputs and deposit coins move the transparent
+            // chain value pool, as the finalized write path's (`prepare_chain_value_pools_batch`).
+            if !yugen_delta.1.is_empty() {
+                contextual.chain_value_pool_change = (contextual.chain_value_pool_change
+                    + check::yugen::bundle_value_pool_change(&yugen_delta))
+                .map_err(|value_balance_error| {
+                    ValidateContextError::CalculateBlockChainValueChange {
+                        value_balance_error,
+                        height: contextual.height,
+                        block_hash: contextual.hash,
+                        transaction_count: contextual.block.transactions.len(),
+                        spent_utxo_count: contextual.spent_outputs.len(),
+                    }
+                })?;
+            }
+            contextual.yugen_delta = Arc::new(yugen_delta);
+        }
 
         // kogany (W5-e, W5-f): the block's YED effect over the parent fork's index state, pushed
         // onto the chain's overlay with the block; stops the node when it cannot be evaluated,

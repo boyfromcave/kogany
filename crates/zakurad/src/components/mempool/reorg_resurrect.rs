@@ -21,6 +21,18 @@
 //! any retried transaction. A transaction the new chain also mined, or whose inputs it spent, is
 //! refused there as on ycashd; a child queued before its parent waits as an orphan
 //! (`state_retry`).
+//!
+//! kogany (Yugen M5, KY-36): ycashd keeps every connected bundle's proofs in its proof store
+//! (`yugen::PutProofs` in `ApplyBlock`, ycash6 `src/yugen/state.cpp:948` at `upgrade/yugen`
+//! `49a445320`), so a bundle it only ever saw inside a block passes `CheckMempoolTx`'s
+//! `GetProofs` when `DisconnectTip` hands it back (`src/main.cpp:4901-4911`). Zakura's chain tip
+//! carries no sidecar and kogany's proof store holds only `yugen_submitbundle`'s proofs. So the
+//! reset task reads each disconnected block holding a bundle back from the state with its
+//! sidecar (`ReadRequest::OffChainBlock`), and the proofs of the bundles it returns are put in
+//! the proof store (`yugen_mempool::put_proofs`) before they are queued: the mempool check then
+//! judges them as ycashd does (anchors, nullifiers, the pool's other transactions, the proofs at
+//! the new tip). Bundles found stale are neither returned nor stored. Mempool policy only: no
+//! block verdict reads the proof store.
 
 use std::{collections::VecDeque, sync::Arc};
 
@@ -56,6 +68,31 @@ pub(super) struct Found {
     transactions: Vec<Arc<Transaction>>,
     /// The best chain's blocks above the highest kept block still in it, read from the state.
     filled: Vec<KeptBlock>,
+    /// kogany (Yugen M5, Y9): the Yugen transactions ycashd's `removeYugenStale` drops after
+    /// this reorganisation, among the held ones and the disconnected blocks' ones.
+    #[cfg(feature = "yugen")]
+    yugen_stale: std::collections::HashSet<zakura_chain::transaction::Hash>,
+    /// kogany (Yugen M5, KY-36): the sidecar proofs of the disconnected blocks' bundles.
+    #[cfg(feature = "yugen")]
+    yugen_proofs: Vec<zakura_chain::block::YugenProofEntry>,
+}
+
+/// A transaction the mempool held at a reset, to verify again at the new tip, and the peer
+/// that relayed it.
+#[cfg(feature = "yugen")]
+pub(super) type Held = (
+    zakura_chain::transaction::UnminedTx,
+    Option<zakura_node_services::mempool::QueueSource>,
+);
+
+/// What a finished reset task hands back to the mempool.
+#[derive(Debug, Default)]
+pub(super) struct Returned {
+    /// The disconnected blocks' non-coinbase transactions, in chain order.
+    pub(super) transactions: Vec<Arc<Transaction>>,
+    /// kogany (Yugen M5, Y9): the Yugen transactions held at the reset that are not stale.
+    #[cfg(feature = "yugen")]
+    pub(super) held: Vec<Held>,
 }
 
 /// The kept blocks and the running reset task, if any.
@@ -63,6 +100,11 @@ pub(super) struct Found {
 pub(super) struct ReorgResurrect {
     kept: VecDeque<KeptBlock>,
     pending: Option<JoinHandle<Found>>,
+    /// kogany (Yugen M5, Y9): the pooled Yugen transactions of the last reset, verified again
+    /// only once the task knows the lowest disconnected height (ycashd evicts those anchored at or
+    /// above it, `src/main.cpp:4941-4945`, even when the same block is connected again).
+    #[cfg(feature = "yugen")]
+    held: Vec<Held>,
 }
 
 impl Drop for ReorgResurrect {
@@ -127,11 +169,26 @@ impl ReorgResurrect {
             task.abort();
         }
         let kept: Vec<KeptBlock> = self.kept.iter().cloned().collect();
+        #[cfg(feature = "yugen")]
+        let held: Vec<Arc<Transaction>> = self
+            .held
+            .iter()
+            .map(|(tx, _)| tx.transaction().clone())
+            .collect();
+        #[cfg(not(feature = "yugen"))]
+        let held: Vec<Arc<Transaction>> = Vec::new();
         self.pending = Some(tokio::spawn(async move {
-            let found = find(tip, previous_tip, kept, read_state).await;
+            let found = find(tip, previous_tip, kept, held, read_state).await;
             finished.notify_one();
             found
         }));
+    }
+
+    /// kogany (Yugen M5, Y9): holds the mempool's Yugen transactions at a reset until the reset
+    /// task has judged them (call before [`Self::reset`]).
+    #[cfg(feature = "yugen")]
+    pub(super) fn hold(&mut self, held: impl IntoIterator<Item = Held>) {
+        self.held.extend(held);
     }
 
     /// Whether no reset task is running or waiting to be collected.
@@ -144,20 +201,78 @@ impl ReorgResurrect {
     pub(super) fn poll_disconnected(
         &mut self,
         cx: &mut std::task::Context<'_>,
-    ) -> Option<Vec<Arc<Transaction>>> {
+    ) -> Option<Returned> {
         let task = self.pending.as_mut()?;
         let std::task::Poll::Ready(result) = task.poll_unpin(cx) else {
             return None;
         };
         self.pending = None;
+        #[cfg(feature = "yugen")]
+        let held = std::mem::take(&mut self.held);
         let found = result.ok()?;
         self.kept
             .retain(|kept| !found.disconnected.contains(&kept.hash));
         for block in found.filled {
             self.insert(block);
         }
-        Some(found.transactions)
+        #[cfg(feature = "yugen")]
+        {
+            let stale = &found.yugen_stale;
+            let transactions: Vec<Arc<Transaction>> = found
+                .transactions
+                .into_iter()
+                .filter(|tx| !stale.contains(&tx.hash()))
+                .collect();
+            // KY-36: the returned bundles' proofs, in the proof store before they are verified.
+            let returned: std::collections::HashSet<_> =
+                transactions.iter().map(|tx| tx.hash()).collect();
+            for entry in found.yugen_proofs {
+                if returned.contains(&entry.txid) {
+                    zakura_consensus::transaction::yugen_mempool::put_proofs(
+                        entry.txid,
+                        entry.proofs,
+                    );
+                }
+            }
+            Some(Returned {
+                transactions,
+                held: held
+                    .into_iter()
+                    .filter(|(tx, _)| !stale.contains(&tx.id().mined_id()))
+                    .collect(),
+            })
+        }
+        #[cfg(not(feature = "yugen"))]
+        Some(Returned {
+            transactions: found.transactions,
+        })
     }
+}
+
+/// kogany (Yugen M5, KY-36): is `tx` a Yugen bundle?
+#[cfg(feature = "yugen")]
+fn is_bundle(tx: &Transaction) -> bool {
+    tx.yugen().is_some_and(|field| field.is_bundle())
+}
+
+/// kogany (Yugen M5, KY-36): the sidecar entries of `block` that belong to one of its bundle
+/// transactions (ycashd's `SidecarFits`: none for another transaction).
+#[cfg(feature = "yugen")]
+fn bundle_proofs(
+    block: &zakura_chain::block::Block,
+) -> impl Iterator<Item = zakura_chain::block::YugenProofEntry> + '_ {
+    let bundles: std::collections::HashSet<_> = block
+        .transactions
+        .iter()
+        .filter(|tx| is_bundle(tx))
+        .map(|tx| tx.hash())
+        .collect();
+    block
+        .yugen_proofs
+        .entries
+        .iter()
+        .filter(move |entry| bundles.contains(&entry.txid))
+        .cloned()
 }
 
 /// The reset task (see the module documentation).
@@ -165,6 +280,7 @@ async fn find<ZS>(
     tip: (Height, block::Hash),
     previous_tip: Option<block::Hash>,
     kept: Vec<KeptBlock>,
+    #[cfg_attr(not(feature = "yugen"), allow(unused_variables))] held: Vec<Arc<Transaction>>,
     read_state: ZS,
 ) -> Found
 where
@@ -176,6 +292,9 @@ where
 {
     let mut found = Found::default();
     let mut highest_connected: Option<Height> = None;
+    // kogany (Yugen M5, Y9): the lowest disconnected height.
+    #[cfg_attr(not(feature = "yugen"), allow(unused_mut, unused_variables))]
+    let mut lowest_disconnected: Option<Height> = None;
 
     // Nothing kept (a restart): ycashd's `DisconnectTip` reads the block from disk whatever the
     // uptime, so walk back from the previous tip through the blocks off the best chain.
@@ -194,6 +313,11 @@ where
                 break;
             };
             next = Some(block.header.previous_block_hash);
+            #[cfg(feature = "yugen")]
+            found.yugen_proofs.extend(bundle_proofs(&block));
+            if let Some(height) = block.coinbase_height() {
+                lowest_disconnected = Some(lowest_disconnected.map_or(height, |l| l.min(height)));
+            }
             walked.push(block);
         }
         for block in walked.iter().rev() {
@@ -216,6 +340,8 @@ where
                 highest_connected = highest_connected.max(Some(block.height));
             }
             Ok(zs::ReadResponse::Depth(None)) => {
+                lowest_disconnected =
+                    Some(lowest_disconnected.map_or(block.height, |l| l.min(block.height)));
                 found.disconnected.push(block.hash);
                 found.transactions.extend(
                     block
@@ -224,6 +350,17 @@ where
                         .filter(|transaction| !transaction.is_coinbase())
                         .cloned(),
                 );
+                // KY-36: the chain tip carries no sidecar; the state's copy of the block does.
+                #[cfg(feature = "yugen")]
+                if block.transactions.iter().any(|tx| is_bundle(tx)) {
+                    if let Ok(zs::ReadResponse::OffChainBlock(Some((full, _)))) = read_state
+                        .clone()
+                        .oneshot(zs::ReadRequest::OffChainBlock(block.hash))
+                        .await
+                    {
+                        found.yugen_proofs.extend(bundle_proofs(&full));
+                    }
+                }
             }
             // A state that cannot answer: leave the block kept, the next reset asks again.
             _ => {}
@@ -250,6 +387,31 @@ where
             hash: block.hash(),
             transactions: block.transactions.clone(),
         });
+    }
+
+    // kogany (Yugen M5, Y9) ycashd `removeYugenStale` after `DisconnectTip` (ycash6
+    // `src/main.cpp:4941-4945` at `upgrade/yugen`): a pooled or returned Yugen transaction
+    // anchored at or above the lowest disconnected height loses its anchor, whatever the new chain
+    // holds there. A state that cannot answer drops nothing (the verification judges them).
+    #[cfg(feature = "yugen")]
+    if let Some(disconnected) = lowest_disconnected {
+        let yugen: Vec<Arc<Transaction>> = held
+            .into_iter()
+            .chain(found.transactions.iter().cloned())
+            .filter(|tx| tx.is_yugen())
+            .collect();
+        if !yugen.is_empty() {
+            if let Ok(zs::ReadResponse::YugenStale(stale)) = read_state
+                .clone()
+                .oneshot(zs::ReadRequest::YugenStale {
+                    transactions: yugen,
+                    disconnected: Some(disconnected),
+                })
+                .await
+            {
+                found.yugen_stale = stale.into_iter().collect();
+            }
+        }
     }
 
     found
@@ -324,6 +486,7 @@ mod tests {
         }
         let returned: Vec<_> = returned
             .expect("the reset task finishes")
+            .transactions
             .iter()
             .map(|tx| tx.hash())
             .collect();
@@ -396,7 +559,7 @@ mod tests {
                 found.expect("the reset task finishes")
             }
         };
-        let returned: Vec<_> = returned.iter().map(|tx| tx.hash()).collect();
+        let returned: Vec<_> = returned.transactions.iter().map(|tx| tx.hash()).collect();
         assert_eq!(returned, vec![spends[1].hash(), spends[2].hash()]);
         assert!(
             resurrect.is_idle(),
@@ -427,5 +590,295 @@ mod tests {
             .iter()
             .zip(resurrect.kept.iter().skip(1))
             .all(|(a, b)| a.height < b.height));
+    }
+    /// kogany (Yugen M5, Y9): the Yugen transactions held at a reset are judged against the
+    /// lowest disconnected height before they are verified again (ycashd `removeYugenStale`).
+    #[cfg(feature = "yugen")]
+    #[tokio::test]
+    async fn ycash_a_reset_drops_the_yugen_transactions_anchored_on_a_disconnected_block() {
+        let _init_guard = zakura_test::init();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let leaves: Vec<zakura_chain::transaction::UnminedTx> = ["leaf-deposit", "leaf-plain"]
+            .iter()
+            .map(|name| {
+                let v = doc["transactions"]
+                    .as_array()
+                    .expect("transactions")
+                    .iter()
+                    .find(|v| v["name"] == *name)
+                    .expect("the vector exists");
+                let tx: Transaction = hex::decode(v["encoding"].as_str().expect("hex"))
+                    .expect("hex")
+                    .zcash_deserialize_into()
+                    .expect("the vector deserializes");
+                assert!(tx.is_yugen());
+                tx.into()
+            })
+            .collect();
+        let (stale, kept) = (leaves[0].clone(), leaves[1].clone());
+        let stale_hash = stale.id().mined_id();
+
+        let mut resurrect = ReorgResurrect::default();
+        resurrect.grew(Height(10), hash(10), &[]);
+        resurrect.grew(Height(11), hash(11), &[]);
+        resurrect.grew(Height(12), hash(12), &[]);
+        resurrect.hold([(stale, None), (kept.clone(), None)]);
+
+        let connected: HashSet<block::Hash> = [hash(10)].into();
+        let read_state = service_fn(move |request: zs::ReadRequest| {
+            let connected = connected.clone();
+            async move {
+                Ok::<_, BoxError>(match request {
+                    zs::ReadRequest::Depth(hash) => {
+                        zs::ReadResponse::Depth(connected.contains(&hash).then_some(0))
+                    }
+                    zs::ReadRequest::Block(_) => zs::ReadResponse::Block(None),
+                    zs::ReadRequest::YugenStale {
+                        transactions,
+                        disconnected,
+                    } => {
+                        assert_eq!(disconnected, Some(Height(11)), "the lowest disconnected");
+                        assert_eq!(transactions.len(), 2);
+                        zs::ReadResponse::YugenStale(vec![stale_hash])
+                    }
+                    other => panic!("unexpected request {other:?}"),
+                })
+            }
+        });
+        let finished = Arc::new(Notify::new());
+        resurrect.reset((Height(10), hash(10)), None, read_state, finished.clone());
+        finished.notified().await;
+        let returned = loop {
+            if let Some(returned) =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(resurrect.poll_disconnected(cx)))
+                    .await
+            {
+                break returned;
+            }
+            tokio::task::yield_now().await;
+        };
+        let held: Vec<_> = returned.held.iter().map(|(tx, _)| tx.id()).collect();
+        assert_eq!(
+            held,
+            vec![kept.id()],
+            "the stale leaf is dropped, the other kept"
+        );
+    }
+
+    /// kogany (Yugen M5, KY-36): the proof store is process-wide; the tests that read or fill it
+    /// run one at a time.
+    #[cfg(feature = "yugen")]
+    static PROOF_STORE_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// kogany (Yugen M5, KY-36): ycash6's vector block with leaves, bundles and a sidecar.
+    #[cfg(feature = "yugen")]
+    fn yugen_vector_block() -> Arc<Block> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/blocks.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let bytes =
+            hex::decode(doc["blocks"][0]["network_encoding"].as_str().expect("hex")).expect("hex");
+        Arc::new(Block::zcash_deserialize_with_sidecar(&mut bytes.as_slice()).expect("parses"))
+    }
+
+    /// kogany (Yugen M5, KY-36): runs a reset in which the kept block `block` (at height 11)
+    /// left the best chain, the state answering `YugenStale` with `stale`.
+    #[cfg(feature = "yugen")]
+    async fn disconnect_vector_block(
+        block: Arc<Block>,
+        stale: Vec<zakura_chain::transaction::Hash>,
+    ) -> Returned {
+        let mut resurrect = ReorgResurrect::default();
+        resurrect.grew(Height(10), hash(10), &[]);
+        resurrect.grew(Height(11), block.hash(), &block.transactions);
+        let connected: HashSet<block::Hash> = [hash(10)].into();
+        let read_state = service_fn(move |request: zs::ReadRequest| {
+            let connected = connected.clone();
+            let block = block.clone();
+            let stale = stale.clone();
+            async move {
+                Ok::<_, BoxError>(match request {
+                    zs::ReadRequest::Depth(hash) => {
+                        zs::ReadResponse::Depth(connected.contains(&hash).then_some(0))
+                    }
+                    zs::ReadRequest::Block(_) => zs::ReadResponse::Block(None),
+                    // The state's copy of the disconnected block carries its sidecar.
+                    zs::ReadRequest::OffChainBlock(hash) => zs::ReadResponse::OffChainBlock(
+                        (hash == block.hash()).then(|| (block.clone(), Height(11))),
+                    ),
+                    zs::ReadRequest::YugenStale { disconnected, .. } => {
+                        assert_eq!(disconnected, Some(Height(11)));
+                        zs::ReadResponse::YugenStale(stale)
+                    }
+                    other => panic!("unexpected request {other:?}"),
+                })
+            }
+        });
+        let finished = Arc::new(Notify::new());
+        resurrect.reset((Height(10), hash(10)), None, read_state, finished.clone());
+        finished.notified().await;
+        loop {
+            if let Some(returned) =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(resurrect.poll_disconnected(cx)))
+                    .await
+            {
+                break returned;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// kogany (Yugen M5, KY-36): a disconnected block's bundles return to the mempool with the
+    /// proofs of its sidecar in the proof store, where the mempool check and the block template
+    /// (`yugen_mempool::proofs`) find them, as ycashd's `GetProofs` finds the proofs its
+    /// `ApplyBlock` stored. A node that only ever saw the bundle in the block no longer refuses
+    /// it `bad-yugen-bundle-proofs-missing`.
+    #[cfg(feature = "yugen")]
+    #[tokio::test]
+    async fn ycash_a_disconnected_bundle_returns_with_its_sidecar_proofs() {
+        use zakura_consensus::transaction::yugen_mempool;
+        let _init_guard = zakura_test::init();
+        let _store = PROOF_STORE_TESTS.lock().await;
+        let block = yugen_vector_block();
+        let bundles: Vec<_> = block
+            .transactions
+            .iter()
+            .filter(|tx| is_bundle(tx))
+            .map(|tx| tx.hash())
+            .collect();
+        assert!(!bundles.is_empty(), "the vector block holds bundles");
+        assert!(!block.yugen_proofs.is_empty(), "and a sidecar");
+        // (The store is process-wide: another test of this binary may hold these bundles'
+        // proofs already, so only the state after the reset is checked.)
+
+        let returned = disconnect_vector_block(block.clone(), Vec::new()).await;
+        let hashes: Vec<_> = returned.transactions.iter().map(|tx| tx.hash()).collect();
+        let want: Vec<_> = block
+            .transactions
+            .iter()
+            .filter(|tx| !tx.is_coinbase())
+            .map(|tx| tx.hash())
+            .collect();
+        assert_eq!(hashes, want, "every non-coinbase transaction returns");
+        for txid in &bundles {
+            let entry = block
+                .yugen_proofs
+                .entries
+                .iter()
+                .find(|entry| entry.txid == *txid)
+                .expect("the sidecar holds the bundle's proofs");
+            assert_eq!(
+                yugen_mempool::proofs(txid).as_ref(),
+                Some(&entry.proofs),
+                "the bundle's sidecar proofs are in the proof store"
+            );
+        }
+
+        // A second reorganisation of the same block stores nothing new: the proof store is keyed
+        // by txid (a bounded FIFO map, `BUNDLE_OK_MAX` entries), so repeated reorgs do not grow it.
+        let again = disconnect_vector_block(block.clone(), Vec::new()).await;
+        assert_eq!(again.transactions.len(), want.len());
+        for txid in &bundles {
+            assert!(yugen_mempool::proofs(txid).is_some());
+        }
+    }
+
+    /// kogany (Yugen M5, KY-36): a bundle stale at the new tip (ycashd `StaleInPool`: its
+    /// anchor left the chain, a nullifier is spent, a deposit coin is gone) is not returned, and
+    /// its proofs are not stored.
+    #[cfg(feature = "yugen")]
+    #[tokio::test]
+    async fn ycash_a_stale_disconnected_bundle_is_not_returned_nor_stored() {
+        use zakura_consensus::transaction::yugen_mempool;
+        let _init_guard = zakura_test::init();
+        let _store = PROOF_STORE_TESTS.lock().await;
+        // The vector block with its first bundle's txid made unique to this test (the proof
+        // store is process-wide): its expiry height changed, its sidecar entry renamed.
+        let mut block = (*yugen_vector_block()).clone();
+        let index = block
+            .transactions
+            .iter()
+            .position(|tx| is_bundle(tx))
+            .expect("a bundle");
+        let old = block.transactions[index].hash();
+        let mut tx = (*block.transactions[index]).clone();
+        if let Transaction::V4 { expiry_height, .. } = &mut tx {
+            *expiry_height = Height(expiry_height.0.wrapping_add(7_919));
+        }
+        let bundle = tx.hash();
+        assert_ne!(bundle, old);
+        block.transactions[index] = Arc::new(tx);
+        for entry in &mut block.yugen_proofs.entries {
+            if entry.txid == old {
+                entry.txid = bundle;
+            }
+        }
+        let block = Arc::new(block);
+        let returned = disconnect_vector_block(block.clone(), vec![bundle]).await;
+        assert!(
+            !returned.transactions.iter().any(|tx| tx.hash() == bundle),
+            "the stale bundle is not returned"
+        );
+        assert_eq!(
+            returned.transactions.len(),
+            block.transactions.len() - 2,
+            "the others are (the coinbase never)"
+        );
+        assert_eq!(
+            yugen_mempool::proofs(&bundle),
+            None,
+            "a stale bundle's proofs are not stored"
+        );
+    }
+
+    /// kogany (Yugen M5, KY-36): the sidecar entries kept are those of the block's own bundle
+    /// transactions (ycashd `SidecarFits`); an entry for any other txid is ignored.
+    #[cfg(feature = "yugen")]
+    #[test]
+    fn ycash_only_the_blocks_bundles_proofs_are_taken() {
+        let mut block = (*yugen_vector_block()).clone();
+        let foreign = zakura_chain::transaction::Hash([0xab; 32]);
+        block
+            .yugen_proofs
+            .entries
+            .push(zakura_chain::block::YugenProofEntry {
+                txid: foreign,
+                proofs: vec![vec![1], vec![2]],
+            });
+        let taken: Vec<_> = bundle_proofs(&block).map(|entry| entry.txid).collect();
+        assert!(!taken.contains(&foreign));
+        assert_eq!(taken.len(), block.yugen_proofs.entries.len() - 1);
+    }
+
+    /// kogany (Yugen M5, KY-36): the proof store's bound holds whatever the reorganisations put
+    /// in it: at most `BUNDLE_OK_MAX` bundles, the oldest put first out (ycashd keeps
+    /// `PROOF_CACHE_MAX` in memory and prunes the files of blocks `MAX_REORG_LENGTH` deep).
+    #[cfg(feature = "yugen")]
+    #[tokio::test]
+    async fn ycash_the_proof_store_stays_bounded() {
+        use zakura_consensus::transaction::yugen_mempool;
+        let _store = PROOF_STORE_TESTS.lock().await;
+        let max = kogany_yugen::cache::BUNDLE_OK_MAX;
+        let txid = |i: usize| {
+            let mut bytes = [0xee; 32];
+            bytes[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            zakura_chain::transaction::Hash(bytes)
+        };
+        for i in 0..=max {
+            yugen_mempool::put_proofs(txid(i), vec![vec![1], vec![2]]);
+        }
+        assert_eq!(yugen_mempool::proofs(&txid(0)), None, "the oldest is out");
+        assert!(yugen_mempool::proofs(&txid(1)).is_some());
+        assert!(yugen_mempool::proofs(&txid(max)).is_some());
+        // The same bundle put again takes no second place.
+        yugen_mempool::put_proofs(txid(max), vec![vec![3], vec![4]]);
+        assert!(
+            yugen_mempool::proofs(&txid(1)).is_some(),
+            "nothing else pushed out"
+        );
     }
 }

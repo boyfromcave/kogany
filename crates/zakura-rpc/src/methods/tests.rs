@@ -9,3 +9,5 @@ pub mod utils;
 mod vectors;
 // kogany: block templates across the Vault activation (W2-b).
 mod vault;
+// kogany (Yugen M5, Y11): the `yugen` entry of `valuePools`.
+mod value_pools_yugen;

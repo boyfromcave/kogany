@@ -2617,6 +2617,7 @@ async fn getrawtransaction_confirmations_include_non_finalized_blocks() -> Resul
 
     let network_without_checkpoints = Network::new_regtest(
         ConfiguredActivationHeights {
+            canopy: Some(1),
             nu5: Some(100),
             ..Default::default()
         }
@@ -2651,6 +2652,7 @@ async fn getrawtransaction_confirmations_include_non_finalized_blocks() -> Resul
     ]);
     let network = Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
+            canopy: Some(1),
             nu5: Some(100),
             ..Default::default()
         },
@@ -2864,6 +2866,7 @@ async fn trusted_chain_sync_handles_forks_correctly() -> Result<()> {
 
     let net = Network::new_regtest(
         ConfiguredActivationHeights {
+            canopy: Some(1),
             nu5: Some(100),
             ..Default::default()
         }

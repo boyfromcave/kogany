@@ -206,6 +206,8 @@ impl PreparedCandidateResolver {
         Ok(Arc::new(Block {
             header: Arc::new(solved_header),
             transactions: entry.block.transactions.clone(),
+            // kogany (Yugen M5, Y10): the candidate's bundle proofs.
+            yugen_proofs: entry.block.yugen_proofs.clone(),
         }))
     }
 }
@@ -265,6 +267,7 @@ impl PreparedCandidateResolver {
         Some(Arc::new(Block {
             header: Arc::new(header),
             transactions,
+            yugen_proofs: Default::default(),
         }))
     }
 }
@@ -743,6 +746,7 @@ mod tests {
         let header_len = submitted_bytes(&Block {
             header: candidate.header.clone(),
             transactions: Vec::new(),
+            yugen_proofs: Default::default(),
         })
         .len()
             - 1;

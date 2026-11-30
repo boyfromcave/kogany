@@ -38,6 +38,9 @@ mod prepared;
 mod receipt;
 pub mod request;
 pub mod subsidy;
+/// kogany (Yugen M5, Y4): the W3 block weight bound.
+#[cfg(feature = "yugen")]
+pub mod yugen;
 
 pub use request::{PreparedCandidateSource, Request};
 
@@ -189,6 +192,12 @@ impl VerifyBlockError {
                 BlockError::Transaction(error) => error.body_verification_class(),
                 BlockError::NoTransactions => consensus("block.no_transactions"),
                 BlockError::DuplicateTransaction => consensus("block.duplicate_transaction"),
+                // kogany: a mutated tree shares its root, and the block hash, with another
+                // transaction list: bad delivery, never a verdict on the hash.
+                #[cfg(feature = "ycash")]
+                BlockError::MutatedMerkleTree => BodyVerificationClass::PayloadMismatch(
+                    BodyCommitmentKind::TransactionMerkleRoot,
+                ),
                 BlockError::WrongTransactionConsensusBranchId => {
                     consensus("block.wrong_transaction_consensus_branch_id")
                 }
@@ -566,7 +575,17 @@ where
                 let transaction_hashes: Arc<[_]> =
                     block.transactions.iter().map(|t| t.hash()).collect();
 
-                check::merkle_root_validity(&network, &block, &transaction_hashes)?;
+                let merkle = check::merkle_root_validity(&network, &block, &transaction_hashes);
+                // kogany (Yugen, rule B1b clause (a)): ycashd's reason for a repeated bundle.
+                #[cfg(feature = "yugen")]
+                let merkle = merkle.map_err(|stock| {
+                    yugen::duplicate_reason(&network, height, &block, &transaction_hashes, stock)
+                });
+                merkle?;
+
+                // kogany (Yugen M5, Y4): W3, the block with its proof sidecar.
+                #[cfg(feature = "yugen")]
+                yugen::check_weight(&network, height, &block)?;
 
                 // Since errors cause an early exit, try to do the
                 // quick checks first.
@@ -640,10 +659,18 @@ where
                 // Send transactions to the transaction verifier to be checked
                 let mut async_checks = FuturesUnordered::new();
 
-                let known_utxos = Arc::new(transparent::new_ordered_outputs(
+                #[allow(unused_mut)]
+                let mut known_utxos = transparent::new_ordered_outputs(&block, &transaction_hashes);
+                // kogany (Yugen M5, Y8): a later transaction may spend a bundle's record output.
+                #[cfg(feature = "yugen")]
+                let record_outpoints = yugen::add_record_outputs(
+                    &network,
+                    height,
                     &block,
                     &transaction_hashes,
-                ));
+                    &mut known_utxos,
+                );
+                let known_utxos = Arc::new(known_utxos);
 
                 let external_inputs: Arc<[transparent::OutPoint]> = block
                     .transactions
@@ -829,6 +856,17 @@ where
                     }
                 })?;
 
+                // kogany (Yugen M5, Y7): the leaves' proofs, after the transaction rules and
+                // before the coinbase bound (ycash6 `yugen::ConnectBlock`'s place).
+                #[cfg(feature = "yugen")]
+                let yugen_leaf_proofs =
+                    yugen::verify_leaf_proofs(&network, height, &block, state_service.clone())
+                        .await?;
+                // Package Y8: the bundles' proofs from the sidecar (B5, W1); the rules that read
+                // the applied masks are contextual.
+                #[cfg(feature = "yugen")]
+                yugen::verify_bundle_proofs(&network, height, &block).await?;
+
                 check::miner_fees_are_valid(
                     &coinbase_tx,
                     height,
@@ -839,8 +877,14 @@ where
                 )?;
 
                 // Finally, submit the block for contextual verification.
-                let new_outputs = Arc::into_inner(known_utxos)
+                #[allow(unused_mut)]
+                let mut new_outputs = Arc::into_inner(known_utxos)
                     .expect("all verification tasks using known_utxos are complete");
+                // The record outputs are the bundles' (created by the state, if applied).
+                #[cfg(feature = "yugen")]
+                for outpoint in &record_outpoints {
+                    new_outputs.remove(outpoint);
+                }
 
                 let prepared_block = zs::SemanticallyVerifiedBlock {
                     block,
@@ -851,6 +895,8 @@ where
                     deferred_pool_balance_change: Some(deferred_pool_balance_change),
                     auth_data_root: None,
                     receipt_order,
+                    #[cfg(feature = "yugen")]
+                    yugen_leaf_proofs,
                 };
 
                 // Return early for proposal requests.

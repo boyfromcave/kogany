@@ -28,3 +28,10 @@ reason = "chrono 0.4.45 is unmaintained (informational: unmaintained, no vulnera
 id = "RUSTSEC-2026-0385"
 ignoreUntil = 2027-01-29T00:00:00Z
 reason = "ctutils 0.4.2 (non-constant-time mask generation): only in the header-chain fuzz harness's lock, which runs on CI inputs and handles no secret; the node's own lock has ctutils 0.4.6, past the fix."
+
+# --- Cargo.lock (the node, the yugen build) ---
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+ignoreUntil = 2027-02-27T00:00:00Z
+reason = "Triaged 2026-11-30, as ycash6 upgrade/yugen (2026-11-29). curve25519-dalek 4.1.3 (crypto-failure, x86_64 only: the AVX-512 backend can return wrong results for a scalar multiplication on an attacker-chosen Edwards or Ristretto point; fixed only in 5.1.0), through ed25519-zebra 4.2.0 (Sprout JoinSplit signatures), which requires curve25519-dalek >=4.0, <4.2, so no semver-compatible fix exists. Unreachable here: in 4.x the AVX-512 backend compiles only under cfg(nightly), which the crate's build.rs sets only on a nightly rustc, and kogany builds with stable (rust-toolchain.toml), so it runs the serial or AVX2 backend, which the advisory clears. Leaves with an ed25519-zebra 5 move."

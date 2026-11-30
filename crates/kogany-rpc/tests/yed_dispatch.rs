@@ -218,7 +218,11 @@ async fn getinfo_is_rpcversion_11_at_the_golden_tip() {
     let s = mock();
     let info = call(&s, "yed_getinfo", json!([])).await["result"].clone();
     assert_eq!(info["rpcversion"], YED_RPC_VERSION);
-    assert_eq!(info["rpcversion"], 11);
+    // KY-42: 11 on the vault line, 13 in the `yugen` build (beta5, as ycashd 6.23.0-beta5).
+    assert_eq!(
+        info["rpcversion"],
+        if cfg!(feature = "yugen") { 13 } else { 11 }
+    );
     assert_eq!(info["enabled"], true);
     assert_eq!(info["network"], "regtest");
     assert_eq!(info["height"], 440);

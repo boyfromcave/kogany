@@ -33,6 +33,8 @@ const YCASHD_PROTOCOL_VERSIONS: &[(NetworkUpgrade, u32, u32, u32)] = &[
     (NetworkUpgrade::Heartwood, 270_011, 270_010, 170_010),
     (NetworkUpgrade::Canopy, 270_013, 270_012, 170_012),
     (NetworkUpgrade::Vault, 270_200, 270_200, 270_200),
+    // `UPGRADE_YUGEN.nProtocolVersion` (ycash6 upgrade/yugen `src/chainparams.cpp`), Vault's.
+    (NetworkUpgrade::Yugen, 270_200, 270_200, 270_200),
     (NetworkUpgrade::Nu5, 270_015, 270_014, 170_050),
     (NetworkUpgrade::Nu6, 270_120, 270_110, 270_110),
     (NetworkUpgrade::Nu6_1, 270_140, 270_130, 270_130),
@@ -48,8 +50,10 @@ const ZCASH_PROTOCOL_VERSIONS: &[u32] = &[
 
 fn regtest() -> Network {
     Network::new_regtest(RegtestParameters {
+        // KY-34: Canopy names the upgrades below it (Ycash included) at 1, as on ycashd.
         activation_heights: ConfiguredActivationHeights {
             ycash: Some(1),
+            canopy: Some(1),
             ..Default::default()
         },
         ..Default::default()

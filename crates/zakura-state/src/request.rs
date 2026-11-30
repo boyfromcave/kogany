@@ -342,6 +342,29 @@ impl std::str::FromStr for HashOrHeight {
     }
 }
 
+/// kogany (Yugen): what is established about the proofs of a block's Yugen leaves when the
+/// block reaches the contextual check.
+///
+/// A leaf's two proofs are verified by the semantic block verifier against the anchor its
+/// transfer names, read from the parent's chain (M5-D4); the contextual check then applies
+/// the leaf against the anchor the chain holds. It accepts a leaf only when the two are the
+/// same anchor: a leaf without that evidence is a fault of this node (the block is verified
+/// again), never an accepted leaf.
+#[cfg(feature = "yugen")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum YugenLeafProofs {
+    /// Nothing is established: a block with a Yugen leaf does not pass the contextual check.
+    #[default]
+    Unverified,
+    /// The semantic verifier verified the proofs of each leaf listed, by its index in the
+    /// block, against the anchor read at this anchor height.
+    Verified(Arc<[(usize, u32, kogany_yugen::state::AnchorRecord)]>),
+    /// The block passed the contextual check before, on this node (a block restored from the
+    /// non-finalized backup, a block committed again) or on the primary a trusted mirror
+    /// follows.
+    Trusted,
+}
+
 /// A block which has undergone semantic validation and has been prepared for
 /// contextual validation.
 ///
@@ -353,6 +376,10 @@ impl std::str::FromStr for HashOrHeight {
 /// moving work out of the single-threaded state service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SemanticallyVerifiedBlock {
+    /// kogany (Yugen): what is established about the proofs of the block's Yugen leaves. The
+    /// contextual check accepts a leaf only with it ([`YugenLeafProofs`]).
+    #[cfg(feature = "yugen")]
+    pub yugen_leaf_proofs: YugenLeafProofs,
     /// The block to commit to the state.
     pub block: Arc<Block>,
     /// The hash of the block.
@@ -485,6 +512,11 @@ pub struct ContextuallyVerifiedBlock {
     /// before the Vault activation height). Pushed onto and reverted from the chain's overlay.
     pub(crate) vault_delta: Arc<crate::service::non_finalized_state::VaultDelta>,
 
+    /// kogany (Yugen M5, Y6): the block's Yugen pool transition over its parent's state (none
+    /// below the Yugen activation height). Pushed onto and reverted from the chain.
+    #[cfg(feature = "yugen")]
+    pub(crate) yugen_delta: Arc<crate::service::non_finalized_state::YugenDelta>,
+
     /// kogany (W5-e): the block's Yellowback (YED) effect over its parent's index state: its
     /// delta (pushed onto and reverted from the chain's overlay) and the module's verdict (not
     /// yet a rejection: W5-f).
@@ -566,6 +598,16 @@ pub struct FinalizedBlock {
     pub(super) treestate: Treestate,
     /// This block's deferred pool value balance change.
     pub(super) deferred_pool_balance_change: Option<DeferredPoolBalanceChange>,
+    /// kogany (Yugen M5, Y8): the block's Yugen transition over the finalized tip, computed
+    /// once by the write path (its bundles' coins join `new_outputs` and the spent coins).
+    #[cfg(feature = "yugen")]
+    pub(super) yugen: Option<Arc<crate::service::finalized_state::yugen::BlockTransition>>,
+    /// kogany (Yugen): the block passed contextual validation, so its Yugen transition over the
+    /// finalized tip must refuse nothing: the write path computes it strictly and a refusal
+    /// stops the write. A checkpoint-verified block's is total (a refused transfer applies
+    /// nothing and is logged).
+    #[cfg(feature = "yugen")]
+    pub(super) yugen_contextual: bool,
 }
 
 impl FinalizedBlock {
@@ -579,7 +621,14 @@ impl FinalizedBlock {
         block: ContextuallyVerifiedBlock,
         treestate: Treestate,
     ) -> Self {
-        Self::from_semantically_verified(SemanticallyVerifiedBlock::from(block), treestate)
+        #[allow(unused_mut)]
+        let mut finalized =
+            Self::from_semantically_verified(SemanticallyVerifiedBlock::from(block), treestate);
+        #[cfg(feature = "yugen")]
+        {
+            finalized.yugen_contextual = true;
+        }
+        finalized
     }
 
     /// Constructs [`FinalizedBlock`] from [`SemanticallyVerifiedBlock`] and its [`Treestate`].
@@ -592,6 +641,10 @@ impl FinalizedBlock {
             transaction_hashes: block.transaction_hashes,
             treestate,
             deferred_pool_balance_change: block.deferred_pool_balance_change,
+            #[cfg(feature = "yugen")]
+            yugen: None,
+            #[cfg(feature = "yugen")]
+            yugen_contextual: false,
         }
     }
 }
@@ -672,6 +725,8 @@ impl ContextuallyVerifiedBlock {
             deferred_pool_balance_change,
             auth_data_root: _,
             receipt_order,
+            #[cfg(feature = "yugen")]
+                yugen_leaf_proofs: _,
         } = semantically_verified;
 
         let chain_value_pool_change = block.chain_value_pool_change_from_ordered_utxos(
@@ -691,6 +746,8 @@ impl ContextuallyVerifiedBlock {
             receipt_order,
             vault_delta: Default::default(),
             yed_effect: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_delta: Default::default(),
         })
     }
 }
@@ -728,6 +785,8 @@ impl CheckpointVerifiedBlock {
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         })
     }
 
@@ -768,6 +827,8 @@ impl SemanticallyVerifiedBlock {
             deferred_pool_balance_change: None,
             auth_data_root: Some(auth_data_root),
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         }
     }
 
@@ -805,6 +866,8 @@ impl From<Arc<Block>> for SemanticallyVerifiedBlock {
             deferred_pool_balance_change: None,
             auth_data_root: Some(auth_data_root),
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         }
     }
 }
@@ -953,6 +1016,9 @@ impl From<ContextuallyVerifiedBlock> for SemanticallyVerifiedBlock {
             )),
             auth_data_root: None,
             receipt_order: valid.receipt_order,
+            // A contextually verified block passed the leaf-proof check.
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: YugenLeafProofs::Trusted,
         }
     }
 }
@@ -968,6 +1034,8 @@ impl From<FinalizedBlock> for SemanticallyVerifiedBlock {
             deferred_pool_balance_change: finalized.deferred_pool_balance_change,
             auth_data_root: None,
             receipt_order: None,
+            #[cfg(feature = "yugen")]
+            yugen_leaf_proofs: Default::default(),
         }
     }
 }
@@ -1433,6 +1501,18 @@ pub enum Request {
     /// is `None` before the state has a block.
     BestChainVaultSnapshot,
 
+    /// kogany (Yugen M5, Y7): [`ReadRequest::YugenAnchor`] for the block verifier, which
+    /// verifies a leaf's proofs against the anchor its transfer names (M5-D4), without waiting.
+    ///
+    /// Returns [`Response::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor {
+        /// The parent of the block whose leaves name the anchor.
+        parent_hash: block::Hash,
+        /// The anchor height.
+        height: block::Height,
+    },
+
     /// kogany (W6-c): the Yellowback (YED) module's mempool check (ycash6 `MempoolCheckLocked`)
     /// of each transaction, for the block after the best chain tip, over the YED state at that
     /// tip. Each entry is the transaction in the vault rules' form and its `nExpiryHeight`
@@ -1633,6 +1713,8 @@ impl Request {
             Request::VaultSnapshot { .. } => "vault_snapshot",
             Request::AwaitVaultSnapshot { .. } => "await_vault_snapshot",
             Request::BestChainVaultSnapshot => "best_chain_vault_snapshot",
+            #[cfg(feature = "yugen")]
+            Request::YugenAnchor { .. } => "yugen_anchor",
             Request::BestChainYedMempoolCheck(_) => "best_chain_yed_mempool_check",
             Request::AnyChainBlock(_) => "any_chain_block",
             Request::BlockHeader(_) => "block_header",
@@ -1756,6 +1838,86 @@ pub enum ReadRequest {
     ///
     /// Returns [`ReadResponse::YedMempoolCheck`].
     BestChainYedMempoolCheck(Vec<(kogany_vault::state::VaultTx, u32)>),
+
+    /// kogany (Yugen M5, Y6): the Yugen pool state after the block `hash` (a block of any
+    /// non-finalized chain or the finalized tip), or at the best chain tip when `hash` is
+    /// `None`.
+    ///
+    /// Returns [`ReadResponse::YugenSnapshot`], `None` when the block is neither.
+    #[cfg(feature = "yugen")]
+    YugenSnapshot {
+        /// The block the state is after; `None`: the best chain tip.
+        hash: Option<block::Hash>,
+    },
+
+    /// kogany (Yugen M5, Y6; M5-D4): the anchor at `height` on the chain through `parent_hash`,
+    /// read fork-aware for a block or transaction built on `parent_hash`.
+    ///
+    /// Returns [`ReadResponse::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor {
+        /// The parent of the block or transaction that names the anchor.
+        parent_hash: block::Hash,
+        /// The anchor height.
+        height: block::Height,
+    },
+
+    /// kogany (Yugen M5, Y9): the pool rules of a mempool candidate at the height after the best
+    /// chain tip (ycash6 `PreCheckMempoolTx` and the state half of `CheckMempoolTx`).
+    ///
+    /// Returns [`ReadResponse::YugenMempoolTrial`].
+    #[cfg(feature = "yugen")]
+    YugenMempoolTrial(Arc<zakura_chain::transaction::Transaction>),
+
+    /// kogany (Yugen M5, Y9): which of these mempool transactions the block after the best
+    /// chain tip cannot hold (ycash6 `StaleInPool`); `disconnected`: the lowest height a
+    /// reorganisation disconnected.
+    ///
+    /// kogany (Yugen M5, Y10; template policy): the coinbase tail of a template's
+    /// `transactions` with their sidecar `proofs` at the height after the best chain tip: the
+    /// record run and the skipped transfers' fees (ycash6 `TemplateCoinbaseTail`).
+    ///
+    /// Returns [`ReadResponse::YugenTemplateRun`].
+    #[cfg(feature = "yugen")]
+    YugenTemplateRun {
+        /// The template's transactions, in template order (the non-Yugen ones are read only
+        /// to find those spending from a Yugen transaction that leaves).
+        transactions: Vec<Arc<zakura_chain::transaction::Transaction>>,
+        /// The bundles' proofs.
+        proofs: zakura_chain::block::YugenSidecar,
+        /// On a failed trial, leave the refused Yugen transaction (else every one) out with
+        /// its dependents and try again (`getblocktemplate`), in place of the failure
+        /// (`getcoinbasetemplatefor`).
+        leave_out_refused: bool,
+    },
+
+    /// kogany (Yugen M5, Y10): the pool balance after the best chain tip and which of the
+    /// `transactions` are stale at the next height, for the template filter.
+    ///
+    /// Returns [`ReadResponse::YugenTemplateFilter`].
+    #[cfg(feature = "yugen")]
+    YugenTemplateFilter(Vec<Arc<zakura_chain::transaction::Transaction>>),
+
+    /// kogany (Yugen M5, Y11): the record of the best chain's block at the height.
+    ///
+    /// Returns [`ReadResponse::YugenBlockRecord`].
+    #[cfg(feature = "yugen")]
+    YugenBlockRecord(block::Height),
+
+    /// kogany (Yugen M5, Y11): the height at which the best chain spent the nullifier.
+    ///
+    /// Returns [`ReadResponse::YugenNullifierHeight`].
+    #[cfg(feature = "yugen")]
+    YugenNullifierHeight(kogany_yugen::state::Nullifier),
+
+    /// Returns [`ReadResponse::YugenStale`].
+    #[cfg(feature = "yugen")]
+    YugenStale {
+        /// The candidates (non-Yugen ones are never stale).
+        transactions: Vec<Arc<zakura_chain::transaction::Transaction>>,
+        /// The lowest disconnected height, after a reorganisation.
+        disconnected: Option<block::Height>,
+    },
 
     /// kogany (S5, F-S5-19): the block `hash` off the best chain: in a non-finalized side
     /// chain, in an `invalidateblock` record, or (Ycash build) a block contextual validation
@@ -2291,6 +2453,22 @@ impl ReadRequest {
             ReadRequest::VaultSnapshot { .. } => "vault_snapshot",
             ReadRequest::BestChainVaultSnapshot => "best_chain_vault_snapshot",
             ReadRequest::BestChainYedSnapshot => "best_chain_yed_snapshot",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenSnapshot { .. } => "yugen_snapshot",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenAnchor { .. } => "yugen_anchor",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenMempoolTrial(_) => "yugen_mempool_trial",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenStale { .. } => "yugen_stale",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenBlockRecord(_) => "yugen_block_record",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenNullifierHeight(_) => "yugen_nullifier_height",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateRun { .. } => "yugen_template_run",
+            #[cfg(feature = "yugen")]
+            ReadRequest::YugenTemplateFilter(_) => "yugen_template_filter",
             ReadRequest::YedSnapshot { .. } => "yed_snapshot",
             ReadRequest::BestChainYedMempoolCheck(_) => "best_chain_yed_mempool_check",
             ReadRequest::OffChainBlock(_) => "off_chain_block",
@@ -2383,6 +2561,14 @@ impl TryFrom<Request> for ReadRequest {
                 Ok(ReadRequest::VaultSnapshot { parent_hash })
             }
             Request::BestChainVaultSnapshot => Ok(ReadRequest::BestChainVaultSnapshot),
+            #[cfg(feature = "yugen")]
+            Request::YugenAnchor {
+                parent_hash,
+                height,
+            } => Ok(ReadRequest::YugenAnchor {
+                parent_hash,
+                height,
+            }),
             Request::BestChainYedMempoolCheck(txs) => {
                 Ok(ReadRequest::BestChainYedMempoolCheck(txs))
             }

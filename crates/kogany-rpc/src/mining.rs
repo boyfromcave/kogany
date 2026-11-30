@@ -418,6 +418,7 @@ mod tests {
                 expiry_height: Height(0),
                 joinsplit_data: None,
                 sapling_shielded_data: None,
+                yugen: None,
             }),
             Amount::try_from(10_000).expect("a fee"),
             0,

@@ -106,6 +106,8 @@ impl ContextuallyVerifiedBlock {
             deferred_pool_balance_change: _,
             auth_data_root: _,
             receipt_order,
+            #[cfg(feature = "yugen")]
+                yugen_leaf_proofs: _,
         } = block.into();
 
         Self {
@@ -122,6 +124,8 @@ impl ContextuallyVerifiedBlock {
             receipt_order,
             vault_delta: Default::default(),
             yed_effect: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_delta: Default::default(),
         }
     }
 }

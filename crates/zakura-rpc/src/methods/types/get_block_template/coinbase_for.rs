@@ -353,8 +353,16 @@ pub struct CoinbaseAmounts {
     pub fund_rule: &'static str,
     /// The sum of the fees of the named transactions.
     pub fees: Amount<NonNegative>,
-    /// What the address receives: `subsidy - fund + fees`.
+    /// What the address receives: `subsidy - fund + fees`, less the Yugen record run and the
+    /// withheld Yugen fees.
     pub amount: Amount<NonNegative>,
+    /// kogany (Yugen M5, Y10): the Yugen record run, the coinbase's last outputs (script,
+    /// value), paid out of `amount` (ycash6 `getcoinbasetemplatefor` with
+    /// `TemplateCoinbaseTail`). It is not part of the fund.
+    pub run: Vec<(Vec<u8>, u64)>,
+    /// kogany (Yugen, template policy): the Yugen fees no coinbase output may claim, those of
+    /// the bundled transfers the block skips (ycash6 `yugenwithheld`).
+    pub withheld: Amount<NonNegative>,
 }
 
 impl CoinbaseAmounts {
@@ -387,6 +395,40 @@ impl CoinbaseAmounts {
             fund_rule,
             fees,
             amount,
+            run: Vec::new(),
+            withheld: Amount::zero(),
+        })
+    }
+
+    /// kogany (Yugen M5, Y10; template policy): these amounts with the record run `run` at the
+    /// coinbase's tail and the skipped bundled transfers' fees `withheld`, which no output
+    /// claims: the address receives the run's total and the withheld fees less (ycash6
+    /// `amount = subsidy - fund + fees - yugenrun - yugenwithheld`). The run is not the fund.
+    pub fn with_yugen_run(
+        mut self,
+        run: Vec<(Vec<u8>, u64)>,
+        withheld: u64,
+    ) -> Result<Self, String> {
+        let total = run
+            .iter()
+            .try_fold(0u64, |acc, (_, v)| acc.checked_add(*v))
+            .ok_or("the record run overflows")?;
+        let total = Amount::<NonNegative>::try_from(total).map_err(|error| error.to_string())?;
+        let withheld = i64::try_from(withheld)
+            .ok()
+            .and_then(|w| Amount::<NonNegative>::try_from(w).ok())
+            .ok_or("the withheld Yugen fees are out of range")?;
+        self.amount = ((self.amount - total).map_err(|error| error.to_string())? - withheld)
+            .map_err(|error| error.to_string())?;
+        self.run = run;
+        self.withheld = withheld;
+        Ok(self)
+    }
+
+    /// The record run's total.
+    pub fn run_total(&self) -> i64 {
+        self.run.iter().fold(0i64, |acc, (_, v)| {
+            acc.saturating_add(i64::try_from(*v).unwrap_or(i64::MAX))
         })
     }
 
@@ -427,6 +469,7 @@ fn transparent_coinbase(
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 
@@ -462,11 +505,22 @@ pub fn build_coinbase(
         .fund
         .as_ref()
         .map(|(value, script)| transparent::Output::new(*value, script.clone()));
+    // kogany (Yugen M5, Y10): the record run after the fund output.
+    let run_outputs = amounts
+        .run
+        .iter()
+        .map(|(script, value)| {
+            Amount::<NonNegative>::try_from(*value)
+                .map(|value| transparent::Output::new(value, transparent::Script::new(script)))
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
 
     let to = match payout {
         Payout::P2pkh(script) | Payout::P2sh(script) | Payout::Pq(script) => {
             let outputs = std::iter::once(transparent::Output::new(amounts.amount, script.clone()))
                 .chain(fund_output)
+                .chain(run_outputs)
                 .collect();
             return Ok(transparent_coinbase(height, flags, outputs));
         }
@@ -496,7 +550,11 @@ pub fn build_coinbase(
 
     // The binding signature signs the ZIP 243 hash of the transaction, which covers everything
     // but the input script and the signature itself.
-    let mut tx = transparent_coinbase(height, flags, fund_output.into_iter().collect());
+    let mut tx = transparent_coinbase(
+        height,
+        flags,
+        fund_output.into_iter().chain(run_outputs).collect(),
+    );
     let Transaction::V4 {
         sapling_shielded_data,
         ..
@@ -614,8 +672,16 @@ pub struct CoinbaseTemplateFor {
     pub fundrule: String,
     /// The sum of the fees of the named transactions.
     pub fees: i64,
-    /// What the address receives: `subsidy - fund + fees`.
+    /// What the address receives: `subsidy - fund + fees - yugenrun - yugenwithheld`.
     pub amount: i64,
+    /// kogany (Yugen): the total of the Yugen record run, the coinbase's last outputs (provers'
+    /// pay); 0 before Yugen. Only a `yugen` build reports it (ycash6 `b5/free-movement`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yugenrun: Option<i64>,
+    /// kogany (Yugen): the Yugen fees no coinbase output may claim: those of the bundled
+    /// transfers the block skips. Only a `yugen` build reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yugenwithheld: Option<i64>,
     /// The number of transaction ids the amount was derived from.
     pub txcount: usize,
     /// The input script bytes after `<height> OP_0`, in hex: the Yellowback tag push, or empty.
@@ -741,6 +807,8 @@ where
     // prints per transaction. A mempool that is not at this tip, or that cannot answer, can state
     // no fee: the first named transaction is then not in the mempool (row 11).
     let (mut fees, mut txs_size, mut txs_sigops) = (0i64, 0u64, 0u64);
+    #[cfg(feature = "yugen")]
+    let mut yugen_txs: Vec<std::sync::Arc<Transaction>> = Vec::new();
     if let Some(first) = reference.txids.first() {
         let in_mempool = fetch_mempool_transactions(node.mempool, tip_hash)
             .await
@@ -763,6 +831,10 @@ where
                 ));
             }
             fees = fees.saturating_add(i64::from(tx.miner_fee));
+            #[cfg(feature = "yugen")]
+            if tx.transaction.transaction().is_yugen() {
+                yugen_txs.push(tx.transaction.transaction().clone());
+            }
             // A transaction is far smaller than `u64::MAX`.
             txs_size = txs_size.saturating_add(tx.transaction.size() as u64);
             // The count block validity limits (legacy and P2SH), as ycashd's call and
@@ -773,8 +845,65 @@ where
     }
     let fees = Amount::<NonNegative>::try_from(fees).map_err(construction_failed)?;
 
+    // kogany (Yugen M5, Y10): the record run the named bundles owe their provers (ycash6
+    // `getcoinbasetemplatefor`: `TemplateRecordRun` over the named Yugen transactions).
+    #[cfg(feature = "yugen")]
+    let yugen_tail = {
+        let entries: Vec<_> = yugen_txs
+            .iter()
+            .filter(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+            .filter_map(|tx| {
+                let txid = tx.hash();
+                zakura_consensus::transaction::yugen_mempool::proofs(&txid)
+                    .map(|proofs| zakura_chain::block::YugenProofEntry { txid, proofs })
+            })
+            .collect();
+        if yugen_txs.is_empty() || !node.network.is_yugen_active(height) {
+            zakura_state::yugen::YugenTemplateTail::default()
+        } else {
+            // No coinbase over transactions whose trial fails is valid (getblocktemplate leaves
+            // them out): ycashd's -1 `yugen-template-trial-failed: <reason>`.
+            let failed = |reason: &str| {
+                ErrorObject::new(MISC_ERROR, format!("yugen-template-trial-failed: {reason}"))
+            };
+            match tower::ServiceExt::oneshot(
+                node.read_state.clone(),
+                zakura_state::ReadRequest::YugenTemplateRun {
+                    transactions: yugen_txs,
+                    proofs: zakura_chain::block::YugenSidecar { entries },
+                    leave_out_refused: false,
+                },
+            )
+            .await
+            {
+                Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(tail))) => tail,
+                Ok(zakura_state::ReadResponse::YugenTemplateRun(Err(reason))) => {
+                    return Err(failed(&reason))
+                }
+                _ => return Err(failed("yugen-state: unknown")),
+            }
+        }
+    };
+
     // 4. Build the coinbase; the proof of a Sapling payout is made off the async workers.
     let amounts = CoinbaseAmounts::derive(&node.network, height, fees, node.ydf_percentage)
+        .map_err(construction_failed)?;
+    // kogany (Yugen): ycashd's -1 `coinbase-amount-negative: …`, checked before the coinbase is
+    // built: the record run and the withheld fees come out of the fees.
+    #[cfg(feature = "yugen")]
+    if yugen_tail
+        .run_total()
+        .and_then(|run| run.checked_add(yugen_tail.withheld_fees))
+        .is_none_or(|owed| i64::try_from(owed).map_or(true, |owed| owed > i64::from(fees)))
+    {
+        return Err(ErrorObject::new(
+            MISC_ERROR,
+            "coinbase-amount-negative: the Yugen record run and withheld fees exceed the fees",
+        ));
+    }
+    #[cfg(feature = "yugen")]
+    let amounts = amounts
+        .with_yugen_run(yugen_tail.run, yugen_tail.withheld_fees)
         .map_err(construction_failed)?;
     let coinbase = if matches!(payout, Payout::Sapling(_)) {
         if node.sapling_output_prover.is_none() {
@@ -802,8 +931,14 @@ where
 
     // The outputs must add up to the subsidy plus the fees: the builder is never trusted to have
     // paid another amount.
-    let expected_total = i64::from(amounts.subsidy).checked_add(i64::from(amounts.fees));
-    if expected_total.is_none() || total_output(&coinbase) != expected_total {
+    // kogany (Yugen): less the withheld Yugen fees, which no output claims.
+    let expected_total = i64::from(amounts.subsidy)
+        .checked_add(i64::from(amounts.fees))
+        .and_then(|total| total.checked_sub(i64::from(amounts.withheld)));
+    if expected_total.is_none()
+        || total_output(&coinbase) != expected_total
+        || amounts.fund_value() > amounts.subsidy
+    {
         return Err(construction_failed(
             "outputs do not add up to subsidy plus fees",
         ));
@@ -839,6 +974,8 @@ where
         fundrule: amounts.fund_rule.to_string(),
         fees: i64::from(amounts.fees),
         amount: i64::from(amounts.amount),
+        yugenrun: cfg!(feature = "yugen").then(|| amounts.run_total()),
+        yugenwithheld: cfg!(feature = "yugen").then(|| i64::from(amounts.withheld)),
         txcount: reference.txids.len(),
         flags: hex::encode(&flags),
         sigops,

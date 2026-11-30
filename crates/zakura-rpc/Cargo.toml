@@ -44,6 +44,10 @@ internal-miner = []
 # table (VaultReject, the YED verdicts) and the Ycash scriptPubKey shapes.
 ycash = ["zakura-chain/ycash", "zakura-consensus/ycash", "zakura-network/ycash", "zakura-script/ycash", "zakura-state/ycash", "dep:kogany-vault", "dep:kogany-yellowback"]
 
+# kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
+# the vault line's exactly.
+yugen = ["ycash", "zakura-chain/yugen", "zakura-consensus/yugen", "zakura-state/yugen", "dep:kogany-yugen"]
+
 # Test-only features
 
 # Exposes `server::fuzz`, the entry points of the fuzz targets in `qa/fuzz/rpc`
@@ -125,6 +129,7 @@ zakura-state = { path = "../zakura-state", version = "12.0.0-rc0" }
 # `validateaddress`; W8: the coinbase tag codec and the vault state machine.
 kogany-vault = { path = "../kogany-vault", optional = true }
 kogany-yellowback = { path = "../kogany-yellowback", optional = true }
+kogany-yugen = { path = "../kogany-yugen", optional = true }
 rustls = { version = "0.23.40", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
 

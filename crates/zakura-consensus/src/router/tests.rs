@@ -250,6 +250,7 @@ pub fn block_no_transactions() -> Block {
             .zcash_deserialize_into()
             .unwrap(),
         transactions: Vec::new(),
+        yugen_proofs: Default::default(),
     }
 }
 

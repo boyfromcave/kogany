@@ -845,6 +845,28 @@ pub enum ValidateContextError {
         hash: block::Hash,
     },
 
+    // kogany (Yugen M5, Y6): a Yugen pool-state rule (ycash6 DoS 100, `bad-yugen-<reason>`).
+    #[error("Yugen rule violation in block {hash} at {height:?}: {reason}")]
+    #[non_exhaustive]
+    YugenRejected {
+        reason: String,
+        height: block::Height,
+        hash: block::Hash,
+    },
+
+    // kogany (Yugen): a Yugen refusal that is not a verdict on the block: the pool state could
+    // not take the block (`yugen-verifier-failed`, `yugen-verifier-gave-up`), or a refusal of class
+    // `kogany_yugen::reject::Class::CorruptionPossible` (a fault of this node's bundle helper, a
+    // proof-dependent refusal). ycash6 returns `state.Error` there: no peer score, the block is
+    // not marked failed and is tried again.
+    #[error("Yugen check of block {hash} at {height:?} failed on this node: {reason}")]
+    #[non_exhaustive]
+    YugenNotAVerdict {
+        reason: String,
+        height: block::Height,
+        hash: block::Hash,
+    },
+
     // kogany (W5-f): the YED module's block verdict (ycash6 DoS 100, `bad-yellowback-<verdict>`).
     #[error("YED rule violation in block {hash} at {height:?}: {reason} ({detail})")]
     #[non_exhaustive]
@@ -1034,6 +1056,13 @@ impl ValidateContextError {
         }
     }
 
+    /// kogany (Yugen M5, KY-36): a block whose parent is in no chain, for tests outside this
+    /// crate (the variant is `#[non_exhaustive]`).
+    #[cfg(any(test, feature = "proptest-impl"))]
+    pub fn not_ready_to_be_committed_for_test() -> Self {
+        Self::NotReadyToBeCommitted
+    }
+
     /// kogany (beta3 R3): the three contextual header verdicts, target first as the Ycash build
     /// checks them, for tests outside this crate (the variants are `#[non_exhaustive]`;
     /// `service::check` builds them in this crate).
@@ -1080,6 +1109,9 @@ impl ValidateContextError {
             Self::VctSuppliedRootUnavailable { .. }
             | Self::VctSuppliedRootAwaitingSuccessor { .. } => {
                 BodyVerificationClass::Retryable(TransientBodyFailureKind::MissingContext)
+            }
+            Self::YugenNotAVerdict { .. } => {
+                BodyVerificationClass::Retryable(TransientBodyFailureKind::VerifierUnavailable)
             }
             Self::VctBlockAuthDataRootMismatch { .. } => {
                 BodyVerificationClass::PayloadMismatch(BodyCommitmentKind::AuthDataRoot)
@@ -1154,6 +1186,7 @@ impl ValidateContextError {
             Self::UnsatisfiedSequenceLock { .. } => consensus("context.unsatisfied_sequence_lock"),
             Self::VaultRejected { .. } => consensus("context.vault_rejected"),
             Self::YedRejected { .. } => consensus("context.yed_rejected"),
+            Self::YugenRejected { .. } => consensus("context.yugen_rejected"),
             Self::DuplicateSproutNullifier { .. } => {
                 consensus("context.duplicate_sprout_nullifier")
             }
@@ -1206,6 +1239,7 @@ impl ValidateContextError {
             | ValidateContextError::UnsatisfiedSequenceLock { .. }
             | ValidateContextError::VaultRejected { .. }
             | ValidateContextError::YedRejected { .. }
+            | ValidateContextError::YugenRejected { .. }
             | ValidateContextError::DuplicateSproutNullifier { .. }
             | ValidateContextError::DuplicateSaplingNullifier { .. }
             | ValidateContextError::DuplicateOrchardNullifier { .. }
@@ -1237,6 +1271,7 @@ impl ValidateContextError {
             // out-of-order arrival, retryable stalls, and auxiliary roots that
             // may have come from a different peer.
             | ValidateContextError::MissingSproutTipTree(_)
+            | ValidateContextError::YugenNotAVerdict { .. }
             | ValidateContextError::BlockPreviouslyInvalidated { .. }
             | ValidateContextError::NotReadyToBeCommitted
             | ValidateContextError::InvalidAncestorBlock(_)
@@ -1420,6 +1455,29 @@ mod tests {
             )))
             .is_descendant_of_auth_commitment_mismatch()
         );
+    }
+
+    /// A Yugen refusal that is not a verdict (the pool state unavailable, a helper fault of the
+    /// masked pass, a proof-dependent refusal) is unscored and retryable; a Yugen verdict is
+    /// scored 100.
+    #[test]
+    fn a_yugen_node_fault_is_unscored_and_retryable() {
+        let fault = ValidateContextError::YugenNotAVerdict {
+            reason: "yugen-verifier-failed".to_owned(),
+            height: block::Height(40),
+            hash: block::Hash([0; 32]),
+        };
+        assert_eq!(fault.misbehavior_score(), 0);
+        assert_eq!(
+            fault.body_verification_class(),
+            BodyVerificationClass::Retryable(TransientBodyFailureKind::VerifierUnavailable)
+        );
+        let verdict = ValidateContextError::YugenRejected {
+            reason: "bad-yugen-turnstile".to_owned(),
+            height: block::Height(40),
+            hash: block::Hash([0; 32]),
+        };
+        assert_eq!(verdict.misbehavior_score(), 100);
     }
 
     #[test]
@@ -1676,6 +1734,11 @@ mod tests {
             ValidateContextError::YedRejected {
                 reason: "bad-yellowback-bad-mint-amount".to_owned(),
                 detail: "bad-mint-amount:00".to_owned(),
+                height,
+                hash: block::Hash([0; 32]),
+            },
+            ValidateContextError::YugenRejected {
+                reason: "bad-yugen-nullifier-spent".to_owned(),
                 height,
                 hash: block::Hash([0; 32]),
             },

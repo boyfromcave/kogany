@@ -31,6 +31,11 @@ fn empty_v5() -> Transaction {
 fn vault_networks() -> Vec<(Network, Height)> {
     let regtest = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(10),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }));
     #[allow(unused_mut)]

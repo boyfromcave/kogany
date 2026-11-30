@@ -46,6 +46,11 @@ mod tests;
 /// kogany (W6-c): the Vault and YED mempool checks for the next block.
 #[cfg(feature = "ycash")]
 pub mod vault_mempool;
+/// kogany (Yugen M5, Y3): the Yugen transaction rules that need no chain state.
+pub mod yugen;
+/// kogany (Yugen M5, Y9): ycashd's Yugen mempool check and relay policy.
+#[cfg(feature = "yugen")]
+pub mod yugen_mempool;
 
 /// A timeout applied to UTXO lookup requests.
 ///
@@ -615,6 +620,12 @@ where
                 Self::spent_utxos(tx.clone(), req.clone(), state.clone(), mempool.clone(),);
             let (spent_utxos, spent_outputs, spent_mempool_outpoints) = load_spent_utxos_fut.await?;
 
+            // kogany (Yugen): a block's §7.9 rule 1c (SPEC-220), before its scripts.
+            #[cfg(feature = "yugen")]
+            if !req.is_mempool() {
+                yugen::check_deposit_balance(&tx, &spent_utxos)?;
+            }
+
             // WONTFIX: Return an error for Request::Block as well to replace this check in
             //       the state once #2336 has been implemented?
             if req.is_mempool() {
@@ -646,6 +657,12 @@ where
 
             let mempool_transaction = req.mempool_transaction();
             let mut miner_fee = None;
+            // kogany (Yugen M5, Y7): ycashd runs the Yugen structural rules
+            // (`ContextualCheckTransaction`) before it computes a candidate's fee, so a malformed
+            // transfer is refused with its own reason, not as a fee error.
+            if mempool_transaction.is_some() {
+                yugen::check(&tx, &network, req.height(), true)?;
+            }
             if let Some(unmined_tx) = mempool_transaction.as_ref() {
                 // Apply ZIP-317 policy before expensive cryptographic verification.
                 // VerifiedUnminedTx::new() repeats this check to preserve its constructor
@@ -659,6 +676,9 @@ where
                 // A Ycash network replaces ZIP-317 with its own fee rules (W1-Y9).
                 #[cfg(feature = "ycash")]
                 transaction::ycash_relay::mempool_checks(unmined_tx, fee)?;
+                // kogany (Yugen): §7.9 rule 1c (SPEC-220), after the relay fee rules.
+                #[cfg(feature = "yugen")]
+                yugen::check_deposit_balance(&tx, &spent_utxos)?;
                 miner_fee = Some(fee);
             }
 
@@ -830,6 +850,10 @@ where
             }
 
             let sigops = tx.sigops();
+            // kogany (Yugen M5, Y8): a bundle's record outputs count as a transaction's outputs
+            // would, applied or not (ycash6 `GetLegacySigOpCount`).
+            #[cfg(feature = "yugen")]
+            let sigops = sigops.saturating_add(yugen::record_output_sigops(&tx));
 
             let rsp = match req {
                 Request::Block { .. } => Response::Block {
@@ -912,7 +936,13 @@ where
         tx: &Transaction,
         spent_utxos: &HashMap<transparent::OutPoint, transparent::Utxo>,
     ) -> Result<Amount<NonNegative>, TransactionError> {
-        match tx.value_balance(spent_utxos) {
+        let value_balance = tx.value_balance(spent_utxos);
+        // kogany (Yugen M5, Y7): a leaf's value balance and fee count to the fee as ycashd's
+        // `GetValueOut` and `GetShieldedValueIn` count them (the chain value pools are unchanged).
+        #[cfg(feature = "yugen")]
+        let value_balance =
+            value_balance.and_then(|vb| zakura_state::check::yugen::with_leaf_value(tx, vb));
+        match value_balance {
             Ok(value_balance) => value_balance
                 .remaining_transaction_value()
                 .map_err(|_| TransactionError::IncorrectFee),
@@ -1142,6 +1172,8 @@ where
         let nu = request.upgrade(network);
 
         Self::verify_v4_transaction_network_upgrade(&tx, network, request.height(), nu)?;
+        // kogany (Yugen M5, Y3): the Yugen group, structure and envelope.
+        yugen::check(&tx, network, request.height(), request.is_mempool())?;
 
         let sapling_bundle = cached_ffi_transaction.sighasher().sapling_bundle();
 
@@ -1210,6 +1242,7 @@ where
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
             | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen
             | NetworkUpgrade::Nu5
             | NetworkUpgrade::Nu6
             | NetworkUpgrade::Nu6_1
@@ -1327,8 +1360,10 @@ where
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
-            // kogany: v4 only under Vault (U-26, ycash6 `bad-vault-tx-version-group-id`).
-            | NetworkUpgrade::Vault => Err(TransactionError::UnsupportedByNetworkUpgrade(
+            // kogany: v4 only under Vault (U-26, ycash6 `bad-vault-tx-version-group-id`), and so
+            // under Yugen, which runs on a Vault chain.
+            | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen => Err(TransactionError::UnsupportedByNetworkUpgrade(
                 transaction.version(),
                 network_upgrade,
             )),

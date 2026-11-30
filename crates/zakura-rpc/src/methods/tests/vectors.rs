@@ -406,10 +406,14 @@ fn end_of_service_estimate_follows_target_spacing() {
     let genesis = Network::new_regtest(Default::default()).genesis_hash();
     let network = Network::new_regtest(testnet::RegtestParameters {
         activation_heights: testnet::ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
             blossom: Some(BLOSSOM),
+            heartwood: Some(BLOSSOM),
+            canopy: Some(BLOSSOM),
             ..Default::default()
         },
-        // Canopy defaults to Blossom, so the checkpoints must cover the block before it.
+        // Canopy is at Blossom, so the checkpoints must cover the block before it.
         checkpoints: Some(testnet::ConfiguredCheckpoints::HeightsAndHashes(vec![
             (Height(0), genesis),
             (Height(BLOSSOM - 1), Hash([1; 32])),
@@ -490,6 +494,22 @@ async fn rpc_getdeprecationinfo_estimated_time_is_never_negative() {
 
     assert_eq!(end_of_service.block_height, 1);
     assert_eq!(end_of_service.estimated_time, 0);
+}
+
+/// A block's expected `chainSupply`: on a Ycash build ycash6's, with the block's change
+/// (kogany Yugen M5, KY-38; these networks have no Yugen height, so `B` is 0); upstream's,
+/// without it, otherwise.
+fn expected_chain_supply(
+    info: &BlockInfo,
+    delta: Option<ValueBalance<NegativeAllowed>>,
+) -> GetBlockchainInfoBalance {
+    #[cfg(feature = "ycash")]
+    return GetBlockchainInfoBalance::ycash_chain_supply(*info.value_pools(), delta, None, false);
+    #[cfg(not(feature = "ycash"))]
+    {
+        let _ = delta;
+        GetBlockchainInfoBalance::chain_supply(*info.value_pools())
+    }
 }
 
 // Helper function that returns the nonce, final sapling root and
@@ -728,12 +748,10 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
                 value_pools: block_info
                     .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into()),
             }))
         );
     }
@@ -809,11 +827,12 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
+                value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
+                    *d.value_pools(),
+                    delta
+                )
+                .into()),
             }))
         );
     }
@@ -893,13 +912,12 @@ async fn rpc_getblock() {
             assert_eq!(solution, &Some(block.header.solution));
             assert_eq!(
                 *chain_supply,
-                block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools()))
+                block_info.as_ref().map(|d| expected_chain_supply(d, delta))
             );
             assert_eq!(
                 *value_pools,
-                block_info.map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta))
+                block_info
+                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into())
             );
 
             for (actual_tx, expected_tx) in tx.iter().zip(block.transactions.iter()) {
@@ -998,13 +1016,12 @@ async fn rpc_getblock() {
             assert_eq!(solution, &Some(block.header.solution));
             assert_eq!(
                 *chain_supply,
-                block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools()))
+                block_info.as_ref().map(|d| expected_chain_supply(d, delta))
             );
             assert_eq!(
                 *value_pools,
-                block_info.map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta))
+                block_info
+                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into())
             );
 
             for (actual_tx, expected_tx) in tx.iter().zip(block.transactions.iter()) {
@@ -1099,11 +1116,12 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
+                value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
+                    *d.value_pools(),
+                    delta
+                )
+                .into()),
             }))
         );
     }
@@ -1179,11 +1197,12 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
+                value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
+                    *d.value_pools(),
+                    delta
+                )
+                .into()),
             }))
         );
     }

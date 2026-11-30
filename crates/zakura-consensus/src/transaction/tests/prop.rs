@@ -320,6 +320,7 @@ fn mock_transparent_transaction(
             expiry_height,
             joinsplit_data: None,
             sapling_shielded_data: None,
+            yugen: None,
         },
         5 => Transaction::V5 {
             inputs,
@@ -365,7 +366,7 @@ fn sanitize_transaction_version(
             Genesis | BeforeOverwinter | Overwinter => {
                 unreachable!("mock transparent transaction tests only use Sapling-onward heights")
             }
-            Sapling | Ycash | Blossom | Heartwood | Canopy | Shadow | Vault => (4, 4),
+            Sapling | Ycash | Blossom | Heartwood | Canopy | Shadow | Vault | Yugen => (4, 4),
             Nu5 | Nu6 | Nu6_1 | Nu6_2 => (4, 5),
             Nu6_3 => (4, 6),
             Nu7 => (5, 5),

@@ -52,6 +52,9 @@ use tokio::{
 use tower::{Service, ServiceExt};
 use tracing::Instrument;
 
+// kogany (Yugen M5, Y10): `submit_block` reads the sidecar with its own decoder under `yugen`.
+#[cfg_attr(feature = "yugen", allow(unused_imports))]
+use zakura_chain::serialization::ZcashDeserializeInto;
 use zakura_chain::{
     amount::{Amount, NegativeAllowed},
     block::{self, Block, Commitment, Header, Height, SerializedBlock, TryIntoHeight},
@@ -64,9 +67,7 @@ use zakura_chain::{
         },
         ConsensusBranchId, Network, NetworkUpgrade,
     },
-    serialization::{
-        BytesInDisplayOrder, Duration32, ZcashDeserialize, ZcashDeserializeInto, ZcashSerialize,
-    },
+    serialization::{BytesInDisplayOrder, Duration32, ZcashDeserialize, ZcashSerialize},
     subtree::NoteCommitmentSubtreeIndex,
     transaction::{self, SerializedTransaction, Transaction, UnminedTx},
     transparent::{self, Address, OutputIndex},
@@ -131,7 +132,7 @@ use types::{
         BlockTemplateResponse, BlockTemplateTimeSource, GetBlockTemplateHandler,
         GetBlockTemplateParameters, GetBlockTemplateResponse,
     },
-    get_blockchain_info::GetBlockchainInfoBalance,
+    get_blockchain_info::{GetBlockchainInfoBalance, YugenValuePool},
     get_mempool_info::GetMempoolInfoResponse,
     get_mining_info::GetMiningInfoResponse,
     get_raw_mempool::{self, GetRawMempoolResponse},
@@ -1690,6 +1691,32 @@ where
         mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
     ) -> Result<BlockTemplateResponse> {
+        self.build_mining_template_with_yugen_run(
+            precomputed_coinbase,
+            miner_params,
+            chain_info,
+            long_poll_id,
+            mempool_txs,
+            submit_old,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await
+    }
+
+    /// kogany (Yugen M5, Y10): [`Self::build_mining_template`] with the Yugen record run.
+    #[allow(clippy::too_many_arguments)]
+    async fn build_mining_template_with_yugen_run(
+        &self,
+        precomputed_coinbase: Option<TransactionTemplate<zakura_chain::amount::NegativeOrZero>>,
+        miner_params: &types::get_block_template::MinerParams,
+        chain_info: &zakura_state::GetBlockTemplateChainInfo,
+        long_poll_id: types::long_poll::LongPollId,
+        mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
+        submit_old: Option<bool>,
+        yugen_run: Vec<(Vec<u8>, u64)>,
+        yugen_withheld: Vec<(zakura_chain::transaction::Hash, u64)>,
+    ) -> Result<BlockTemplateResponse> {
         // An empty template with a completed coinbase has no proof work to queue.
         if precomputed_coinbase.is_some() && mempool_txs.is_empty() {
             return BlockTemplateResponse::new_internal(
@@ -1709,7 +1736,7 @@ where
         let chain_info = chain_info.clone();
         self.gbt
             .run_template_build(move || {
-                BlockTemplateResponse::new_internal(
+                BlockTemplateResponse::new_internal_with_yugen_run(
                     &network,
                     precomputed_coinbase,
                     &miner_params,
@@ -1717,6 +1744,8 @@ where
                     long_poll_id,
                     mempool_txs,
                     submit_old,
+                    &yugen_run,
+                    &yugen_withheld,
                 )
             })
             .await?
@@ -2488,6 +2517,30 @@ where
         let block_index_info =
             types::ycash::block_index_info(self.read_state.clone(), tip_hash).await;
 
+        // kogany (Yugen M5, Y11): ycash6's `yugen` pool entry for the tip, without a delta.
+        #[cfg(feature = "yugen")]
+        let yugen_pool = types::ycash::yugen_value_pool(
+            self.read_state.clone(),
+            network,
+            tip_height,
+            tip_hash,
+            false,
+        )
+        .await;
+        #[cfg(not(feature = "yugen"))]
+        let yugen_pool = None;
+        // kogany (Yugen M5, KY-38): ycash6's `chainSupply` counts the Yugen pool `B`
+        // (`44043d669`, ZIP 209 with Yugen).
+        #[cfg(feature = "ycash")]
+        let chain_supply = GetBlockchainInfoBalance::ycash_chain_supply(
+            value_balance,
+            None,
+            yugen_pool.as_ref(),
+            yugen_active_at(network, tip_height),
+        );
+        #[cfg(not(feature = "ycash"))]
+        let chain_supply = GetBlockchainInfoBalance::chain_supply(value_balance);
+
         let response = GetBlockchainInfoResponse {
             #[cfg(not(feature = "ycash"))]
             chain: network.bip70_network_name(),
@@ -2498,8 +2551,12 @@ where
             blocks: tip_height,
             best_block_hash: tip_hash,
             estimated_height,
-            chain_supply: GetBlockchainInfoBalance::chain_supply(value_balance),
-            value_pools: GetBlockchainInfoBalance::value_pools(value_balance, None),
+            chain_supply,
+            value_pools: BlockchainValuePoolBalances::from(GetBlockchainInfoBalance::value_pools(
+                value_balance,
+                None,
+            ))
+            .with_yugen(yugen_pool),
             nsm_value_balance_zat,
             upgrades,
             consensus,
@@ -3034,17 +3091,43 @@ where
                 tx
             };
 
+            // kogany (Yugen M5, Y11): ycash6's `yugen` pool entry for this block, with its delta.
+            #[cfg(feature = "yugen")]
+            let yugen_pool = types::ycash::yugen_value_pool(
+                self.read_state.clone(),
+                &network,
+                height,
+                hash,
+                true,
+            )
+            .await;
+            #[cfg(not(feature = "yugen"))]
+            let yugen_pool = None;
+
+            // kogany (Yugen M5, KY-38): the chain supply's change over the block, the Yugen pool
+            // `B` included (ycash6 `nChainSupplyDelta`, `44043d669`). It counts only when both
+            // sides are known: an unknown parent's pools are not zero.
+            #[cfg(feature = "ycash")]
+            let pools_delta = if prev_block_info_known || height == Height(0) {
+                delta
+            } else {
+                None
+            };
+            #[cfg(feature = "ycash")]
+            let supply_delta = types::ycash_inputs::with_yugen_delta(
+                pools_delta,
+                yugen_pool.as_ref(),
+                yugen_active_at(&network, height),
+            );
+
             // Ycash (beta3 item 6): ycashd's `blockfee` with `rpc.insight_explorer` on, from the
             // pool change and the coinbase (verbosity 2: the block read above; verbosity 1: one
             // transaction read). The pool change counts only when both sides are known: an
-            // unknown parent's pools are not zero. Missing data gives no field.
+            // unknown parent's pools are not zero. Missing data gives no field. kogany (Yugen
+            // M5, KY-38): the change includes `B`'s, which a Yugen transfer's fee leaves.
             #[cfg(feature = "ycash")]
             let block_fee = if self.ycash_insight.enabled() {
-                let fee_delta = if prev_block_info_known || height == Height(0) {
-                    delta
-                } else {
-                    None
-                };
+                let fee_delta = supply_delta;
                 let coinbase = match (&ycash_block, tx.first()) {
                     _ if height == Height(0) || fee_delta.is_none() => None,
                     (Some(block), _) => block.transactions.first().cloned(),
@@ -3082,11 +3165,26 @@ where
                 n_tx: tx.len(),
                 tx,
                 trees,
+                #[cfg(feature = "ycash")]
+                chain_supply: block_info.as_ref().map(|d| {
+                    GetBlockchainInfoBalance::ycash_chain_supply(
+                        *d.value_pools(),
+                        pools_delta,
+                        yugen_pool.as_ref(),
+                        yugen_active_at(&network, height),
+                    )
+                }),
+                #[cfg(not(feature = "ycash"))]
                 chain_supply: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
-                value_pools: block_info
-                    .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta)),
+                value_pools: block_info.map(|d| {
+                    BlockchainValuePoolBalances::from(GetBlockchainInfoBalance::value_pools(
+                        *d.value_pools(),
+                        delta,
+                    ))
+                    .with_yugen(yugen_pool)
+                }),
                 #[cfg(feature = "ycash")]
                 block_fee,
                 size: size.map(|size| size as i64),
@@ -4378,6 +4476,46 @@ where
                 self.ycash_mining.as_ref(),
             )
             .await;
+            // kogany (Yugen M5, Y10): the Yugen half of the filter (ycashd `TestForBlock`).
+            #[cfg(feature = "yugen")]
+            let template_filter = {
+                let yugen_filter = match self.network.yugen_activation_height() {
+                    Some(_) if self.network.is_yugen_active(height) => {
+                        let candidates: Vec<_> = mempool_txs
+                            .iter()
+                            .map(|tx| tx.transaction.transaction().clone())
+                            .filter(|tx| tx.is_yugen())
+                            .collect();
+                        let state = if candidates.is_empty() {
+                            None
+                        } else {
+                            match self
+                                .read_state
+                                .clone()
+                                .oneshot(zakura_state::ReadRequest::YugenTemplateFilter(candidates))
+                                .await
+                            {
+                                Ok(zakura_state::ReadResponse::YugenTemplateFilter {
+                                    balance,
+                                    stale,
+                                    debits,
+                                }) => Some(types::get_block_template::ycash::YugenFilterState {
+                                    balance,
+                                    stale: stale.into_iter().collect(),
+                                    debits: debits.into_iter().collect(),
+                                }),
+                                _ => None,
+                            }
+                        };
+                        Some(types::get_block_template::ycash::YugenFilter::new(
+                            self.network.yugen_pool_cap(height),
+                            state,
+                        ))
+                    }
+                    _ => None,
+                };
+                template_filter.with_yugen(yugen_filter)
+            };
             #[cfg(feature = "ycash")]
             let select_mempool_transactions = |net, height, miner_params, nsm, txs, deps| {
                 types::get_block_template::zip317::select_mempool_transactions_filtered(
@@ -4426,16 +4564,89 @@ where
                 "selected transactions for the template from the mempool"
             );
 
+            // kogany (Yugen M5, Y10; template policy): the coinbase tail of the template's Yugen
+            // transactions (ycashd `BlockAssembler::YugenTemplateTail`): the record run its
+            // bundles owe their provers and the skipped transfers' fees, which the coinbase
+            // never claims. A Yugen transaction the trial refuses leaves the template with every
+            // transaction spending from it; on any other failure every Yugen transaction does.
+            #[cfg(feature = "yugen")]
+            let (mempool_txs, yugen_run, yugen_withheld) = {
+                let mut mempool_txs = mempool_txs;
+                #[cfg(not(test))]
+                let selected: Vec<_> = mempool_txs
+                    .iter()
+                    .map(|tx| tx.transaction.transaction().clone())
+                    .collect();
+                #[cfg(test)]
+                let selected: Vec<_> = mempool_txs
+                    .iter()
+                    .map(|(_, tx)| tx.transaction.transaction().clone())
+                    .collect();
+                let tail = if !selected.iter().any(|tx| tx.is_yugen()) {
+                    zakura_state::yugen::YugenTemplateTail::default()
+                } else {
+                    let entries: Vec<_> = selected
+                        .iter()
+                        .filter(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+                        .filter_map(|tx| {
+                            let txid = tx.hash();
+                            zakura_consensus::transaction::yugen_mempool::proofs(&txid)
+                                .map(|proofs| zakura_chain::block::YugenProofEntry { txid, proofs })
+                        })
+                        .collect();
+                    let trial = self
+                        .read_state
+                        .clone()
+                        .oneshot(zakura_state::ReadRequest::YugenTemplateRun {
+                            transactions: selected.clone(),
+                            proofs: zakura_chain::block::YugenSidecar { entries },
+                            leave_out_refused: true,
+                        })
+                        .await;
+                    match trial {
+                        Ok(zakura_state::ReadResponse::YugenTemplateRun(Ok(tail))) => tail,
+                        // The trial could not be run: no coinbase over the Yugen transactions
+                        // is known to be valid, so they all leave, with their dependents.
+                        other => {
+                            tracing::info!(?other, "yugen: template trial unavailable");
+                            let yugen = selected
+                                .iter()
+                                .filter(|tx| tx.is_yugen())
+                                .map(|tx| tx.hash());
+                            zakura_state::yugen::YugenTemplateTail {
+                                left_out: zakura_state::yugen::template_leaving(&selected, yugen)
+                                    .into_iter()
+                                    .collect(),
+                                ..Default::default()
+                            }
+                        }
+                    }
+                };
+                if !tail.left_out.is_empty() {
+                    #[cfg(not(test))]
+                    mempool_txs
+                        .retain(|tx| !tail.left_out.contains(&tx.transaction.id().mined_id()));
+                    #[cfg(test)]
+                    mempool_txs
+                        .retain(|(_, tx)| !tail.left_out.contains(&tx.transaction.id().mined_id()));
+                }
+                (mempool_txs, tail.run, tail.withheld_by_tx)
+            };
+            #[cfg(not(feature = "yugen"))]
+            let (yugen_run, yugen_withheld) = (Vec::new(), Vec::new());
+
             // - After this point, the template only depends on the previously fetched data.
 
             let template = self
-                .build_mining_template(
+                .build_mining_template_with_yugen_run(
                     None,
                     miner_params,
                     &chain_info,
                     server_long_poll_id,
                     mempool_txs,
                     submit_old,
+                    yugen_run,
+                    yugen_withheld,
                 )
                 .await?;
             if let Some(template) = self
@@ -4463,7 +4674,9 @@ where
             .decode_submitted(&block_bytes)
         {
             Some(block) => block,
-            None => match block_bytes.zcash_deserialize_into::<Block>() {
+            // kogany (Yugen M5, Y10): yolo's `proof_section` after the transactions is the
+            // block's sidecar in its network form (ycash6 `submitblock` reads a `CBlock`).
+            None => match deserialize_submitted_block(&block_bytes) {
                 Ok(block) => Arc::new(block),
                 Err(error) => {
                     tracing::info!(
@@ -5171,9 +5384,34 @@ where
             zakura_state::ReadResponse::Transaction(Some(tx)) => {
                 let outputs = tx.tx.outputs();
                 let index: usize = n.try_into().expect("u32 always fits in usize");
+                // Ycash (Yugen): a bundle's record outputs are coins at its txid past its own
+                // outputs; ycashd's coins view returns them, so the UTXO set answers for them.
+                #[cfg(feature = "ycash")]
+                let record_output;
                 let output = match outputs.get(index) {
                     Some(output) => output,
+                    #[cfg(feature = "ycash")]
+                    None => {
+                        let rsp = call_service(
+                            self.read_state.clone(),
+                            zakura_state::ReadRequest::UnspentBestChainUtxo(outpoint),
+                        )
+                        .await?;
+                        match rsp {
+                            zakura_state::ReadResponse::UnspentBestChainUtxo(Some(utxo)) => {
+                                record_output = utxo.output;
+                                &record_output
+                            }
+                            zakura_state::ReadResponse::UnspentBestChainUtxo(None) => {
+                                return Ok(GetTxOutResponse(None))
+                            }
+                            _ => unreachable!(
+                                "unmatched response to an `UnspentBestChainUtxo` request"
+                            ),
+                        }
+                    }
                     // return null if the output is not found
+                    #[cfg(not(feature = "ycash"))]
                     None => return Ok(GetTxOutResponse(None)),
                 };
                 // Ycash (W7-e): ycashd prunes unspendable outputs from its coins view.
@@ -5448,8 +5686,101 @@ pub struct EndOfService {
     estimated_time: i64,
 }
 
-/// Type alias for the array of `GetBlockchainInfoBalance` objects
-pub type BlockchainValuePoolBalances = [GetBlockchainInfoBalance; 6];
+/// kogany (Yugen M5, KY-38): is Yugen active at `height` (always false without `yugen`)?
+#[cfg(feature = "ycash")]
+fn yugen_active_at(network: &Network, height: Height) -> bool {
+    #[cfg(feature = "yugen")]
+    return network.is_yugen_active(height);
+    #[cfg(not(feature = "yugen"))]
+    {
+        let _ = (network, height);
+        false
+    }
+}
+
+/// kogany (Yugen M5, Y10): a submitted block's bytes, with yolo's `proof_section` after the
+/// transactions read as the block's sidecar on a Yugen build.
+fn deserialize_submitted_block(
+    block_bytes: &[u8],
+) -> std::result::Result<Block, zakura_chain::serialization::SerializationError> {
+    #[cfg(feature = "yugen")]
+    let block = Block::zcash_deserialize_with_sidecar(&mut &block_bytes[..]);
+    #[cfg(not(feature = "yugen"))]
+    let block = block_bytes.zcash_deserialize_into::<Block>();
+    block
+}
+
+/// The `valuePools` array: the six [`GetBlockchainInfoBalance`] entries (transparent, Sprout,
+/// Sapling, Orchard, Lockbox, Ironwood) and, on a Yugen build where Yugen has a height,
+/// ycash6's `yugen` entry ([`YugenValuePool`]).
+///
+/// kogany (Yugen M5, Y11): the Yugen entry goes where ycash6 writes it, after Orchard at index 4,
+/// so indexes 0-4 are ycash6's on every Yugen-built node (the Inzyght explorer reads `valuePools`
+/// by position, mapping §25); kogany's Lockbox and Ironwood, which ycash6 does not have, follow
+/// at 5 and 6. Without a Yugen entry the six pools keep their indexes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockchainValuePoolBalances {
+    pools: [GetBlockchainInfoBalance; 6],
+    yugen: Option<YugenValuePool>,
+}
+
+impl BlockchainValuePoolBalances {
+    /// The index of the `yugen` entry in the serialized array: ycash6's, after Orchard.
+    pub const YUGEN_INDEX: usize = 4;
+
+    /// The six pools with a Yugen entry.
+    pub fn with_yugen(mut self, yugen: Option<YugenValuePool>) -> Self {
+        self.yugen = yugen;
+        self
+    }
+
+    /// The Yugen entry, if written.
+    pub fn yugen(&self) -> Option<&YugenValuePool> {
+        self.yugen.as_ref()
+    }
+}
+
+impl From<[GetBlockchainInfoBalance; 6]> for BlockchainValuePoolBalances {
+    fn from(pools: [GetBlockchainInfoBalance; 6]) -> Self {
+        Self { pools, yugen: None }
+    }
+}
+
+impl std::ops::Deref for BlockchainValuePoolBalances {
+    type Target = [GetBlockchainInfoBalance; 6];
+
+    fn deref(&self) -> &Self::Target {
+        &self.pools
+    }
+}
+
+impl PartialEq<[GetBlockchainInfoBalance; 6]> for BlockchainValuePoolBalances {
+    fn eq(&self, other: &[GetBlockchainInfoBalance; 6]) -> bool {
+        self.yugen.is_none() && &self.pools == other
+    }
+}
+
+impl serde::Serialize for BlockchainValuePoolBalances {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeSeq;
+
+        let mut seq = serializer.serialize_seq(Some(6 + usize::from(self.yugen.is_some())))?;
+        // ycash6's order: transparent, Sprout, Sapling, Orchard, then `yugen` (index 4, which the
+        // Inzyght explorer reads by position), then kogany's Lockbox and Ironwood.
+        for (index, pool) in self.pools.iter().enumerate() {
+            if index == Self::YUGEN_INDEX {
+                if let Some(yugen) = &self.yugen {
+                    seq.serialize_element(yugen)?;
+                }
+            }
+            seq.serialize_element(pool)?;
+        }
+        seq.end()
+    }
+}
 
 fn deserialize_blockchain_value_pool_balances<'de, D>(
     deserializer: D,
@@ -5457,7 +5788,7 @@ fn deserialize_blockchain_value_pool_balances<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let value_pools = Vec::<GetBlockchainInfoBalance>::deserialize(deserializer)?;
+    let value_pools = Vec::<serde_json::Value>::deserialize(deserializer)?;
     blockchain_value_pool_balances_from_vec(value_pools)
 }
 
@@ -5467,17 +5798,33 @@ fn deserialize_optional_blockchain_value_pool_balances<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    Option::<Vec<GetBlockchainInfoBalance>>::deserialize(deserializer)?
+    Option::<Vec<serde_json::Value>>::deserialize(deserializer)?
         .map(blockchain_value_pool_balances_from_vec)
         .transpose()
 }
 
 fn blockchain_value_pool_balances_from_vec<E>(
-    mut value_pools: Vec<GetBlockchainInfoBalance>,
+    mut entries: Vec<serde_json::Value>,
 ) -> std::result::Result<BlockchainValuePoolBalances, E>
 where
     E: serde::de::Error,
 {
+    // A `yugen` entry, wherever it is (ycash6 and kogany write it after Orchard).
+    let yugen = match entries
+        .iter()
+        .position(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(YugenValuePool::ID))
+    {
+        Some(index) => Some(
+            serde_json::from_value::<YugenValuePool>(entries.remove(index)).map_err(E::custom)?,
+        ),
+        None => None,
+    };
+    let mut value_pools = entries
+        .into_iter()
+        .map(serde_json::from_value::<GetBlockchainInfoBalance>)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(E::custom)?;
+
     match value_pools.len() {
         5 => {
             let ironwood_delta = value_pools
@@ -5494,9 +5841,10 @@ where
         len => return Err(E::invalid_length(len, &"five or six value pool balances")),
     }
 
-    value_pools
+    let pools: [GetBlockchainInfoBalance; 6] = value_pools
         .try_into()
-        .map_err(|_| E::custom("invalid value pool balance count"))
+        .map_err(|_| E::custom("invalid value pool balance count"))?;
+    Ok(BlockchainValuePoolBalances { pools, yugen })
 }
 
 /// Response to a `getblockchaininfo` RPC request.
@@ -5801,7 +6149,7 @@ impl Default for GetBlockchainInfoResponse {
             best_block_hash: block::Hash([0; 32]),
             estimated_height: Height(1),
             chain_supply: GetBlockchainInfoBalance::chain_supply(Default::default()),
-            value_pools: GetBlockchainInfoBalance::zero_pools(),
+            value_pools: GetBlockchainInfoBalance::zero_pools().into(),
             nsm_value_balance_zat: None,
             upgrades: IndexMap::new(),
             consensus: TipConsensusBranch {

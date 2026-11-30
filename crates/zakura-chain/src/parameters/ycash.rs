@@ -82,6 +82,10 @@ pub mod testnet {
     /// (`CTestNetFastParams`, `ycash6 src/chainparams.cpp:640`; H_V, a placeholder until the
     /// testnet's launch ceremony fixes it). The `slow` profile has none until its first rc.
     pub const VAULT_FAST: Height = Height(510_400);
+    /// The block height at which `Yugen` activates on the `fast` testnet profile only
+    /// (`CTestNetFastParams` in ycashd 6.23.0-beta5; a multiple of 16, above `VAULT_FAST`).
+    /// Scheduled only in a `yugen` build.
+    pub const YUGEN_FAST: Height = Height(513_488);
 
     /// The first height of the maximum block time rule on the Ycash testnet:
     /// `nFutureTimestampSoftForkHeight = Blossom + 6` (`ycash6 src/chainparams.cpp:538`).
@@ -115,6 +119,8 @@ pub(super) const TESTNET_ACTIVATION_HEIGHTS: &[(Height, NetworkUpgrade)] = &[
     (testnet::HEARTWOOD, Heartwood),
     (testnet::CANOPY, Canopy),
     (testnet::VAULT_FAST, Vault),
+    #[cfg(feature = "yugen")]
+    (testnet::YUGEN_FAST, Yugen),
 ];
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

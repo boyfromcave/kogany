@@ -119,6 +119,34 @@ impl VerifiedSet {
         &self.transaction_dependencies
     }
 
+    /// kogany (Yugen M5, Y9): ycashd's `YugenRelayDepth`: the number of in-pool ancestors of a
+    /// Yugen transaction or of a transaction with a Yugen ancestor in the pool, at most
+    /// [`kogany_yugen::relay::RELAY_DEPTH_MAX`]; 0 for every other transaction (ycash6
+    /// `src/txmempool.cpp:1121-1136` at `upgrade/yugen`).
+    #[cfg(feature = "yugen")]
+    pub fn yugen_relay_depth(&self, id: &transaction::Hash) -> u64 {
+        let Some(tx) = self.transactions.get(id) else {
+            return 0;
+        };
+        let parents = self
+            .transaction_dependencies
+            .dependencies()
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        let ancestors = self.ancestors(parents);
+        let related = tx.transaction.transaction().is_yugen()
+            || ancestors.iter().any(|a| {
+                self.transactions
+                    .get(a)
+                    .is_some_and(|a| a.transaction.transaction().is_yugen())
+            });
+        if !related {
+            return 0;
+        }
+        (ancestors.len() as u64).min(kogany_yugen::relay::RELAY_DEPTH_MAX)
+    }
+
     /// Returns a [`transparent::Output`] created by a mempool transaction for the provided
     /// [`transparent::OutPoint`] if one exists, or None otherwise.
     pub fn created_output(&self, outpoint: &transparent::OutPoint) -> Option<transparent::Output> {

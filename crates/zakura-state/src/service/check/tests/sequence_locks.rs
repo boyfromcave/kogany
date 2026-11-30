@@ -42,6 +42,11 @@ const VAULT: u32 = 10;
 fn regtest_with_vault(vault: u32) -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(vault),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }))
 }
@@ -87,6 +92,7 @@ fn v4(inputs: Vec<transparent::Input>, outputs: Vec<transparent::Output>) -> Tra
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 

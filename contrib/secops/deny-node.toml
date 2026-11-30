@@ -18,6 +18,7 @@ version = 2
 yanked = "warn"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained (informational: unmaintained, no vulnerability, no fixed version), accepted by the Yellowback lead architect 2026-11-18: named by the node's own crates as inherited from Zakura/Zebra (block header time, lock time, difficulty adjustment, state encoding); replacing it is an upstream migration, taken at an upstream sync (plan §4.2 rule 7). Zebra recorded the same advisory (ZcashFoundation/zebra#12481). The same entry, with an expiry, is in osv-scanner.toml." },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 (AVX-512 backend scalar multiplication), through ed25519-zebra 4.2.0, which pins curve25519-dalek <4.2, so no semver-compatible fix exists; unreachable on a stable rustc (the 4.x AVX-512 backend needs cfg(nightly)). As ycash6 upgrade/yugen; the reason in full, with an expiry, is in osv-scanner.toml." },
 ]
 
 [bans]
@@ -29,4 +30,11 @@ unknown-registry = "deny"
 unknown-git = "deny"
 # The Ycash developers' fork of zakura-core/common (K-2), which the root Cargo.toml
 # [patch.crates-io] pins by rev from W0-b on.
-allow-git = ["https://github.com/boyfromcave/zakura-common-ycash"]
+allow-git = [
+    "https://github.com/boyfromcave/zakura-common-ycash",
+    # The Yugen crates kogany-yugen links by exact rev (as in deny.toml; ycash6 PINS).
+    "https://github.com/boyfromcave/yugen-spec.git",
+    "https://github.com/boyfromcave/yugen-falcon.git",
+    "https://github.com/boyfromcave/yugen-proof-a.git",
+    "https://github.com/boyfromcave/yugen-proof-b2.git",
+]

@@ -144,7 +144,16 @@ where
 
         // A full batch means more transaction IDs may still be pending, so
         // drain again after the delay instead of waiting for another wakeup.
-        drain_pending_without_wakeup = advertised_count == MAX_TX_INV_IN_SENT_MESSAGE;
+        // kogany (Yugen M5, Y9): the mempool holds back a Yugen child while its parent is
+        // announced (relay order), so drain again after any non-empty batch.
+        #[cfg(feature = "yugen")]
+        {
+            drain_pending_without_wakeup = true;
+        }
+        #[cfg(not(feature = "yugen"))]
+        {
+            drain_pending_without_wakeup = advertised_count == MAX_TX_INV_IN_SENT_MESSAGE;
+        }
 
         // Waiting between batches can delay transaction propagation, in order to reduce peer load.
         tokio::time::sleep(TRANSACTION_GOSSIP_DELAY).await;

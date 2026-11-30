@@ -131,7 +131,7 @@ impl Commitment {
             // activation bytes should still be used pre-NU5.
             //
             // See <https://zips.z.cash/zip-0221> and the [protocol specification §7.6](https://zips.z.cash/protocol/protocol.pdf).
-            (Canopy | Shadow | Vault, _)
+            (Canopy | Shadow | Vault | Yugen, _)
                 if Some(height) == Heartwood.activation_height(network) =>
             {
                 if bytes == CHAIN_HISTORY_ACTIVATION_RESERVED {
@@ -140,7 +140,7 @@ impl Commitment {
                     Err(InvalidChainHistoryActivationReserved { actual: bytes })
                 }
             }
-            (Heartwood | Canopy | Shadow | Vault, _) => {
+            (Heartwood | Canopy | Shadow | Vault | Yugen, _) => {
                 Ok(ChainHistoryRoot(ChainHistoryMmrRootHash(bytes)))
             }
             (Nu5 | Nu6 | Nu6_1 | Nu6_2 | Nu6_3 | Nu7, _) => Ok(ChainHistoryBlockTxAuthCommitment(

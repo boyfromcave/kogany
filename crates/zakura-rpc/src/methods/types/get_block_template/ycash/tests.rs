@@ -533,6 +533,7 @@ fn verified(
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     };
     VerifiedUnminedTx::new(UnminedTx::from(tx), amount(100_000), 0, 0, Arc::new(spent))
         .expect("the test transaction pays the relay fee")
@@ -757,6 +758,11 @@ async fn prepare_follows_the_vault_activation() {
 
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(101),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }));
     let (state, set_id) = open_set();

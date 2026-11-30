@@ -126,6 +126,7 @@ impl Transaction {
                         } else {
                             sapling_shielded_data.map(Box::new)
                         },
+                        yugen: None,
                     }
                 },
             )
@@ -797,7 +798,8 @@ impl Arbitrary for Transaction {
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
-            | NetworkUpgrade::Vault => Self::v4_strategy(ledger_state),
+            | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen => Self::v4_strategy(ledger_state),
             NetworkUpgrade::Nu5
             | NetworkUpgrade::Nu6
             | NetworkUpgrade::Nu6_1

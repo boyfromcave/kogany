@@ -545,6 +545,7 @@ pub(super) fn child_block(parent: &Block, transactions: Vec<Arc<Transaction>>) -
     Arc::new(Block {
         header: Arc::new(header),
         transactions,
+        yugen_proofs: Default::default(),
     })
 }
 
@@ -589,6 +590,7 @@ fn sprout_joinsplit_tx() -> Arc<Transaction> {
             sig: zakura_chain::primitives::ed25519::Signature::from([0; 64]),
         })),
         sapling_shielded_data: None,
+        yugen: None,
     })
 }
 
@@ -959,6 +961,7 @@ fn modern_rollback_network() -> Network {
             shadow: None,
             ycash: None,
             vault: None,
+            yugen: None,
             pq_falcon: None,
             before_overwinter: Some(1),
             overwinter: Some(2),

@@ -31,6 +31,7 @@ fn block_with_exact_transaction_count(tx_count: usize) -> BoxedStrategy<Block> {
         .prop_map(|(header, transactions)| Block {
             header: header.into(),
             transactions,
+            yugen_proofs: Default::default(),
         })
         .boxed()
 }

@@ -129,6 +129,10 @@ pub enum Response {
     /// [`Request::BestChainVaultSnapshot`] with the Vault set state after the block.
     VaultSnapshot(Option<crate::service::vault::VaultSnapshot>),
 
+    /// kogany (Yugen M5, Y7): response to [`Request::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor(crate::service::yugen::YugenAnchorRead),
+
     /// kogany (W6-c): response to [`Request::BestChainYedMempoolCheck`]: the tip the YED state
     /// was read at (`None` before the state has a block) and, per transaction in request order,
     /// `None` (admitted) or the module's reason.
@@ -536,6 +540,48 @@ pub enum ReadResponse {
     /// [`ReadRequest::YedSnapshot`].
     YedSnapshot(Option<crate::service::yed::YedSnapshot>),
 
+    /// kogany (Yugen M5, Y6): response to [`ReadRequest::YugenSnapshot`].
+    #[cfg(feature = "yugen")]
+    YugenSnapshot(Option<crate::service::yugen::YugenSnapshot>),
+
+    /// kogany (Yugen M5, Y6): response to [`ReadRequest::YugenAnchor`].
+    #[cfg(feature = "yugen")]
+    YugenAnchor(crate::service::yugen::YugenAnchorRead),
+
+    /// kogany (Yugen M5, Y9): response to [`ReadRequest::YugenMempoolTrial`].
+    #[cfg(feature = "yugen")]
+    YugenMempoolTrial(crate::service::yugen::YugenMempoolTrial),
+
+    /// kogany (Yugen M5, Y9): response to [`ReadRequest::YugenStale`]: the stale transactions.
+    #[cfg(feature = "yugen")]
+    YugenStale(Vec<zakura_chain::transaction::Hash>),
+
+    /// kogany (Yugen M5, Y10; template policy): response to
+    /// [`ReadRequest::YugenTemplateRun`]: the coinbase tail, or why the trial failed (the reject
+    /// reason, or `yugen-state: <detail>`): no coinbase over the transactions is valid.
+    #[cfg(feature = "yugen")]
+    YugenTemplateRun(Result<crate::service::yugen::YugenTemplateTail, String>),
+
+    /// kogany (Yugen M5, Y11): response to [`ReadRequest::YugenBlockRecord`].
+    #[cfg(feature = "yugen")]
+    YugenBlockRecord(Option<kogany_yugen::state::BlockRecord>),
+
+    /// kogany (Yugen M5, Y11): response to [`ReadRequest::YugenNullifierHeight`].
+    #[cfg(feature = "yugen")]
+    YugenNullifierHeight(Option<u32>),
+
+    /// kogany (Yugen M5, Y10): response to [`ReadRequest::YugenTemplateFilter`]: the pool
+    /// balance and the stale candidates.
+    #[cfg(feature = "yugen")]
+    YugenTemplateFilter {
+        /// The pool balance `B` after the best chain tip.
+        balance: i64,
+        /// The candidates stale at the next height.
+        stale: Vec<zakura_chain::transaction::Hash>,
+        /// Each Yugen candidate's pool debit (`PoolDebit`).
+        debits: Vec<(zakura_chain::transaction::Hash, i64)>,
+    },
+
     /// kogany (S5, F-S5-19): response to [`ReadRequest::OffChainBlock`]: the block and its
     /// height.
     OffChainBlock(Option<(Arc<Block>, block::Height)>),
@@ -841,6 +887,18 @@ impl TryFrom<ReadResponse> for Response {
             ReadResponse::YedSnapshot(_) | ReadResponse::OffChainBlock(_) => {
                 Err("there is no corresponding Response for this ReadResponse")
             }
+            #[cfg(feature = "yugen")]
+            ReadResponse::YugenSnapshot(_)
+            | ReadResponse::YugenMempoolTrial(_)
+            | ReadResponse::YugenStale(_)
+            | ReadResponse::YugenTemplateRun(_)
+            | ReadResponse::YugenTemplateFilter { .. }
+            | ReadResponse::YugenBlockRecord(_)
+            | ReadResponse::YugenNullifierHeight(_) => {
+                Err("there is no corresponding Response for this ReadResponse")
+            }
+            #[cfg(feature = "yugen")]
+            ReadResponse::YugenAnchor(anchor) => Ok(Response::YugenAnchor(anchor)),
             ReadResponse::YedMempoolCheck { tip, reasons } => {
                 Ok(Response::YedMempoolCheck { tip, reasons })
             }

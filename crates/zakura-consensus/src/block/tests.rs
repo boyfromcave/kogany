@@ -680,7 +680,7 @@ async fn preparation_rejects_invalid_merkle_content_before_caching() {
         (
             "duplicate transaction with a matching Merkle root",
             duplicate,
-            BlockError::DuplicateTransaction,
+            paired_duplicate_error(),
         ),
         (
             "wrong transaction network upgrade with a matching Merkle root",
@@ -1423,6 +1423,7 @@ fn local_genesis_nu6_3_activation_has_satisfiable_lockbox_rule() -> Result<(), R
             .header
             .clone(),
         transactions: vec![Arc::new(coinbase)],
+        yugen_proofs: Default::default(),
     };
     let expected_block_subsidy = block_subsidy(height, &network, None)
         .expect("the local activation height has a block subsidy");
@@ -1601,6 +1602,7 @@ fn funding_stream_validation_failure() -> Result<(), Report> {
                 expiry_height: Height(0),
                 joinsplit_data: None,
                 sapling_shielded_data: None,
+                yugen: None,
             }
         })
         .unwrap();
@@ -1610,6 +1612,7 @@ fn funding_stream_validation_failure() -> Result<(), Report> {
     let block = Block {
         header: block.header.clone(),
         transactions,
+        yugen_proofs: Default::default(),
     };
 
     // Validate it
@@ -2146,9 +2149,18 @@ fn merkle_root_validity_rejects_duplicate_transaction_hash() -> Result<(), Repor
     Arc::make_mut(&mut block.header).merkle_root = transaction_hashes.iter().cloned().collect();
 
     let result = check::merkle_root_validity(&network, &block, &transaction_hashes);
-    assert_eq!(result, Err(BlockError::DuplicateTransaction));
+    assert_eq!(result, Err(paired_duplicate_error()));
 
     Ok(())
+}
+
+/// The refusal of a repeated transaction that pairs two equal Merkle nodes: Zakura's
+/// duplicate check, and in a `ycash` build the mutated-tree refusal that runs before it.
+fn paired_duplicate_error() -> BlockError {
+    #[cfg(feature = "ycash")]
+    return BlockError::MutatedMerkleTree;
+    #[cfg(not(feature = "ycash"))]
+    BlockError::DuplicateTransaction
 }
 
 #[test]
@@ -3357,6 +3369,7 @@ mod zip218_shielded_action_limits {
             expiry_height: Height(100),
             joinsplit_data: joinsplit_data.map(Box::new),
             sapling_shielded_data: None,
+            yugen: None,
         })
     }
 }

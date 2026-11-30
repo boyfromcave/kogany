@@ -121,6 +121,9 @@ impl Version {
             // (`ycash6 src/chainparams.cpp:154,463,766`). Only a network that schedules Vault
             // reaches it; W1-Y5 owns the rest of this table.
             (_, Vault) => 270_200,
+            // ycashd's `UPGRADE_YUGEN.nProtocolVersion`, as Vault's (no peer cut-off of its own,
+            // `ycash6 src/chainparams.cpp`). Only a network that schedules Yugen reaches it.
+            (_, Yugen) => 270_200,
             (Testnet(_), Nu5) => 170_050,
             (Mainnet, Nu5) => 170_100,
             (Testnet(_), Nu6) => 170_110,
@@ -403,6 +406,11 @@ mod test {
         let network = Network::new_regtest(
             zakura_chain::parameters::testnet::ConfiguredActivationHeights {
                 vault: Some(10),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
                 ..Default::default()
             }
             .into(),
@@ -425,6 +433,43 @@ mod test {
             assert_ne!(
                 Version::min_specified_for_height(&network, block::Height::MAX),
                 Version(270_200)
+            );
+        }
+    }
+
+    /// kogany (Yugen M5 Y2): Yugen's minimum is Vault's, 270200 (ycashd `UPGRADE_YUGEN`), on each
+    /// side of both boundaries of the `yugen_activation.py` schedule (Vault 16, Yugen 32).
+    #[cfg(feature = "yugen")]
+    #[test]
+    fn yugen_protocol_version_is_vault_s() {
+        let _init_guard = zakura_test::init();
+
+        let network = Network::new_regtest(
+            zakura_chain::parameters::testnet::ConfiguredActivationHeights {
+                vault: Some(16),
+                yugen: Some(32),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
+                ..Default::default()
+            }
+            .into(),
+        );
+        assert_eq!(
+            Version::min_specified_for_upgrade(&network, Yugen),
+            Version(270_200)
+        );
+        assert_eq!(
+            Version::min_specified_for_height(&network, block::Height(15)),
+            Version::min_specified_for_upgrade(&network, Canopy)
+        );
+        for height in [16, 31, 32, 33, u32::MAX >> 1] {
+            assert_eq!(
+                Version::min_specified_for_height(&network, block::Height(height)),
+                Version(270_200),
+                "{height}"
             );
         }
     }

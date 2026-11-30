@@ -106,6 +106,7 @@ fn parameters(checkpoint_blocks: Option<&[Arc<Block>]>) -> Network {
             shadow: None,
             ycash: None,
             vault: None,
+            yugen: None,
             pq_falcon: None,
             before_overwinter: Some(1),
             overwinter: Some(2),
@@ -193,13 +194,15 @@ fn generate_chain(network: &Network) -> Vec<Arc<Block>> {
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
-            | NetworkUpgrade::Vault => Transaction::V4 {
+            | NetworkUpgrade::Vault
+            | NetworkUpgrade::Yugen => Transaction::V4 {
                 inputs: vec![input],
                 outputs: Vec::new(),
                 lock_time: LockTime::unlocked(),
                 expiry_height: height,
                 joinsplit_data: None,
                 sapling_shielded_data: None,
+                yugen: None,
             },
             NetworkUpgrade::Nu5
             | NetworkUpgrade::Nu6
@@ -234,6 +237,7 @@ fn generate_chain(network: &Network) -> Vec<Arc<Block>> {
         let mut block = Arc::new(Block {
             header: Arc::new(header),
             transactions,
+            yugen_proofs: Default::default(),
         });
         let commitment = match upgrade {
             NetworkUpgrade::Sapling | NetworkUpgrade::Ycash | NetworkUpgrade::Blossom => {

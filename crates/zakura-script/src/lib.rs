@@ -15,8 +15,9 @@ mod ycash_tests;
 
 pub use script_error_text::script_error_string;
 pub use ycash::{
-    is_pq_falcon_active, pq_falcon_height, script_flags, standard_script_flags, ScriptContext,
-    VaultStateSnapshot, YcashSignatureChecker, STANDARD_NOT_MANDATORY_FLAGS,
+    deposit_script_flags, is_pq_falcon_active, pq_falcon_height, script_flags,
+    standard_script_flags, verify_deposit_input, ScriptContext, VaultStateSnapshot,
+    YcashSignatureChecker, STANDARD_NOT_MANDATORY_FLAGS,
 };
 
 use core::fmt;

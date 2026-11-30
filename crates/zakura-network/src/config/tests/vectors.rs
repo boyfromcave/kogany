@@ -1735,6 +1735,9 @@ fn regtest_pq_falcon_height_parses_and_roundtrips() {
              [network.network.params.activation_heights]\n\
              Overwinter = 1\n\
              Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
              Vault = 10\n\
              {falcon}\n"
         )
@@ -1765,4 +1768,82 @@ fn regtest_pq_falcon_height_parses_and_roundtrips() {
         assert_eq!(back.network.network.pq_falcon_height(), expected);
         assert_eq!(outer, back);
     }
+}
+
+/// kogany (Yugen, free movement): the Regtest pool cap schedule is
+/// `params.yugen_test_value_cap` in ycashd's `-yugentestvaluecap` form, TEST ONLY; it survives a
+/// serialization round trip, a malformed one is refused with ycashd's start-up text, and no
+/// other network accepts the key (ycashd: `-yugentestvaluecap is for regtest only`).
+#[cfg(feature = "yugen")]
+#[test]
+fn regtest_yugen_test_value_cap_parses_and_is_regtest_only() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let toml_text = |cap: &str| {
+        format!(
+            "[network]\n\
+             initial_testnet_peers = []\n\
+             [network.network]\n\
+             regtest = true\n\
+             [network.network.params]\n\
+             {cap}\n\
+             [network.network.params.activation_heights]\n\
+             Overwinter = 1\n\
+             Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
+             Vault = 16\n\
+             Yugen = 32\n"
+        )
+    };
+    let default = [(0, 100_000_000_000_000)];
+    for (cap, expected) in [
+        ("", default.to_vec()),
+        (
+            "yugen_test_value_cap = \"40000000000,120:60000000000\"",
+            vec![(0, 40_000_000_000), (120, 60_000_000_000)],
+        ),
+    ] {
+        let outer: Outer = toml::from_str(&toml_text(cap)).expect("parses");
+        let network = &outer.network.network;
+        assert!(network.is_regtest(), "{cap}");
+        assert_eq!(network.yugen_pool_cap_schedule(), expected, "{cap}");
+        let serialized = toml::to_string(&outer).expect("serializes");
+        assert_eq!(
+            serialized.contains("yugen_test_value_cap"),
+            !cap.is_empty(),
+            "{serialized}"
+        );
+        let back: Outer = toml::from_str(&serialized).expect("round-trips");
+        assert_eq!(back.network.network.yugen_pool_cap_schedule(), expected);
+        assert_eq!(outer, back);
+    }
+    let malformed = toml::from_str::<Outer>(&toml_text(
+        "yugen_test_value_cap = \"40000000000,120:30000000000\"",
+    ))
+    .expect_err("a falling cap")
+    .to_string();
+    assert!(
+        malformed.contains(
+            "yugen_test_value_cap must be <zat>[,<height>:<zat>...]: heights rising, caps never \
+             falling, each cap from 0 to MAX_MONEY"
+        ),
+        "{malformed}"
+    );
+    let elsewhere = toml::from_str::<Config>(
+        "initial_testnet_peers = []\n\
+         network = { network_name = \"Capped\", checkpoints = true, \
+         yugen_test_value_cap = \"5\", activation_heights = { Canopy = 1 } }",
+    )
+    .expect_err("only Regtest takes the test cap")
+    .to_string();
+    assert!(
+        elsewhere.contains("yugen_test_value_cap is for regtest only"),
+        "{elsewhere}"
+    );
 }

@@ -1,0 +1,36 @@
+[package]
+name = "kogany-yugen"
+version = "0.1.0"
+authors = ["The Ycash developers"]
+description = "The Yugen network upgrade (the post-quantum shielded pool) for kogany: consensus types, rules, pool state types and the linked verifiers (workspace plan kogany-yugen-m5-plan.md, M5-D1)"
+license = "MIT"
+repository = "https://github.com/boyfromcave/kogany"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The Yugen crates, by exact git rev: the revisions ycash6 `upgrade/yugen`
+# contrib/yugen-leafverify/PINS names (M5-D1). Bump them only together with ycash6's PINS,
+# in one change set on both lines (the shared-defect rule). `tests/pins.rs` holds Cargo.lock
+# to these revisions.
+[dependencies]
+# yugen-spec e93f977 (0.5.5): the reference implementation of the rules.
+yugen-ref = { git = "https://github.com/boyfromcave/yugen-spec.git", rev = "e93f9775c017bd359e90866c3fea3e0718e6119c", default-features = false }
+# System A (yugen-proof-a bbe5c5f) and its vendored verifier.
+yugen-proof-a = { git = "https://github.com/boyfromcave/yugen-proof-a.git", rev = "bbe5c5f6441a8f4eb757d27a47ad0483ee8b388a" }
+verifier_e2 = { git = "https://github.com/boyfromcave/yugen-proof-a.git", rev = "bbe5c5f6441a8f4eb757d27a47ad0483ee8b388a" }
+# System B (yugen-proof-b2 3e7a5d0): the consensus build, category 1 mixed field, BLAKE3 Merkle.
+yugen-proof-b2 = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "3e7a5d061285f56ad5941264741248c4bd7f5325", features = ["cat1t", "blake3"] }
+binius-core = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "3e7a5d061285f56ad5941264741248c4bd7f5325" }
+# The helper's request and result documents, and the cache keys (Y5).
+hex = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+# The root verifier's child-process lifecycle (M5-D2): the test binary is its own child.
+[[test]]
+name = "root_lifecycle"
+harness = false
+
+[lints]
+workspace = true

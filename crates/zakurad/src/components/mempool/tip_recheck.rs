@@ -86,14 +86,18 @@ pub(super) fn evicts(error: &TransactionError) -> bool {
 /// The misbehaviour score the relaying peer gets for `error` beyond Zakura's ban/cooldown
 /// actions: ycashd's 10 for a byte-level act failure (`IsByteLevelActFailure`), else none.
 pub(super) fn extra_misbehavior_score(error: &TransactionError) -> Option<u32> {
-    matches!(
-        error,
-        TransactionError::VaultRejected {
-            byte_level: true,
+    let scored = match error {
+        TransactionError::VaultRejected { byte_level, .. } => *byte_level,
+        // kogany (Yugen M5, Y9): ycashd's score for a Yugen refusal of the committed bytes (the
+        // group, structure and envelope rules: 10 or 100); a proof-dependent one is 0 (M5-D7).
+        TransactionError::YugenRejected {
+            score,
+            corruption_possible: false,
             ..
-        }
-    )
-    .then(|| error.mempool_misbehavior_score())
+        } => *score > 0,
+        _ => false,
+    };
+    scored.then(|| error.mempool_misbehavior_score())
 }
 
 /// Ycash's score table for a script failure (ycash6 `ContextualCheckInputs`, `src/main.cpp:3092`):
@@ -269,6 +273,8 @@ where
             )
         })
         .unzip();
+    #[cfg(feature = "yugen")]
+    let read_state_yugen = read_state.clone();
     let response = read_state
         .oneshot(zs::ReadRequest::BestChainYedMempoolCheck(rest))
         .await;
@@ -292,9 +298,48 @@ where
         _ => return stale,
     }
 
+    // 3. kogany (Yugen M5, Y9) `removeYugenStale` on connect: the Yugen transactions the next
+    //    block cannot hold (ycash6 `StaleInPool`, `src/main.cpp:5001-5005`).
+    #[cfg(feature = "yugen")]
+    {
+        let yugen: Vec<_> = candidates
+            .iter()
+            .filter(|c| c.transaction.transaction().is_yugen())
+            .map(|c| c.transaction.transaction().clone())
+            .collect();
+        if !yugen.is_empty() {
+            match read_state_yugen
+                .oneshot(zs::ReadRequest::YugenStale {
+                    transactions: yugen,
+                    disconnected: None,
+                })
+                .await
+            {
+                Ok(zs::ReadResponse::YugenStale(stale_ids)) => {
+                    evictions.extend(stale_ids.into_iter().map(|mined_id| Eviction {
+                        mined_id,
+                        error: yugen_stale_error(),
+                    }))
+                }
+                _ => return stale,
+            }
+        }
+    }
+
     Outcome {
         tip_hash: Some(tip.1),
         evictions,
+    }
+}
+
+/// kogany (Yugen M5, Y9): the eviction reason of a stale Yugen transaction (ycashd removes it
+/// without a reason; it is refused until the tip moves).
+#[cfg(feature = "yugen")]
+pub(super) fn yugen_stale_error() -> TransactionError {
+    TransactionError::YugenRejected {
+        reason: "yugen-stale-in-pool",
+        score: 0,
+        corruption_possible: false,
     }
 }
 
@@ -344,6 +389,7 @@ mod tests {
             expiry_height: Height(expiry),
             joinsplit_data: None,
             sapling_shielded_data: None,
+            yugen: None,
         };
         let spent = transparent::Output {
             value: Amount::try_from(200_000).expect("a valid amount"),

@@ -204,10 +204,11 @@ pub fn proposal_block_from_template(
     }
 
     let commitment_bytes = match NetworkUpgrade::current(net, height) {
-        // kogany: Vault keeps Canopy's ZIP-221 chain history root (kogany plan §2.1).
-        NetworkUpgrade::Canopy | NetworkUpgrade::Shadow | NetworkUpgrade::Vault => {
-            chain_history_root.bytes_in_serialized_order()
-        }
+        // kogany: Vault and Yugen keep Canopy's ZIP-221 chain history root (kogany plan §2.1).
+        NetworkUpgrade::Canopy
+        | NetworkUpgrade::Shadow
+        | NetworkUpgrade::Vault
+        | NetworkUpgrade::Yugen => chain_history_root.bytes_in_serialized_order(),
         NetworkUpgrade::Nu5
         | NetworkUpgrade::Nu6
         | NetworkUpgrade::Nu6_1
@@ -232,5 +233,29 @@ pub fn proposal_block_from_template(
             solution: Solution::for_proposal_for_network(net),
         }),
         transactions,
+        // kogany (Yugen M5, Y10): the bundles' proofs from the template, the block's sidecar.
+        #[cfg(feature = "yugen")]
+        yugen_proofs: zakura_chain::block::YugenSidecar {
+            entries: tx_templates
+                .iter()
+                .filter_map(|t| {
+                    let bundle = t.yugen_bundle.as_ref()?;
+                    Some(
+                        bundle
+                            .proofs
+                            .iter()
+                            .map(hex::decode)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(|proofs| zakura_chain::block::YugenProofEntry {
+                                txid: t.hash,
+                                proofs,
+                            }),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| SerializationError::Parse("a bundle's proofs are not hex"))?,
+        },
+        #[cfg(not(feature = "yugen"))]
+        yugen_proofs: Default::default(),
     })
 }

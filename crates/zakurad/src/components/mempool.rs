@@ -421,6 +421,10 @@ fn peer_action(error: &TransactionError) -> PeerAction {
 
         // kogany (W4-d): the vault rules depend on the tip's set state (ycash6 DoS 0).
         VaultRejected { .. } => Ignore,
+        // kogany (Yugen M5, Y3): no peer action until package Y9 mirrors ycashd's Yugen relay
+        // policy (M5-Q8): the envelope rules read the next block's height, the activation rule
+        // the tip, and a proof-dependent refusal is never the relaying peer's fault (M5-D7).
+        YugenRejected { .. } => Ignore,
 
         // Policy rejections: blocks can contain these transactions.
         Zip317(_)
@@ -967,6 +971,25 @@ impl Service<Request> for Mempool {
             };
             let previous_state = self.active_state.take();
             let tx_retries = previous_state.transaction_retry_requests();
+            // kogany (Yugen M5, Y9): the Yugen transactions wait for the reset task, which drops
+            // those anchored at or above the lowest disconnected height (ycashd's
+            // `removeYugenStale` on disconnect) before they are verified again.
+            #[cfg(feature = "yugen")]
+            let tx_retries = {
+                let (yugen, others): (Vec<_>, Vec<_>) = tx_retries.into_iter().partition(
+                    |(gossip, _)| matches!(gossip, Gossip::Tx(tx) if tx.transaction().is_yugen()),
+                );
+                self.reorg_resurrect
+                    .hold(
+                        yugen
+                            .into_iter()
+                            .filter_map(|(gossip, source)| match gossip {
+                                Gossip::Tx(tx) => Some((tx, source)),
+                                Gossip::Id(_) => None,
+                            }),
+                    );
+                others
+            };
             // Ycash: the retries below re-verify every transaction at the new tip, BIP68 and the
             // vault and YED checks included (kogany W6-c).
             #[cfg(feature = "ycash")]
@@ -1048,7 +1071,12 @@ impl Service<Request> for Mempool {
             // Ycash: the transactions of the blocks a reset disconnected, verified at the new tip
             // as ycashd's `DisconnectTip` hands them to `AcceptToMemoryPool` (kogany F-S5-7).
             #[cfg(feature = "ycash")]
-            if let Some(transactions) = self.reorg_resurrect.poll_disconnected(cx) {
+            if let Some(returned) = self.reorg_resurrect.poll_disconnected(cx) {
+                #[cfg(feature = "yugen")]
+                for (tx, source) in returned.held {
+                    let _result = tx_downloads.retry_after_tip_reset(Gossip::Tx(tx), source);
+                }
+                let transactions = returned.transactions;
                 if !transactions.is_empty() {
                     info!(
                         transactions = transactions.len(),
@@ -1056,10 +1084,23 @@ impl Service<Request> for Mempool {
                     );
                 }
                 for tx in transactions {
-                    let _result = tx_downloads.retry_after_tip_reset(
-                        Gossip::Tx(zakura_chain::transaction::UnminedTx::from(tx)),
-                        None,
-                    );
+                    let tx = zakura_chain::transaction::UnminedTx::from(tx);
+                    // KY-36 (review M-1): a peer copy's missing-proofs refusal, kept since the
+                    // reset, does not keep out a returned bundle whose proofs are now stored.
+                    #[cfg(feature = "yugen")]
+                    storage.forget_local_resubmission_rejection(&tx.id());
+                    let _result = tx_downloads.retry_after_tip_reset(Gossip::Tx(tx), None);
+                }
+            }
+
+            // kogany (Yugen M5, Y9): the deferred Yugen transactions now due (ycashd `AskFor`).
+            #[cfg(feature = "ycash")]
+            for (tx, source) in self
+                .state_retries
+                .take_due_deferred(std::time::Instant::now())
+            {
+                if self.state_retries.count_attempt(tx.id()) {
+                    let _result = tx_downloads.retry_after_tip_reset(Gossip::Tx(tx), source);
                 }
             }
 
@@ -1271,7 +1312,14 @@ impl Service<Request> for Mempool {
                                         }
                                         continue;
                                     }
-                                    if state_retry::is_kept(tx_error) {
+                                    if state_retry::is_yugen_deferral(tx_error) {
+                                        // kogany (Yugen M5, Y9): asked again on ycashd's
+                                        // two-minute schedule, not at the next block.
+                                        self.state_retries
+                                            .keep_deferred((tx, source), std::time::Instant::now());
+                                    } else if state_retry::is_kept(tx_error)
+                                        && state_retry::keeps_orphan(&tx, tx_error)
+                                    {
                                         self.state_retries.keep_orphan((tx, source));
                                     }
                                 }
@@ -1518,6 +1566,21 @@ impl Service<Request> for Mempool {
                         res
                     };
 
+                    // kogany (Yugen M5, Y9): ycashd announces a Yugen transaction's in-pool
+                    // ancestors first (`CompareInvMempoolOrder` with `YugenRelayDepth`). Zakura
+                    // advertises a set, so only the shallowest relay depth of this batch goes
+                    // now; the deeper ones stay pending for the gossip task's next round, a later
+                    // inv message to every peer (gossip.rs drains again after a non-empty one).
+                    #[cfg(feature = "yugen")]
+                    let res: HashSet<_> = {
+                        let (now, later) = kogany_yugen::relay::shallowest_first(
+                            res.into_iter().collect(),
+                            |id: &UnminedTxId| storage.yugen_relay_depth(&id.mined_id()),
+                        );
+                        pending_gossip_tx_ids.extend(later);
+                        now.into_iter().collect()
+                    };
+
                     trace!(?req, res_count = ?res.len(), "answered mempool request");
 
                     async move { Ok(Response::TransactionIds(res)) }.boxed()
@@ -1632,6 +1695,10 @@ impl Service<Request> for Mempool {
                                     MempoolError,
                                 > {
                                     let (rsp_tx, rsp_rx) = oneshot::channel();
+                                    // kogany (Y13 review M-1, KY-25): a local submission is not
+                                    // answered by a peer copy's missing-proofs refusal.
+                                    #[cfg(feature = "yugen")]
+                                    storage.forget_local_resubmission_rejection(&gossiped_tx.id());
                                     match storage.should_download_or_verify(gossiped_tx.id()) {
                                         Ok(()) => {}
                                         Err(

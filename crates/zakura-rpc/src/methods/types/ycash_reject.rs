@@ -219,6 +219,8 @@ pub fn transaction_reject(error: &TransactionError, context: Context) -> CxxReje
         }
         // main.cpp:2259-2260 (W6-c): the YED module's mempool verdict, DoS 0.
         E::YellowbackRejected { reason } => CxxReject::invalid(format!("bad-yellowback-{reason}")),
+        // kogany (Yugen M5, Y3/Y4): ycashd's own reason (src/yugen/leaf.cpp, main.cpp:1384-1401).
+        E::YugenRejected { reason, .. } => CxxReject::invalid(*reason),
         // main.cpp:6059-6063, 1975 (a loose coinbase), 1870.
         E::CoinbasePosition | E::NotCoinbase => CxxReject::invalid("bad-cb-missing"),
         E::CoinbaseAfterFirst => CxxReject::invalid("bad-cb-multiple"),
@@ -444,6 +446,10 @@ pub fn context_reject(error: &ValidateContextError, context: Context) -> CxxReje
         E::TimeTooLate { .. } => CxxReject::invalid("time-too-far-ahead-of-mtp"),
         E::InvalidDifficultyThreshold { .. } => CxxReject::invalid("bad-diffbits"),
         E::OrphanedBlock { .. } | E::NonSequentialBlock { .. } => CxxReject::invalid("bad-prevblk"),
+        // KY-36: a block whose parent is in no chain (an `invalidateblock`ed parent among them):
+        // ycashd's `AcceptBlockHeader` answers `bad-prevblk` both for a failed and for an
+        // unknown previous block (ycash6 `src/main.cpp:6477,6487`).
+        E::NotReadyToBeCommitted { .. } if !mempool => CxxReject::invalid("bad-prevblk"),
         // BIP 22 "duplicate-invalid": a block already known to be invalid.
         E::BlockPreviouslyInvalidated { .. }
         | E::InvalidAncestorBlock { .. }
@@ -505,7 +511,9 @@ pub fn block_reject(error: &RouterError) -> String {
             }
             BlockError::NoTransactions => "bad-cb-missing".to_owned(),
             BlockError::BadMerkleRoot { .. } => "bad-txnmrklroot".to_owned(),
-            BlockError::DuplicateTransaction => "bad-txns-duplicate".to_owned(),
+            BlockError::DuplicateTransaction | BlockError::MutatedMerkleTree => {
+                "bad-txns-duplicate".to_owned()
+            }
             BlockError::AlreadyInChain(..) => "duplicate".to_owned(),
             BlockError::MissingHeight(..) => "bad-cb-height".to_owned(),
             BlockError::InvalidDifficulty(..)
@@ -557,6 +565,18 @@ pub const STORAGE_TEXTS: &[(&str, u16, &str)] = &[
         "another transaction in the mempool has already spent some of",
         REJECT_CONFLICT,
         "txn-mempool-conflict",
+    ),
+    // kogany (Yugen M5, Y9) SameEffectsTipRejectionError::YugenConflict: ycash6
+    // `PreCheckMempoolTx` (src/yugen/state.cpp:1369-1408), REJECT_DUPLICATE.
+    (
+        "bad-yugen-nullifier-in-mempool",
+        REJECT_DUPLICATE,
+        "bad-yugen-nullifier-in-mempool",
+    ),
+    (
+        "bad-yugen-bundle-deposit-in-mempool",
+        REJECT_DUPLICATE,
+        "bad-yugen-bundle-deposit-in-mempool",
     ),
     // MissingOutput: an unconfirmed parent that is not there.
     ("spends missing outputs from", 0, ""),
@@ -669,11 +689,23 @@ const STORAGE_CACHED_CONSENSUS: &str =
     "the transaction will be rejected from the mempool until the \
     next chain tip block: transaction did not pass consensus validation: ";
 
+/// The prefix `TransactionError::YugenRejected` renders before ycashd's reason.
+const YUGEN_RULE_VIOLATION: &str = "yugen rule violation: ";
+
 /// A storage text without a row (beta4, REPORT item 7): a cached consensus failure says that the
 /// transaction is invalid, as the downloader's first answer did, instead of upstream's "will be
 /// rejected ... until the next chain tip block", which read as an invitation to retry; every other
 /// text is kept. (The coinbase rules have rows above: their resend gets ycashd's reason.)
 fn unmapped_storage_text(text: String) -> CxxReject {
+    // kogany (Y13, KY-25): a cached Yugen refusal answers with ycashd's reason, as the first
+    // answer did (`TransactionError::YugenRejected` renders "yugen rule violation: <reason>").
+    if let Some(reason) = text
+        .strip_prefix(STORAGE_CACHED_CONSENSUS)
+        .and_then(|rest| rest.strip_prefix(YUGEN_RULE_VIOLATION))
+        .filter(|reason| !reason.is_empty())
+    {
+        return CxxReject::invalid(reason.to_owned());
+    }
     match text.strip_prefix(STORAGE_CACHED_CONSENSUS) {
         Some(rest) => CxxReject::Unmapped(format!(
             "the transaction is invalid at the current chain tip (it failed consensus validation): \

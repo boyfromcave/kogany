@@ -274,6 +274,19 @@ pub enum RollbackFinalizedStateError {
         /// without one.
         activation: block::Height,
     },
+
+    /// kogany (Yugen M5, Y6; K-14): the finalized Yugen pool state has no undo either.
+    #[error(
+        "cannot roll back below the Yugen activation height {activation:?} (finalized tip \
+         {tip:?}): the Yugen pool state has no finalized undo; delete the state and resync"
+    )]
+    PastYugenActivation {
+        /// Current finalized tip height.
+        tip: block::Height,
+        /// The Yugen activation height, or the tip when Yugen state is stored on a network
+        /// without one.
+        activation: block::Height,
+    },
 }
 
 /// Preview a finalized-state rollback without mutating the database.
@@ -509,8 +522,38 @@ fn refuse_rollback_past_vault(
         Some(activation) => {
             Err(RollbackFinalizedStateError::PastVaultActivation { tip, activation })
         }
+        None => refuse_rollback_past_yugen(db, network, tip),
+    }
+}
+
+/// kogany (Yugen M5, Y6; K-14): refuses a rollback that would remove a block at or above the
+/// Yugen activation height, or any block of a database that stores Yugen state.
+#[cfg(feature = "yugen")]
+fn refuse_rollback_past_yugen(
+    db: &ZakuraDb,
+    network: &Network,
+    tip: block::Height,
+) -> Result<(), RollbackFinalizedStateError> {
+    let activation = match network.yugen_activation_height() {
+        Some(activation) if tip >= activation => Some(activation),
+        _ if db.has_yugen_state() => Some(tip),
+        _ => None,
+    };
+    match activation {
+        Some(activation) => {
+            Err(RollbackFinalizedStateError::PastYugenActivation { tip, activation })
+        }
         None => Ok(()),
     }
+}
+
+#[cfg(not(feature = "yugen"))]
+fn refuse_rollback_past_yugen(
+    _db: &ZakuraDb,
+    _network: &Network,
+    _tip: block::Height,
+) -> Result<(), RollbackFinalizedStateError> {
+    Ok(())
 }
 
 fn prepare_rollback(

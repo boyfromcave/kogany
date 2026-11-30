@@ -43,6 +43,9 @@ default = []
 # seeds, and the Zakura P2P v2 stack off (decision K-11). See zakura-chain's `ycash` feature.
 ycash = ["zakura-chain/ycash", "zakura-header-chain/ycash"]
 
+# kogany (Yugen M5 Y2): the Yugen upgrade can be scheduled (zakura-chain's `yugen`).
+yugen = ["ycash", "zakura-chain/yugen"]
+
 # Legacy flags accepted for build compatibility; the progress display is removed.
 progress-bar = ["howudoin"]
 howudoin = []

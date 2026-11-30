@@ -12,7 +12,7 @@ name: kogany-bin
 # It publishes nothing anywhere else.
 on:
   push:
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault, upgrade/yugen, "vaults/**"]
   # Weekly, so the default branch always has an unexpired koganyd-bin (retention 30 days).
   schedule:
     - cron: '37 5 * * 6'
@@ -54,7 +54,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-bin-koganyd
           cache-on-failure: true
-          cache-save-if: ${{ github.repository == 'boyfromcave/kogany' && (github.ref == 'refs/heads/upgrade/vault' || startsWith(github.ref, 'refs/heads/vaults/')) }}
+          cache-save-if: ${{ github.repository == 'boyfromcave/kogany' && (github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/')) }}
       - uses: ./.github/actions/setup-zakura-build
       - name: cargo build koganyd --features ycash
         run: cargo build --locked -p kogany --bin koganyd --features ycash

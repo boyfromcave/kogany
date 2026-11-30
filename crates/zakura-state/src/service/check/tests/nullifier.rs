@@ -1380,6 +1380,7 @@ fn transaction_v4_with_joinsplit_data(
         expiry_height: Height(0),
         joinsplit_data: joinsplit_data.map(Box::new),
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 
@@ -1448,6 +1449,7 @@ fn transaction_v4_with_sapling_shielded_data(
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: sapling_shielded_data.map(Box::new),
+        yugen: None,
     }
 }
 

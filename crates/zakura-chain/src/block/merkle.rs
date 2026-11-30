@@ -227,6 +227,31 @@ impl std::iter::FromIterator<transaction::Hash> for Root {
     }
 }
 
+/// kogany: whether the transaction Merkle tree over `hashes` pairs two equal nodes at some
+/// level (ycashd `ComputeMerkleRoot`'s `mutated` flag, CVE-2012-2459): such a list has the
+/// root of a shorter list without the repeated nodes, so one header names both. A repeated
+/// transaction that pairs with no equal node (`[c, t, t]`) does not mutate the tree: its root
+/// is its own, and the header that carries it names that body alone.
+#[cfg(feature = "ycash")]
+pub fn tree_is_mutated(hashes: &[transaction::Hash]) -> bool {
+    let mut level: Vec<[u8; 32]> = hashes.iter().map(|hash| hash.0).collect();
+    let mut mutated = false;
+    while level.len() > 1 {
+        mutated |= level
+            .chunks(2)
+            .any(|chunk| matches!(chunk, [h1, h2] if h1 == h2));
+        level = level
+            .chunks(2)
+            .map(|chunk| match chunk {
+                [h1, h2] => hash(h1, h2),
+                [h1] => hash(h1, h1),
+                _ => unreachable!("chunks(2)"),
+            })
+            .collect();
+    }
+    mutated
+}
+
 /// The root of the authorizing data Merkle tree, binding the
 /// block header to the authorizing data of the block (signatures, proofs)
 /// as defined in [ZIP-244].

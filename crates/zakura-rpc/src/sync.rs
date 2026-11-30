@@ -498,6 +498,11 @@ impl TrustedChainSync {
 
             let mut block = SemanticallyVerifiedBlock::with_hash(Arc::new(block), hash);
             block.receipt_order = receipt_order;
+            // kogany (Yugen): the trusted primary verified the block's leaf proofs.
+            #[cfg(feature = "yugen")]
+            {
+                block.yugen_leaf_proofs = zakura_state::YugenLeafProofs::Trusted;
+            }
             match self.try_commit(block).await {
                 Ok(CommitOutcome::Committed) => {
                     last_failed_commit_hash = None;
@@ -641,7 +646,13 @@ impl TrustedChainSync {
                 }
             };
 
-            let block = SemanticallyVerifiedBlock::with_hash(Arc::new(block), hash);
+            #[allow(unused_mut)]
+            let mut block = SemanticallyVerifiedBlock::with_hash(Arc::new(block), hash);
+            // kogany (Yugen): the trusted primary verified the block's leaf proofs.
+            #[cfg(feature = "yugen")]
+            {
+                block.yugen_leaf_proofs = zakura_state::YugenLeafProofs::Trusted;
+            }
             if let Err(error) = self.commit(block) {
                 tracing::warn!(
                     ?error,

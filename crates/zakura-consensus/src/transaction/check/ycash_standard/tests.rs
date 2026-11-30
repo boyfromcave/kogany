@@ -39,6 +39,11 @@ const VAULT: u32 = 10;
 fn regtest_vault() -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(VAULT),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }))
 }
@@ -169,6 +174,7 @@ fn tx(inputs: Vec<(Hash32, Vec<u8>)>, outputs: Vec<(u64, Vec<u8>)>) -> Transacti
         expiry_height: Height(0),
         joinsplit_data: None,
         sapling_shielded_data: None,
+        yugen: None,
     }
 }
 
@@ -366,6 +372,11 @@ fn pqpkh_standard_from_activation_and_falcon_gate() {
         Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
             vault: Some(VAULT),
             pq_falcon: Some(0),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             ..Default::default()
         }));
     for falcon in [regtest_falcon, testnet_vault_falcon()] {

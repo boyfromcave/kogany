@@ -66,6 +66,9 @@ pub use request::{
     Request, SemanticallyVerifiedBlock,
 };
 
+#[cfg(feature = "yugen")]
+pub use request::YugenLeafProofs;
+
 #[cfg(feature = "indexer")]
 pub use request::Spend;
 
@@ -94,6 +97,9 @@ pub use service::finalized_state::{ReadDisk, TypedColumnFamily, WriteTypedBatch}
 pub use service::vault;
 // kogany (W5-e): the Yellowback (YED) index (read API for W5-f and W6-b).
 pub use service::yed;
+// kogany (Yugen M5, Y9): the Yugen pool reads, the mempool's trial and staleness among them.
+#[cfg(feature = "yugen")]
+pub use service::yugen;
 
 // Lets tests above this crate drive real RPC handlers over a fast-synced node's absent band.
 #[cfg(any(test, feature = "proptest-impl"))]

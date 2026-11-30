@@ -279,6 +279,8 @@ const NETWORK_UPGRADES_IN_ORDER: &[NetworkUpgrade] = &[
     Shadow,
     // kogany: the Vault upgrade, between Canopy and NU5 (plan K-1).
     Vault,
+    // kogany: the Yugen upgrade, right after Vault (Yugen M5 Y2).
+    Yugen,
     Nu5,
     Nu6,
     Nu6_1,

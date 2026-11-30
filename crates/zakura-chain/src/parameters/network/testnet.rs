@@ -194,6 +194,7 @@ impl From<&BTreeMap<Height, NetworkUpgrade>> for ConfiguredActivationHeights {
                 NetworkUpgrade::Canopy => &mut configured_activation_heights.canopy,
                 NetworkUpgrade::Shadow => &mut configured_activation_heights.shadow,
                 NetworkUpgrade::Vault => &mut configured_activation_heights.vault,
+                NetworkUpgrade::Yugen => &mut configured_activation_heights.yugen,
                 NetworkUpgrade::Nu5 => &mut configured_activation_heights.nu5,
                 NetworkUpgrade::Nu6 => &mut configured_activation_heights.nu6,
                 NetworkUpgrade::Nu6_1 => &mut configured_activation_heights.nu6_1,
@@ -206,6 +207,12 @@ impl From<&BTreeMap<Height, NetworkUpgrade>> for ConfiguredActivationHeights {
             };
 
             *field = Some(height.0)
+        }
+
+        // kogany (Yugen M5 Y2): a Vault collapsed into Yugen's height has no key of its own;
+        // it is active there (`Network::vault_activation_height`), so it is configured there.
+        if configured_activation_heights.vault.is_none() {
+            configured_activation_heights.vault = configured_activation_heights.yugen;
         }
 
         configured_activation_heights
@@ -577,6 +584,37 @@ fn check_vault_schedule(
     Ok(())
 }
 
+/// kogany (Yugen M5 Y2): Yugen's anchor grid (yugen-spec 0.5.1 section 2, ycash6
+/// `yugen::ANCHOR_GRID`); the activation height must lie on it.
+const YUGEN_ANCHOR_GRID: u32 = 16;
+
+/// kogany (Yugen M5 Y2): the Yugen upgrade's schedule refusals, ycashd's start-up checks
+/// (`ycash6 src/init.cpp`, "Yugen (doc/yugen-node.md, activation)"):
+///
+/// - Yugen requires Vault active at or below its height (an explicit Vault height: Vault is
+///   never back-filled);
+/// - its height is a multiple of 16, the anchor grid.
+///
+/// With Vault's own refusals this also keeps NU5..NU7 off any Yugen schedule. Vault and Yugen at
+/// one height collapse into Yugen's key (one upgrade per height), and
+/// [`Network::vault_activation_height`](crate::parameters::Network::vault_activation_height)
+/// reads Vault as active there.
+fn check_yugen_schedule(
+    yugen: Option<u32>,
+    vault: Option<u32>,
+) -> Result<(), ParametersBuilderError> {
+    let Some(yugen) = yugen else {
+        return Ok(());
+    };
+    if !vault.is_some_and(|vault| vault <= yugen) {
+        return Err(ParametersBuilderError::YugenWithoutVault);
+    }
+    if yugen % YUGEN_ANCHOR_GRID != 0 {
+        return Err(ParametersBuilderError::YugenHeightOffGrid);
+    }
+    Ok(())
+}
+
 /// Configurable activation heights for Regtest and configured Testnets.
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
@@ -605,6 +643,11 @@ pub struct ConfiguredActivationHeights {
     /// `-nuparams=6d5b7a31:<h>`). Default `None`: Regtest never back-fills it.
     #[serde(rename = "Vault", default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<u32>,
+    /// Activation height for the Ycash `Yugen` network upgrade (branch ID `0x59474e30`, ycashd's
+    /// `-nuparams=59474e30:<h>`). Default `None`: Regtest never back-fills it. Only a `yugen`
+    /// build accepts one; it needs Vault at or below it and a multiple of 16.
+    #[serde(rename = "Yugen", default, skip_serializing_if = "Option::is_none")]
+    pub yugen: Option<u32>,
     /// kogany: the post-quantum Falcon height (ycashd `-pqfalconheight=<h>`, `-pqfalcon=1` = 0;
     /// ycash6 `Consensus::Params::pqFalconHeight`), from which `OP_CHECKPQSIG` admits scheme 0x02
     /// (FN-DSA-512) where Vault is active. Not a network upgrade: no branch ID, no place in the
@@ -655,6 +698,7 @@ impl ConfiguredActivationHeights {
             canopy,
             shadow,
             vault,
+            yugen,
             pq_falcon,
             nu5,
             nu6,
@@ -666,11 +710,109 @@ impl ConfiguredActivationHeights {
             zfuture,
         } = self;
 
-        let overwinter = overwinter.or(before_overwinter).or(Some(1));
-        let sapling = sapling.or(overwinter);
-        let blossom = blossom.or(sapling);
-        let heartwood = heartwood.or(blossom);
-        let canopy = canopy.or(heartwood);
+        #[cfg(not(feature = "ycash"))]
+        let (overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen) = {
+            let overwinter = overwinter.or(before_overwinter).or(Some(1));
+            let sapling = sapling.or(overwinter);
+            let blossom = blossom.or(sapling);
+            let heartwood = heartwood.or(blossom);
+            let canopy = canopy.or(heartwood);
+            (
+                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen,
+            )
+        };
+
+        // kogany (Y13, KY-34, lead architect 2026-11-29): ycash6's regtest rule (`init.cpp`
+        // after `-nuparams`). With at least one height configured, every unset upgrade takes the
+        // height of the next upgrade above it, walking down from the last; Vault, Shadow and
+        // Yugen are filled the same way but never lend their height to the upgrades below them
+        // (Vault activates without NU5 .. NU6.2, Yugen needs an explicit Vault). ycash6's order
+        // is Canopy, NU5, NU6, NU6.1, NU6.2, Shadow, Vault, Yugen, ZFuture; kogany's NU6.3 and NU7
+        // sit above NU6.2. A list ycash6 cannot express (nothing configured, or a Zcash-only
+        // upgrade: NU6.3, NU7, ZFuture, BeforeOverwinter) keeps Zakura's rule (Overwinter at 1,
+        // then each of Sapling .. Canopy from the one below); with nothing configured ycash6
+        // would activate nothing.
+        #[cfg(feature = "ycash")]
+        #[allow(unused_mut)]
+        let (
+            mut overwinter,
+            mut sapling,
+            mut ycash,
+            mut blossom,
+            mut heartwood,
+            mut canopy,
+            mut shadow,
+            mut vault,
+            mut yugen,
+            mut nu5,
+            mut nu6,
+            mut nu6_1,
+            mut nu6_2,
+            mut nu6_3,
+            mut nu7,
+        ) = (
+            overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen, nu5, nu6,
+            nu6_1, nu6_2, nu6_3, nu7,
+        );
+        #[cfg(all(feature = "ycash", zcash_unstable = "zfuture"))]
+        let mut zfuture = zfuture;
+        #[cfg(feature = "ycash")]
+        {
+            // A list ycash6's `-nuparams` can express: at least one of its upgrades, none of
+            // kogany's Zcash-only ones (NU6.3, NU7, ZFuture, BeforeOverwinter).
+            let ycash6_list = [
+                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen, nu5,
+                nu6, nu6_1, nu6_2,
+            ]
+            .iter()
+            .any(Option::is_some);
+            #[cfg(zcash_unstable = "zfuture")]
+            let zcash_only = zfuture.is_some();
+            #[cfg(not(zcash_unstable = "zfuture"))]
+            let zcash_only = false;
+            let configured = ycash6_list
+                && !zcash_only
+                && before_overwinter.is_none()
+                && nu6_3.is_none()
+                && nu7.is_none();
+            if configured {
+                // Highest upgrade first; `true` marks an upgrade that lends its height below.
+                let order: Vec<(&mut Option<u32>, bool)> = vec![
+                    #[cfg(zcash_unstable = "zfuture")]
+                    (&mut zfuture, true),
+                    (&mut yugen, false),
+                    (&mut vault, false),
+                    (&mut shadow, false),
+                    (&mut nu7, true),
+                    (&mut nu6_3, true),
+                    (&mut nu6_2, true),
+                    (&mut nu6_1, true),
+                    (&mut nu6, true),
+                    (&mut nu5, true),
+                    (&mut canopy, true),
+                    (&mut heartwood, true),
+                    (&mut blossom, true),
+                    (&mut ycash, true),
+                    (&mut sapling, true),
+                    (&mut overwinter, true),
+                ];
+                let mut carry = None;
+                for (height, lends) in order {
+                    if height.is_none() {
+                        *height = carry;
+                    }
+                    if lends {
+                        carry = *height;
+                    }
+                }
+            } else {
+                overwinter = overwinter.or(before_overwinter).or(Some(1));
+                sapling = sapling.or(overwinter);
+                blossom = blossom.or(sapling);
+                heartwood = heartwood.or(blossom);
+                canopy = canopy.or(heartwood);
+            }
+        }
 
         Self {
             before_overwinter,
@@ -682,6 +824,7 @@ impl ConfiguredActivationHeights {
             canopy,
             shadow,
             vault,
+            yugen,
             pq_falcon,
             nu5,
             nu6,
@@ -706,6 +849,7 @@ impl ConfiguredActivationHeights {
             self.canopy,
             self.shadow,
             self.vault,
+            self.yugen,
             self.nu5,
             self.nu6,
             self.nu6_1,
@@ -732,6 +876,7 @@ impl ConfiguredActivationHeights {
             canopy: self.canopy.or(base.canopy),
             shadow: self.shadow.or(base.shadow),
             vault: self.vault.or(base.vault),
+            yugen: self.yugen.or(base.yugen),
             pq_falcon: self.pq_falcon.or(base.pq_falcon),
             nu5: self.nu5.or(base.nu5),
             nu6: self.nu6.or(base.nu6),
@@ -858,6 +1003,8 @@ pub struct ParametersBuilder {
     initial_nsm_value_balance: Option<Amount<NonNegative>>,
     /// kogany: the Falcon height, see [`Parameters::pq_falcon_height`].
     pq_falcon_height: Option<Height>,
+    /// kogany: the Yugen pool cap schedule, see [`Parameters::yugen_pool_cap_schedule`].
+    yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
 
 impl Default for ParametersBuilder {
@@ -927,6 +1074,8 @@ impl Default for ParametersBuilder {
             pq_falcon_height: Some(Height(0)),
             #[cfg(not(feature = "ycash"))]
             pq_falcon_height: None,
+            // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
+            yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
         }
     }
 }
@@ -1007,6 +1156,7 @@ impl ParametersBuilder {
             canopy,
             shadow,
             vault,
+            yugen,
             pq_falcon,
             nu5,
             nu6,
@@ -1035,6 +1185,16 @@ impl ParametersBuilder {
         if pq_falcon.is_some() {
             return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
         }
+
+        // kogany (Yugen M5 Y2): only a `yugen` build schedules Yugen.
+        #[cfg(not(feature = "yugen"))]
+        if yugen.is_some() {
+            return Err(ParametersBuilderError::YugenUpgradeNeedsYugenBuild);
+        }
+
+        // kogany: Yugen's start-up refusals (ycashd init.cpp), before any upgrade can be
+        // collapsed away.
+        check_yugen_schedule(yugen, vault)?;
 
         // kogany: Vault's start-up refusals (U-26), before any upgrade can be collapsed away.
         check_vault_schedule(
@@ -1068,6 +1228,7 @@ impl ParametersBuilder {
                 .chain(canopy.into_iter().map(|h| (h, Canopy)))
                 .chain(shadow.into_iter().map(|h| (h, Shadow)))
                 .chain(vault.into_iter().map(|h| (h, Vault)))
+                .chain(yugen.into_iter().map(|h| (h, Yugen)))
                 .chain(nu5.into_iter().map(|h| (h, Nu5)))
                 .chain(nu6.into_iter().map(|h| (h, Nu6)))
                 .chain(nu6_1.into_iter().map(|h| (h, Nu6_1)))
@@ -1328,6 +1489,21 @@ impl ParametersBuilder {
         self
     }
 
+    /// kogany: replaces the Yugen pool cap schedule, see
+    /// [`Parameters::yugen_pool_cap_schedule`]. TEST ONLY: [`Parameters::new_regtest`] alone
+    /// calls it (ycashd's `-yugentestvaluecap`, refused off regtest); a malformed schedule is
+    /// refused (ycashd does not start).
+    fn with_yugen_pool_cap(
+        mut self,
+        schedule: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
+    ) -> Result<Self, ParametersBuilderError> {
+        if !crate::parameters::yugen_pool_cap::schedule_valid(&schedule) {
+            return Err(ParametersBuilderError::YugenPoolCapMalformed);
+        }
+        self.yugen_pool_cap = schedule;
+        Ok(self)
+    }
+
     /// Disables the soft fork that would temporarily disable Orchard transactions.
     pub fn disable_temporary_orchard_disabling_soft_fork(mut self) -> Self {
         self.temporary_orchard_disabling_soft_fork_height = None;
@@ -1383,6 +1559,7 @@ impl ParametersBuilder {
             test_nsm_reissuance_height,
             initial_nsm_value_balance,
             pq_falcon_height,
+            yugen_pool_cap,
         } = self;
         let mut parameters = Parameters {
             network_name,
@@ -1406,6 +1583,7 @@ impl ParametersBuilder {
             nsm_reissuance_crossing_height: DerivedHeight::default(),
             initial_nsm_value_balance,
             pq_falcon_height,
+            yugen_pool_cap,
         };
 
         // ZIP 218 moves the third halving, and ZIP 214 Revision 3 moves the end of the
@@ -1490,6 +1668,8 @@ impl ParametersBuilder {
                 test_nsm_reissuance_height: _,
             initial_nsm_value_balance: _,
             pq_falcon_height,
+            // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
+            yugen_pool_cap: _,
         } = Self::default();
 
         // Compare the height ranges after NU7 moves the inherited ones, so an explicit copy
@@ -1554,6 +1734,10 @@ pub struct RegtestParameters {
     /// The NSM value balance immediately before NU7, see
     /// [`ParametersBuilder::with_initial_nsm_value_balance`].
     pub initial_nsm_value_balance: Option<Amount<NonNegative>>,
+    /// kogany, TEST ONLY: replaces the Yugen pool cap schedule (ycashd's regtest-only
+    /// `-yugentestvaluecap`; Regtest's supply cannot reach 1,000,000 YEC). A malformed schedule
+    /// is refused. No other network can set it.
+    pub yugen_test_value_cap: Option<Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>>,
 }
 
 impl From<ConfiguredActivationHeights> for RegtestParameters {
@@ -1611,6 +1795,9 @@ pub struct Parameters {
     /// kogany: the Falcon height (ycash6 `Consensus::Params::pqFalconHeight`), `None` when
     /// Falcon never activates.
     pq_falcon_height: Option<Height>,
+    /// kogany: the Yugen pool cap schedule (ycash6 `Consensus::Params::vYugenPoolCap`), well
+    /// formed by construction.
+    yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
 
 /// A height derived from the other [`Parameters`] fields and computed on first use.
@@ -1681,6 +1868,7 @@ impl Parameters {
             #[cfg(any(test, feature = "proptest-impl"))]
             test_nsm_reissuance_height,
             initial_nsm_value_balance,
+            yugen_test_value_cap,
         }: RegtestParameters,
     ) -> Result<Self, ParametersBuilderError> {
         let mut parameters = Self::build()
@@ -1720,6 +1908,11 @@ impl Parameters {
 
         if let Some(balance) = initial_nsm_value_balance {
             parameters = parameters.with_initial_nsm_value_balance(balance);
+        }
+
+        // kogany, TEST ONLY: ycashd's regtest-only -yugentestvaluecap.
+        if let Some(schedule) = yugen_test_value_cap {
+            parameters = parameters.with_yugen_pool_cap(schedule)?;
         }
 
         // Regtest does not run the `to_network()` checks, so run them here: block validation
@@ -1781,6 +1974,8 @@ impl Parameters {
             initial_nsm_value_balance: _,
             // kogany: the Falcon height is configurable on Regtest, as ycashd's -pqfalconheight.
             pq_falcon_height: _,
+            // kogany: so is the Yugen pool cap schedule, as ycashd's -yugentestvaluecap.
+            yugen_pool_cap: _,
         } = default_regtest();
 
         self.network_name == *network_name
@@ -1892,6 +2087,14 @@ impl Parameters {
     /// Vault is active (ycash6 `Consensus::Params::pqFalconHeight`), `None` when it never does.
     pub fn pq_falcon_height(&self) -> Option<Height> {
         self.pq_falcon_height
+    }
+
+    /// kogany: the Yugen pool cap schedule (yugen-spec 0.6.0 §13.3.6; ycash6
+    /// `Consensus::Params::vYugenPoolCap`): `(height, cap in zatoshi)` entries, well formed.
+    /// 1,000,000 YEC from the activation on every network; only Regtest can replace it
+    /// ([`RegtestParameters::yugen_test_value_cap`], TEST ONLY).
+    pub fn yugen_pool_cap_schedule(&self) -> &[crate::parameters::yugen_pool_cap::PoolCapEntry] {
+        &self.yugen_pool_cap
     }
 
     /// Returns the height at which the soft-fork to temporarily disable Orchard in
@@ -2013,5 +2216,153 @@ impl Network {
             #[cfg(not(feature = "ycash"))]
             Network::Testnet(_) => &testnet::FOUNDER_ADDRESS_LIST,
         }
+    }
+}
+
+/// kogany (Y13, KY-34): Regtest fills unset upgrade heights as ycash6 does after `-nuparams`.
+#[cfg(all(test, feature = "ycash"))]
+mod regtest_back_fill_tests {
+    use super::ConfiguredActivationHeights as H;
+
+    /// Each partial list and the schedule ycashd (ycash6 `fix/ky20-history-v1`) reports in
+    /// `getblockchaininfo.upgrades` for the same `-nuparams` (read 2026-11-29).
+    #[test]
+    fn partial_lists_fill_as_on_ycash6() {
+        let cases = [
+            (
+                H {
+                    sapling: Some(1),
+                    vault: Some(10),
+                    yugen: Some(16),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    vault: Some(10),
+                    yugen: Some(16),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    canopy: Some(5),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(5),
+                    sapling: Some(5),
+                    ycash: Some(5),
+                    blossom: Some(5),
+                    heartwood: Some(5),
+                    canopy: Some(5),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    sapling: Some(3),
+                    canopy: Some(8),
+                    nu5: Some(20),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(3),
+                    sapling: Some(3),
+                    ycash: Some(8),
+                    blossom: Some(8),
+                    heartwood: Some(8),
+                    canopy: Some(8),
+                    nu5: Some(20),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    blossom: Some(4),
+                    vault: Some(10),
+                    yugen: Some(32),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(4),
+                    sapling: Some(4),
+                    ycash: Some(4),
+                    blossom: Some(4),
+                    vault: Some(10),
+                    yugen: Some(32),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    nu6: Some(30),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(30),
+                    sapling: Some(30),
+                    ycash: Some(30),
+                    blossom: Some(30),
+                    heartwood: Some(30),
+                    canopy: Some(30),
+                    nu5: Some(30),
+                    nu6: Some(30),
+                    ..H::default()
+                },
+            ),
+            // Vault alone lends nothing below it (ycashd then refuses the schedule, R-A3).
+            (
+                H {
+                    vault: Some(10),
+                    ..H::default()
+                },
+                H {
+                    vault: Some(10),
+                    ..H::default()
+                },
+            ),
+            // The mixed rig's explicit list is kept as it is.
+            (
+                H {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    ycash: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    vault: Some(105),
+                    yugen: Some(112),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    ycash: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    vault: Some(105),
+                    yugen: Some(112),
+                    ..H::default()
+                },
+            ),
+        ];
+        for (configured, expected) in cases {
+            assert_eq!(configured.for_regtest(), expected, "{configured:?}");
+        }
+        // Nothing configured: kogany's default (Overwinter .. Canopy at 1), not ycash6's none.
+        let empty = H::default().for_regtest();
+        assert_eq!(
+            (
+                empty.overwinter,
+                empty.sapling,
+                empty.blossom,
+                empty.heartwood,
+                empty.canopy
+            ),
+            (Some(1), Some(1), Some(1), Some(1), Some(1))
+        );
+        assert_eq!((empty.ycash, empty.vault, empty.nu5), (None, None, None));
     }
 }

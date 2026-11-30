@@ -1023,6 +1023,11 @@ struct DTestnetParameters {
     /// scheduled issuance and monetary pools. The cumulative schedule through the block
     /// before NU7 must then fit in `MAX_MONEY`. An explicit value overrides that derivation.
     initial_nsm_value_balance: Option<u64>,
+    /// kogany, Regtest only, TEST ONLY: the Yugen pool cap schedule in ycashd's
+    /// `-yugentestvaluecap` form, `<zat>[,<height>:<zat>...]` (the first element is the cap
+    /// from height 0). Refused on any other network and when malformed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    yugen_test_value_cap: Option<String>,
     /// The Regtest form's `params` table. Read here so `network` needs no buffering, and
     /// rejected anywhere other than directly inside `network`.
     #[serde(default, skip_serializing)]
@@ -1251,6 +1256,14 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                     u64::try_from(i64::from(balance)).expect("configured seeds are nonnegative")
                 },
             ),
+            // kogany: written only where Regtest replaced the schedule.
+            yugen_test_value_cap: {
+                use zakura_chain::parameters::yugen_pool_cap::{
+                    format_test_value_cap, DEFAULT_SCHEDULE,
+                };
+                let schedule = params.yugen_pool_cap_schedule();
+                (schedule != DEFAULT_SCHEDULE.as_slice()).then(|| format_test_value_cap(schedule))
+            },
             params: None,
             regtest: None,
         }
@@ -1567,10 +1580,18 @@ where
         extend_funding_stream_addresses_as_required,
         temporary_orchard_disabling_soft_fork_height,
         initial_nsm_value_balance,
+        yugen_test_value_cap,
         // Deserialization only builds a configured Testnet from a table without these.
         params: _,
         regtest: _,
     } = params;
+
+    // kogany: ycashd `InitError("-yugentestvaluecap is for regtest only")`.
+    if yugen_test_value_cap.is_some() {
+        return Err(de::Error::custom(
+            "yugen_test_value_cap is for regtest only",
+        ));
+    }
 
     let mut params_builder = testnet::Parameters::build();
 
@@ -1717,8 +1738,21 @@ where
         extend_funding_stream_addresses_as_required,
         max_block_time_start_height,
         initial_nsm_value_balance,
+        yugen_test_value_cap,
         ..
     } = params;
+
+    // kogany, TEST ONLY: ycashd's regtest-only -yugentestvaluecap, with its start-up refusal.
+    let yugen_test_value_cap = yugen_test_value_cap
+        .map(|arg| {
+            zakura_chain::parameters::yugen_pool_cap::parse_test_value_cap(&arg).ok_or_else(|| {
+                de::Error::custom(
+                    "yugen_test_value_cap must be <zat>[,<height>:<zat>...]: heights rising, \
+                     caps never falling, each cap from 0 to MAX_MONEY",
+                )
+            })
+        })
+        .transpose()?;
 
     if inherit_activation_heights.is_some() {
         return Err(de::Error::custom(
@@ -1758,6 +1792,7 @@ where
         max_block_time_start_height: max_block_time_start_height.map(zakura_chain::block::Height),
         extend_funding_stream_addresses_as_required,
         initial_nsm_value_balance,
+        yugen_test_value_cap,
         ..Default::default()
     };
 

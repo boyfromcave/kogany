@@ -67,6 +67,9 @@ pub mod transparent_pools;
 pub mod vault;
 // kogany (W5-e): the Yellowback (YED) index column families and its evaluation.
 pub mod yed;
+// kogany (Yugen M5, Y6): the Yugen pool state column families and its transition.
+#[cfg(feature = "yugen")]
+pub mod yugen;
 
 #[cfg(any(test, feature = "proptest-impl"))]
 // TODO: when the database is split out of zakura-state, always expose these methods.

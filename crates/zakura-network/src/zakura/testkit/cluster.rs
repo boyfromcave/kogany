@@ -1143,6 +1143,7 @@ mod tests {
             .with_activation_heights(ConfiguredActivationHeights {
                 ycash: None,
                 vault: None,
+                yugen: None,
                 pq_falcon: None,
                 before_overwinter: None,
                 overwinter: Some(1),

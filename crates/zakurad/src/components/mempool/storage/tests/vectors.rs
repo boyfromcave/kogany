@@ -756,3 +756,56 @@ fn standard_script_kind_rejects_nonstandard() {
         "non-standard script should be classified as None"
     );
 }
+
+/// kogany (Y13, KY-25; review M-1): a bundle a peer relayed without proofs is refused
+/// `bad-yugen-bundle-proofs-missing` and the refusal is kept until the next tip, as ycashd's
+/// `recentRejects` keeps it: a peer's repeated announcement is answered from the list without
+/// another verification. The node's own submission forgets it (ycashd's `sendrawtransaction`
+/// never reads `recentRejects`), so the `submitbundle` copy that brings the proofs is judged.
+/// Any other Yugen refusal stands for the local submission too; a node-local fault
+/// (`yugen-state-unavailable`, review L-a) is never kept.
+#[test]
+#[cfg(feature = "yugen")]
+fn a_bundle_refused_for_missing_proofs_is_kept_from_peers_not_from_the_node() {
+    use zakura_chain::transaction::{self, UnminedTxId};
+    use zakura_consensus::error::TransactionError;
+
+    let refused = |reason: &'static str| TransactionDownloadVerifyError::Invalid {
+        error: TransactionError::YugenRejected {
+            reason,
+            score: 0,
+            corruption_possible: false,
+        },
+        advertiser_addr: None,
+        tip_height: Some(Height(160)),
+        transaction_version: 4,
+        transaction_network_upgrade: None,
+        retried_after_tip_reset: false,
+    };
+    let mut storage = Storage::new(&config::Config::default());
+    let bundle = UnminedTxId::from_legacy_id(transaction::Hash([0x25; 32]));
+    storage.reject_if_needed(bundle, refused("bad-yugen-bundle-proofs-missing"));
+    // The peer path (`QueueFromPeer`, the gossip crawler) asks `should_download_or_verify`.
+    assert!(storage.contains_rejected(&bundle));
+    assert!(storage.should_download_or_verify(bundle).is_err());
+    assert!(
+        storage.should_download_or_verify(bundle).is_err(),
+        "a repeated announcement is answered from the list"
+    );
+    // The local path (`Queue`: `sendrawtransaction`, `yugen_submitbundle`) forgets it first.
+    storage.forget_local_resubmission_rejection(&bundle);
+    assert!(!storage.contains_rejected(&bundle));
+    assert!(storage.should_download_or_verify(bundle).is_ok());
+
+    let other = UnminedTxId::from_legacy_id(transaction::Hash([0x26; 32]));
+    storage.reject_if_needed(other, refused("bad-yugen-anchor"));
+    storage.forget_local_resubmission_rejection(&other);
+    assert!(storage.contains_rejected(&other), "another refusal stands");
+
+    let fault = UnminedTxId::from_legacy_id(transaction::Hash([0x27; 32]));
+    storage.reject_if_needed(fault, refused("yugen-state-unavailable"));
+    assert!(
+        !storage.contains_rejected(&fault),
+        "a local fault is not kept"
+    );
+}

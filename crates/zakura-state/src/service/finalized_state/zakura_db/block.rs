@@ -210,9 +210,16 @@ impl ZakuraDb {
             .map(|raw_tx| Arc::<Transaction>::from_bytes(raw_tx.raw_bytes()))
             .collect();
 
+        // kogany (Yugen M5, Y6): a stored block is served with its stored proof sidecar.
+        #[cfg(feature = "yugen")]
+        let yugen_proofs = self.yugen_sidecar(header.hash());
+        #[cfg(not(feature = "yugen"))]
+        let yugen_proofs = Default::default();
+
         Some(Arc::new(Block {
             header,
             transactions,
+            yugen_proofs,
         }))
     }
 
@@ -248,9 +255,16 @@ impl ZakuraDb {
                 .sum::<usize>()
             + tx_raw.len();
 
+        // kogany (Yugen M5, Y6): a stored block is served with its stored proof sidecar.
+        #[cfg(feature = "yugen")]
+        let yugen_proofs = self.yugen_sidecar(header.hash());
+        #[cfg(not(feature = "yugen"))]
+        let yugen_proofs = Default::default();
+
         let block = Block {
             header,
             transactions: txs,
+            yugen_proofs,
         };
         Some((Arc::new(block), size))
     }
@@ -844,7 +858,7 @@ impl ZakuraDb {
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn write_block_with<C>(
         &mut self,
-        finalized: FinalizedBlock,
+        #[cfg_attr(not(feature = "yugen"), allow(unused_mut))] mut finalized: FinalizedBlock,
         prev_note_commitment_trees: Option<NoteCommitmentTrees>,
         network: &Network,
         source: &str,
@@ -861,6 +875,26 @@ impl ZakuraDb {
             .enumerate()
             .map(|(index, hash)| (*hash, index))
             .collect();
+
+        // kogany (Yugen M5, Y8): the block's Yugen transition over the finalized tip, once; its
+        // bundles' record outputs are new outputs of the block and the coins its deposits took
+        // are spent by it (ycash6 `ConnectBundleCoins`), so the UTXO set, the address index and
+        // the value pools take them as they take any transaction's.
+        #[cfg(feature = "yugen")]
+        let deposit_outpoints: Vec<transparent::OutPoint> = {
+            let transition = super::yugen::finalized_block_transition(self, &finalized)?;
+            let mut deposits = Vec::new();
+            for bundle in &transition.bundles {
+                for (outpoint, utxo) in &bundle.created {
+                    finalized.new_outputs.insert(*outpoint, utxo.clone());
+                }
+                deposits.extend(bundle.spent.iter().map(|(outpoint, _, _)| *outpoint));
+            }
+            finalized.yugen = Some(Arc::new(transition));
+            deposits
+        };
+        #[cfg(not(feature = "yugen"))]
+        let deposit_outpoints: Vec<transparent::OutPoint> = Vec::new();
 
         // Get a list of the new UTXOs in the format we need for database updates.
         //
@@ -885,6 +919,7 @@ impl ZakuraDb {
             .iter()
             .flat_map(|tx| tx.inputs().iter())
             .flat_map(|input| input.outpoint())
+            .chain(deposit_outpoints)
             .collect();
 
         // Serialize the raw transaction bytes for `tx_by_loc` concurrently with the
@@ -1415,6 +1450,11 @@ impl DiskWriteBatch {
         // node when the index cannot evaluate it.
         self.prepare_yed_batch(zakura_db, network, finalized);
 
+        // kogany (Yugen M5, Y6): the block's Yugen pool transition and its proof sidecar, in the
+        // same batch (M5-D5, M24-13); total, never an error.
+        #[cfg(feature = "yugen")]
+        self.prepare_yugen_batch(zakura_db, network, finalized);
+
         // Ycash (beta3 item 2): the transparent pools by type, a node-side index in the same
         // batch; total, never an error.
         #[cfg(feature = "ycash")]
@@ -1463,6 +1503,18 @@ impl DiskWriteBatch {
         prune_from: Height,
         prune_until_strictly_before: Height,
     ) {
+        // kogany (Yugen M5, M5-Q6): no block at or above the Yugen activation height is pruned,
+        // so every served block can be verified by a peer.
+        #[cfg(feature = "yugen")]
+        let prune_until_strictly_before = match zakura_db.network().yugen_activation_height() {
+            Some(activation) => prune_until_strictly_before.min(activation),
+            None => prune_until_strictly_before,
+        };
+        #[cfg(feature = "yugen")]
+        if prune_from >= prune_until_strictly_before {
+            return;
+        }
+
         let db = &zakura_db.db;
 
         let tx_by_loc = db.cf_handle("tx_by_loc").unwrap();

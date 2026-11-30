@@ -513,7 +513,11 @@ mod tests {
         let genesis = Network::new_regtest(Default::default()).genesis_hash();
         let network = Network::new_regtest(RegtestParameters {
             activation_heights: ConfiguredActivationHeights {
+                overwinter: Some(1),
+                sapling: Some(1),
                 blossom: Some(BLOSSOM),
+                heartwood: Some(BLOSSOM),
+                canopy: Some(BLOSSOM),
                 ..Default::default()
             },
             // Canopy defaults to Blossom, so the checkpoints must cover the block before it.
