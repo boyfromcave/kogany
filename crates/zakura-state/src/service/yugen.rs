@@ -801,10 +801,20 @@ pub fn stale_in_pool(
     };
     let stale =
         |tip: Option<(Height, block::Hash)>,
-         balance: i64,
+         pool: Option<i64>,
          check: &dyn Fn(i64, Height, &zakura_chain::transaction::Transaction) -> bool| {
             let Some(next) = tip.and_then(|(h, _)| h.next().ok()) else {
                 return Vec::new();
+            };
+            // A tip at or above activation without a pool state: the state is unavailable,
+            // and nothing is judged stale against an empty one (it would evict every
+            // withdrawal; ycash6 `StaleInPool`, second fix pass B-4). Below activation the
+            // pool is empty by definition.
+            let active_at_tip = tip.is_some_and(|(h, _)| network.is_yugen_active(h));
+            let balance = match pool {
+                Some(balance) => balance,
+                None if active_at_tip => return Vec::new(),
+                None => 0,
             };
             transactions
                 .iter()
@@ -816,7 +826,7 @@ pub fn stale_in_pool(
         Some(chain) => {
             let view = ChainYugenView { chain, db };
             let coins = ChainCoins { chain, db };
-            let balance = view.tip().map_or(0, |t| t.balance);
+            let balance = view.tip().map(|t| t.balance);
             stale(
                 Some((
                     chain.non_finalized_tip_height(),
@@ -827,7 +837,7 @@ pub fn stale_in_pool(
             )
         }
         None => {
-            let balance = db.yugen_tip().map_or(0, |t| t.balance);
+            let balance = db.yugen_tip().map(|t| t.balance);
             stale(db.tip(), balance, &|b, next, tx| {
                 stale_over(
                     network,
