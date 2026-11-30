@@ -574,13 +574,25 @@ impl YugenCoinsRead for FinalizedCoins<'_> {
     }
 }
 
-/// The block's Yugen transition over the finalized tip's state (the total write path,
-/// M24-13), computed once per commit: the bundles' coins join the block's UTXO changes before
-/// the batch is prepared, and the pool writes use the same transition.
+/// The block's Yugen transition over the finalized tip's state, computed once per commit: the
+/// bundles' coins join the block's UTXO changes before the batch is prepared, and the pool
+/// writes use the same transition.
+///
+/// - A checkpoint-verified block (M24-13): total. A transfer the rules refuse applies nothing
+///   and is listed in `skipped` (logged by the batch). The checkpoint fixes the block's hash,
+///   not this node's reading of its Yugen transfers, so a block the network connected under
+///   other rules does not stop the sync; its skipped transfers are a visible warning, and
+///   the pool state then differs from a node's that applied them.
+/// - A block that passed contextual validation: strict. Its transition here must refuse
+///   nothing; a refusal means the finalized state and the chain the block was validated on
+///   disagree, and the write fails (the state writer stops) instead of committing a pool state
+///   that leaves a validated transfer out.
+/// - Either: a pool state that cannot take the block (not at the block's parent) is an error
+///   of this node, returned, never a panic and never a verdict.
 pub fn finalized_block_transition(
     zakura_db: &ZakuraDb,
     finalized: &FinalizedBlock,
-) -> BlockTransition {
+) -> Result<BlockTransition, crate::ValidateContextError> {
     let parent = zakura_db.yugen_tip();
     let parent_root = parent.as_ref().and_then(|p| {
         zakura_db
@@ -597,20 +609,42 @@ pub fn finalized_block_transition(
         finalized.height,
         finalized.hash,
         &finalized.transaction_hashes,
-        false,
+        finalized.yugen_contextual,
     ) {
-        Ok(transition) => transition,
-        Err(error) => panic!(
-            "the Yugen pool state cannot take finalized block {:?} {}: {error:?}; \
-             delete the state and resync",
-            finalized.height, finalized.hash
-        ),
+        Ok(transition) => Ok(transition),
+        Err(error) => {
+            tracing::error!(
+                height = ?finalized.height,
+                hash = %finalized.hash,
+                ?error,
+                contextual = finalized.yugen_contextual,
+                "the Yugen pool state cannot take a finalized block; if this repeats, \
+                 delete the state and resync",
+            );
+            Err(crate::ValidateContextError::YugenNotAVerdict {
+                reason: match error {
+                    TransitionError::State(why) => format!("yugen-state-unavailable: {why}"),
+                    TransitionError::Rejected(txid, reject) => format!(
+                        "yugen-state-unavailable: the finalized state refuses {txid} of a \
+                         validated block ({reject})"
+                    ),
+                },
+                height: finalized.height,
+                hash: finalized.hash,
+            })
+        }
     }
 }
 
 impl DiskWriteBatch {
-    /// The block's Yugen transition over the finalized tip's state, written in this batch.
-    /// Total, never an error (M24-13): a refused transfer applies nothing and is logged.
+    /// The block's Yugen transition over the finalized tip's state, written in this batch: the
+    /// one the write path computed ([`finalized_block_transition`], whose error ends the write
+    /// before any batch), a refused transfer of a checkpoint-verified block logged.
+    ///
+    /// # Panics
+    ///
+    /// When the block carries no transition (a direct caller, never the write path) and the
+    /// pool state cannot take it.
     pub fn prepare_yugen_batch(
         &mut self,
         zakura_db: &ZakuraDb,
@@ -621,7 +655,8 @@ impl DiskWriteBatch {
         let transition = match &finalized.yugen {
             Some(transition) => transition.as_ref(),
             None => {
-                computed = finalized_block_transition(zakura_db, finalized);
+                computed = finalized_block_transition(zakura_db, finalized)
+                    .expect("a direct caller prepares blocks its pool state can take");
                 &computed
             }
         };

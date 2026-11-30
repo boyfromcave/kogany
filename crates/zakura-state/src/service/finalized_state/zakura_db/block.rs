@@ -882,7 +882,7 @@ impl ZakuraDb {
         // the value pools take them as they take any transaction's.
         #[cfg(feature = "yugen")]
         let deposit_outpoints: Vec<transparent::OutPoint> = {
-            let transition = super::yugen::finalized_block_transition(self, &finalized);
+            let transition = super::yugen::finalized_block_transition(self, &finalized)?;
             let mut deposits = Vec::new();
             for bundle in &transition.bundles {
                 for (outpoint, utxo) in &bundle.created {

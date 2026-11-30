@@ -602,6 +602,12 @@ pub struct FinalizedBlock {
     /// once by the write path (its bundles' coins join `new_outputs` and the spent coins).
     #[cfg(feature = "yugen")]
     pub(super) yugen: Option<Arc<crate::service::finalized_state::yugen::BlockTransition>>,
+    /// kogany (Yugen): the block passed contextual validation, so its Yugen transition over the
+    /// finalized tip must refuse nothing: the write path computes it strictly and a refusal
+    /// stops the write. A checkpoint-verified block's is total (a refused transfer applies
+    /// nothing and is logged).
+    #[cfg(feature = "yugen")]
+    pub(super) yugen_contextual: bool,
 }
 
 impl FinalizedBlock {
@@ -615,7 +621,14 @@ impl FinalizedBlock {
         block: ContextuallyVerifiedBlock,
         treestate: Treestate,
     ) -> Self {
-        Self::from_semantically_verified(SemanticallyVerifiedBlock::from(block), treestate)
+        #[allow(unused_mut)]
+        let mut finalized =
+            Self::from_semantically_verified(SemanticallyVerifiedBlock::from(block), treestate);
+        #[cfg(feature = "yugen")]
+        {
+            finalized.yugen_contextual = true;
+        }
+        finalized
     }
 
     /// Constructs [`FinalizedBlock`] from [`SemanticallyVerifiedBlock`] and its [`Treestate`].
@@ -630,6 +643,8 @@ impl FinalizedBlock {
             deferred_pool_balance_change: block.deferred_pool_balance_change,
             #[cfg(feature = "yugen")]
             yugen: None,
+            #[cfg(feature = "yugen")]
+            yugen_contextual: false,
         }
     }
 }

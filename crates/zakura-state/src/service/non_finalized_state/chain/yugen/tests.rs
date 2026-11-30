@@ -554,6 +554,17 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
     let other_delivery = (orphaned.0, orphaned.1, Arc::new(other_proofs));
     assert_eq!(fault_reason(&other_delivery), "yugen-verifier-failed");
     assert_eq!(fault_reason(&orphaned), "yugen-verifier-gave-up");
+    // The give-up lasts ten minutes (ycash6 `HELPER_GIVEUP_SECONDS`); then a new count.
+    let body = crate::service::yugen::yugen_body_key(orphaned.1, &orphaned.2);
+    let later = |seconds: u64| std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    assert_eq!(
+        crate::service::yugen::yugen_node_fault_at(body, later(599)),
+        "yugen-verifier-gave-up"
+    );
+    assert_eq!(
+        crate::service::yugen::yugen_node_fault_at(body, later(601)),
+        "yugen-verifier-failed"
+    );
 
     // With the state available the same kind of block gets its verdict.
     let mut chain = empty_chain(&network);
@@ -795,7 +806,36 @@ fn a_spent_nullifier_refuses_the_block_and_the_write_path_skips_it() {
         other => panic!("the double spend is refused: {other:?}"),
     }
 
-    // The total write path applies the fresh deposit only.
+    // The write path of a block that passed contextual validation is strict: a transfer the
+    // finalized state refuses fails the write (no panic, no verdict, nothing skipped).
+    use crate::service::finalized_state::yugen::finalized_block_transition;
+    let mut validated = finalized(again.0, again.1, &again.2);
+    validated.yugen_contextual = true;
+    match finalized_block_transition(&db, &validated) {
+        Err(error @ crate::ValidateContextError::YugenNotAVerdict { .. }) => {
+            assert!(matches!(
+                error.body_verification_class(),
+                zakura_header_chain::BodyVerificationClass::Retryable(_)
+            ));
+            assert!(error.to_string().contains("yugen-state-unavailable"));
+        }
+        other => panic!("the write of a validated block fails closed: {other:?}"),
+    }
+    // A pool state that is not at the block's parent: an error for either origin, no panic.
+    let orphan = (Height(h + 5), hash_at(h + 5, 3), block_of(vec![]));
+    for contextual in [false, true] {
+        let mut block = finalized(orphan.0, orphan.1, &orphan.2);
+        block.yugen_contextual = contextual;
+        assert!(matches!(
+            finalized_block_transition(&db, &block),
+            Err(crate::ValidateContextError::YugenNotAVerdict { .. })
+        ));
+    }
+
+    // The total write path (a checkpoint-verified block) applies the fresh deposit only.
+    let total =
+        finalized_block_transition(&db, &finalized(again.0, again.1, &again.2)).expect("total");
+    assert_eq!(total.skipped.len(), 1);
     write(&db, &network, &again);
     let record = db.yugen_block_record(again.0).unwrap();
     assert_eq!(record.nfs_added.len(), 2);
@@ -1923,6 +1963,44 @@ fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out(
     assert_eq!(left_out, want);
     assert_eq!((left.run.len(), left.withheld_fees), (0, 0));
     assert!(left.withheld_by_tx.is_empty());
+
+    // A failure that names no transaction (the trial of the block as a whole): the bundle
+    // selected last leaves first, twice at most, and only then every Yugen transaction
+    // (ycash6's second fix pass: a culprit, never all of them first).
+    let (bundle_a, _) = bundle_records(&chain, &db, h, 0xa1);
+    let (bundle_b, _) = bundle_records(&chain, &db, h, 0xa2);
+    let (bundle_c, _) = bundle_records(&chain, &db, h, 0xa3);
+    let whole = |fails_with: usize| {
+        let list = vec![
+            first.clone(),
+            bundle_a.clone(),
+            bundle_b.clone(),
+            bundle_c.clone(),
+        ];
+        template_tail_with(&list, Default::default(), true, |kept, _| {
+            // The block as a whole is refused while it holds `fails_with` bundles or more.
+            if kept.iter().filter(|tx| tx.is_yugen_bundle()).count() >= fails_with {
+                Err(("bad-yugen-bundle-weight-w5".to_owned(), None))
+            } else {
+                Ok(Default::default())
+            }
+        })
+        .expect("the trial passes once enough has left")
+        .left_out
+    };
+    assert_eq!(whole(3), vec![bundle_c.hash()]);
+    assert_eq!(whole(2), vec![bundle_c.hash(), bundle_b.hash()]);
+    // A third failure without a name: every Yugen transaction that is left.
+    let mut all = whole(1);
+    all.sort();
+    let mut want = vec![
+        first.hash(),
+        bundle_a.hash(),
+        bundle_b.hash(),
+        bundle_c.hash(),
+    ];
+    want.sort();
+    assert_eq!(all, want);
 
     // Leaving is transitive, by an input or by a bundled deposit's input.
     let leaving = template_leaving(
