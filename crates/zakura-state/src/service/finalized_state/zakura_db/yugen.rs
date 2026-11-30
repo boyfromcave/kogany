@@ -162,9 +162,21 @@ fn reads_output(script: &[u8]) -> bool {
         || !matches!(match_intent(script), Shape::NotTemplate)
 }
 
+/// ycashd's `CScript::IsUnspendable` (`src/script/script.h`): the script begins with
+/// `OP_RETURN` (0x6a) or is longer than `MAX_SCRIPT_SIZE` (10,000 bytes). ycashd's coins view
+/// never holds such an output (`CCoins::FromTx` and the record outputs of a bundle both end in
+/// `ClearUnspendable`), so a bundled deposit naming one names a missing coin there.
+fn provably_unspendable(script: &[u8]) -> bool {
+    const OP_RETURN: u8 = 0x6a;
+    const MAX_SCRIPT_SIZE: usize = 10_000;
+    script.first() == Some(&OP_RETURN) || script.len() > MAX_SCRIPT_SIZE
+}
+
 /// The coins a deposit may spend where the bundle stands: the parent chain's, less those the
 /// block's earlier transactions and bundles spent. A coin the block created is missing here,
-/// an S2 skip either way (ycash6 skips a coin of this block whatever it is).
+/// an S2 skip either way (ycash6 skips a coin of this block whatever it is). A provably
+/// unspendable output is missing too ([`provably_unspendable`]): Zakura's UTXO set keeps
+/// every output, ycashd's keeps none of those, and S2 must decide alike on both.
 struct AtBundle<'a, C> {
     coins: &'a C,
     spent: &'a HashSet<transparent::OutPoint>,
@@ -177,6 +189,9 @@ impl<C: YugenCoinsRead> DepositCoins for AtBundle<'_, C> {
             return None;
         }
         let utxo = self.coins.parent_utxo(&outpoint)?.utxo;
+        if provably_unspendable(utxo.output.lock_script.as_raw_bytes()) {
+            return None;
+        }
         Some(Coin {
             value: u64::try_from(i64::from(utxo.output.value)).ok()?,
             script: utxo.output.lock_script.as_raw_bytes().to_vec(),

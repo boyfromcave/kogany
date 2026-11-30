@@ -1075,6 +1075,194 @@ fn deposit_coins_are_decided_where_the_bundle_stands() {
     }
 }
 
+/// The coins of a test over the coins of a chain (the record outputs its bundles created).
+struct OverChain<'a>(&'a TestCoins, crate::service::check::yugen::ChainCoins<'a>);
+
+impl YugenCoinsRead for OverChain<'_> {
+    fn parent_utxo(&self, outpoint: &transparent::OutPoint) -> Option<transparent::OrderedUtxo> {
+        self.0
+            .parent_utxo(outpoint)
+            .or_else(|| self.1.parent_utxo(outpoint))
+    }
+    fn module_tracks(&self, outpoints: &[Outpoint]) -> Vec<bool> {
+        self.0.module_tracks(outpoints)
+    }
+}
+
+/// S2 over the coins ycashd's view never holds (review C-1): a bundled deposit naming an
+/// output whose script begins with `OP_RETURN` or is longer than 10,000 bytes (ycashd
+/// `CScript::IsUnspendable`; pruned by `CCoins::FromTx` and from a bundle's record outputs),
+/// of an ordinary transaction or a record output of an earlier bundle, names a missing coin:
+/// a skip, the block valid. Zakura's UTXO set holds such outputs, so without the rule the
+/// deposit applied and failed B6, a verdict ycashd does not give. A coinbase coin, mature or
+/// not, is a skip too (N-D13). A coin both nodes hold that is no deposit template (P2SH, a
+/// script of exactly 10,000 bytes) fails B6 on both.
+#[test]
+fn a_deposit_naming_a_coin_ycashd_never_holds_is_skipped() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (mut chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle, coins) = bundle_records(&chain, &empty, h, 0xc1);
+    let block = (Height(h), hash_at(h, 3), block_of(vec![bundle.clone()]));
+    let with_first_coin = |change: &dyn Fn(&mut transparent::OrderedUtxo)| {
+        let mut coins = TestCoins {
+            coins: coins.coins.clone(),
+            ..Default::default()
+        };
+        change(coins.coins.get_mut(&coin_outpoint(1)).expect("the coin"));
+        transition(&network, &empty, &chain, &coins, &block, true)
+    };
+    let script = |bytes: Vec<u8>| {
+        move |utxo: &mut transparent::OrderedUtxo| {
+            utxo.utxo.output.lock_script = transparent::Script::new(&bytes)
+        }
+    };
+    let skipped = |r: Result<BlockTransition, TransitionError>| {
+        let bc = r.expect("the block is valid").bundles.remove(0);
+        assert_eq!(bc.applied, vec![false, true, true]);
+        assert_eq!(bc.skipped_fees, 100_000);
+        assert!(bc.spent.is_empty());
+    };
+    let refused = |r: Result<BlockTransition, TransitionError>| match r {
+        Err(TransitionError::Rejected(_, reject)) => {
+            assert_eq!(reject.reason, "bad-yugen-bundle-deposit-coin");
+            assert_eq!(reject.misbehavior_score(), 100);
+        }
+        other => panic!("B6 refuses a coin that is no deposit template: {other:?}"),
+    };
+
+    // Missing on ycashd: OP_RETURN alone, OP_RETURN with data, 10,001 bytes of anything
+    // (a P2PKH prefix included).
+    skipped(with_first_coin(&script(vec![0x6a])));
+    skipped(with_first_coin(&script(vec![0x6a, 0x02, 0xab, 0xcd])));
+    skipped(with_first_coin(&script(vec![0x51; 10_001])));
+    let mut long_p2pkh = P2PKH.to_vec();
+    long_p2pkh.resize(10_001, 0x61);
+    skipped(with_first_coin(&script(long_p2pkh)));
+    // Held by both: 10,000 bytes, an empty script, P2SH, a zero-value P2SH coin. B6 refuses.
+    refused(with_first_coin(&script(vec![0x51; 10_000])));
+    refused(with_first_coin(&script(Vec::new())));
+    let mut p2sh = vec![0xa9, 0x14];
+    p2sh.extend([0x11; 20]);
+    p2sh.push(0x87);
+    refused(with_first_coin(&script(p2sh.clone())));
+    refused(with_first_coin(&|utxo| {
+        utxo.utxo.output.lock_script = transparent::Script::new(&p2sh);
+        utxo.utxo.output.value = Amount::zero();
+    }));
+    // A zero-value P2PKH coin is a coin on both: the deposit applies and does not balance.
+    match with_first_coin(&|utxo| utxo.utxo.output.value = Amount::zero()) {
+        Err(TransitionError::Rejected(_, reject)) => {
+            assert_eq!(reject.reason, "bad-yugen-bundle-deposit-balance")
+        }
+        other => panic!("the deposit does not balance: {other:?}"),
+    }
+    // A coinbase coin: immature (created in the parent block), mature, P2PKH or not.
+    skipped(with_first_coin(&|utxo| {
+        utxo.utxo.from_coinbase = true;
+        utxo.utxo.height = Height(h - 1);
+    }));
+    skipped(with_first_coin(&|utxo| {
+        utxo.utxo.from_coinbase = true;
+        utxo.utxo.height = Height(1);
+    }));
+    skipped(with_first_coin(&|utxo| {
+        utxo.utxo.from_coinbase = true;
+        utxo.utxo.height = Height(h - 1);
+        utxo.utxo.output.lock_script = transparent::Script::new(&p2sh);
+    }));
+
+    // An OP_RETURN record output of an earlier bundle. The first bundle's withdrawal pays to
+    // an OP_RETURN script; Zakura's chain holds the output, ycashd's view does not.
+    let mut first = (*bundle).clone();
+    if let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut first
+    {
+        let mut b = kogany_yugen::bundle::decode(&field.transfer).unwrap();
+        let withdrawal = b
+            .records
+            .iter_mut()
+            .find(|r| r.transfer.value_balance > 0)
+            .expect("a withdrawal");
+        let outputs = kogany_yugen::bundle::record_vout(withdrawal);
+        assert_eq!(outputs.len(), 1);
+        let mut vout = vec![1u8];
+        vout.extend(outputs[0].0.to_le_bytes());
+        vout.extend([2, 0x6a, 0x00]);
+        withdrawal.vout = Some(vout);
+        field.transfer = b.encode();
+    }
+    let first = Arc::new(first);
+    let first_block = (Height(h), hash_at(h, 3), block_of(vec![first.clone()]));
+    let mined =
+        transition(&network, &empty, &chain, &coins, &first_block, true).expect("applies");
+    assert_eq!(mined.bundles[0].applied, vec![true, true, true]);
+    let op_return = mined.bundles[0]
+        .created
+        .iter()
+        .find(|(_, utxo)| utxo.utxo.output.lock_script.as_raw_bytes() == [0x6a, 0x00])
+        .map(|(outpoint, _)| *outpoint)
+        .expect("the record output is created here");
+    let delta = YugenDelta(mined.yugen.map(Arc::new), Arc::new(mined.bundles));
+    chain.update_chain_tip_with(&delta).expect("pushes");
+    assert!(chain.created_utxo(&op_return).is_some());
+
+    let (mut second, second_coins) = {
+        let (tx, coins) = bundle_records(&chain, &empty, h + 1, 0xc2);
+        ((*tx).clone(), coins)
+    };
+    if let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut second
+    {
+        let mut b = kogany_yugen::bundle::decode(&field.transfer).unwrap();
+        let deposit = b
+            .records
+            .iter_mut()
+            .find(|r| r.transfer.value_balance < 0)
+            .expect("a deposit");
+        deposit.vin[0].prevout = Outpoint {
+            txid: op_return.hash.0,
+            index: op_return.index,
+        };
+        field.transfer = b.encode();
+    }
+    let second_block = (
+        Height(h + 1),
+        hash_at(h + 1, 3),
+        block_of(vec![Arc::new(second)]),
+    );
+    let view = ChainYugenView {
+        chain: &chain,
+        db: &empty,
+    };
+    let parent = view.tip();
+    let parent_root = parent
+        .as_ref()
+        .and_then(|p| view.block_record(Height(p.height)).map(|r| r.root_after));
+    skipped(block_transition(
+        &network,
+        &view,
+        &OverChain(
+            &second_coins,
+            crate::service::check::yugen::ChainCoins {
+                chain: &chain,
+                db: &empty,
+            },
+        ),
+        parent.as_ref(),
+        parent_root,
+        &second_block.2,
+        second_block.0,
+        second_block.1,
+        &hashes(&second_block.2),
+        true,
+    ));
+}
+
 /// B2 and B6 at the node: a bundle anchored at a root the chain does not hold, or whose deposit
 /// coin is no P2PKH or `TX_PQPKH` output, refuses the block; the total path skips it whole.
 #[test]
