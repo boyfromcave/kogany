@@ -138,12 +138,11 @@ mod tests {
     /// A vector's schedule; `None` where an entry is outside this type (a cap above `i64`),
     /// which no schedule can hold.
     fn schedule_of(v: &serde_json::Value) -> Option<Vec<PoolCapEntry>> {
-        v.as_array()
-            .expect("schedule")
+        v.as_array()?
             .iter()
             .map(|e| {
-                let height = u32::try_from(e[0].as_u64().expect("height")).expect("height");
-                let cap: i64 = e[1].as_str().expect("cap").parse().ok()?;
+                let height = u32::try_from(e[0].as_u64()?).ok()?;
+                let cap: i64 = e[1].as_str()?.parse().ok()?;
                 Some((height, cap))
             })
             .collect()

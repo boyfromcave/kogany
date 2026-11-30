@@ -1446,7 +1446,7 @@ fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out(
     let other = spender(coin_outpoint(9), 4, h);
     let txs = vec![first.clone(), second.clone(), child.clone()];
     assert_eq!(
-        tail(&[first.clone()], Default::default(), false),
+        tail(std::slice::from_ref(&first), Default::default(), false),
         Ok(Default::default())
     );
     assert_eq!(
