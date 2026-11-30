@@ -72,8 +72,9 @@ fn mainnet_branch_ids_match_ycashd_bands() {
     );
 }
 
-/// The `fast` profile adds the Vault band at 510,400 (`CTestNetFastParams`,
+/// The `fast` profile adds the Vault band at 510,400 and the Yugen band at 513,488 (`CTestNetFastParams`,
 /// `ycash6 src/chainparams.cpp:640`); the `slow` profile has none (W2-b).
+#[cfg_attr(feature = "yugen", allow(dead_code))]
 const TESTNET_FAST_BANDS: &[(u32, u32)] = &[
     (0, 0),
     (207_500, 0x5ba81b19),
@@ -84,14 +85,28 @@ const TESTNET_FAST_BANDS: &[(u32, u32)] = &[
     (510_254, 0x19bd2d2f),
     (510_400, 0x6d5b7a31),
 ];
+/// A `yugen` build's `fast` profile: the Vault bands plus Yugen at 513,488.
+#[cfg(feature = "yugen")]
+const TESTNET_FAST_YUGEN_BANDS: &[(u32, u32)] = &[
+    (0, 0),
+    (207_500, 0x5ba81b19),
+    (280_000, 0x76b809bb),
+    (510_248, 0x374d694f),
+    (510_250, 0x8e471bd6),
+    (510_252, 0x66314da3),
+    (510_254, 0x19bd2d2f),
+    (510_400, 0x6d5b7a31),
+    (513_488, 0x59474e30),
+];
+
+#[cfg(feature = "yugen")]
+const FAST_BANDS: &[(u32, u32)] = TESTNET_FAST_YUGEN_BANDS;
+#[cfg(not(feature = "yugen"))]
+const FAST_BANDS: &[(u32, u32)] = TESTNET_FAST_BANDS;
 
 #[test]
 fn testnet_profiles_branch_ids_match_ycashd_bands() {
-    assert_bands(
-        &Network::new_default_testnet(),
-        TESTNET_FAST_BANDS,
-        2_000_000,
-    );
+    assert_bands(&Network::new_default_testnet(), FAST_BANDS, 2_000_000);
     assert_bands(
         &Network::new_ycash_testnet_slow(),
         SHADOW_SLOW_BANDS,

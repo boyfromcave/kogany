@@ -60,11 +60,13 @@ fn heights(vault: Option<u32>, yugen: Option<u32>) -> ConfiguredActivationHeight
 }
 
 /// The networks with no Yugen height: every network of a build without `yugen`, and in every
-/// build the public ones, the default Regtest and a Regtest with Vault only.
+/// build the public ones (the `fast` testnet schedules Yugen in a `yugen` build), the default
+/// Regtest and a Regtest with Vault only.
 fn networks_without_yugen() -> Vec<Network> {
     #[cfg_attr(not(feature = "ycash"), allow(unused_mut))]
     let mut networks = vec![
         Network::Mainnet,
+        #[cfg(not(feature = "yugen"))]
         Network::new_default_testnet(),
         Network::new_regtest(Default::default()),
         Network::new_regtest(RegtestParameters::from(heights(Some(VAULT_H), None))),
