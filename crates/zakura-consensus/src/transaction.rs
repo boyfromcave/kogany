@@ -620,6 +620,12 @@ where
                 Self::spent_utxos(tx.clone(), req.clone(), state.clone(), mempool.clone(),);
             let (spent_utxos, spent_outputs, spent_mempool_outpoints) = load_spent_utxos_fut.await?;
 
+            // kogany (Yugen): a block's §7.9 rule 1c (SPEC-220), before its scripts.
+            #[cfg(feature = "yugen")]
+            if !req.is_mempool() {
+                yugen::check_deposit_balance(&tx, &spent_utxos)?;
+            }
+
             // WONTFIX: Return an error for Request::Block as well to replace this check in
             //       the state once #2336 has been implemented?
             if req.is_mempool() {
@@ -670,6 +676,9 @@ where
                 // A Ycash network replaces ZIP-317 with its own fee rules (W1-Y9).
                 #[cfg(feature = "ycash")]
                 transaction::ycash_relay::mempool_checks(unmined_tx, fee)?;
+                // kogany (Yugen): §7.9 rule 1c (SPEC-220), after the relay fee rules.
+                #[cfg(feature = "yugen")]
+                yugen::check_deposit_balance(&tx, &spent_utxos)?;
                 miner_fee = Some(fee);
             }
 

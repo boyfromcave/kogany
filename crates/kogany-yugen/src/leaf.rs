@@ -110,12 +110,11 @@ pub fn check_leaf(fields: &Fields<'_>) -> Result<Transfer, Reject> {
     Ok(t)
 }
 
-/// §7.9 rule 1b (SPEC-219; the lead architect, 2026-11-29; ycash6 `fix/k1-withdrawal-class`
-/// `CheckLeafTransferStructure`): a leaf withdrawal (value balance above 0) has no transparent
+/// §7.9 rule 1b (SPEC-219; yugen-spec 0.6.0; ycash6 `CheckLeafTransferStructure`,
+/// `b5/free-movement` `b09fad272`): a leaf withdrawal (value balance above 0) has no transparent
 /// input, and its output values sum to exactly its value balance, as a bundled withdrawal's
-/// (rule B1, §15.5). Its transaction's fee is then exactly the transfer's declared fee, and all
-/// of `a = vb_out` reaches the outputs §13.3.5 classifies and locks. The fields are in the txid:
-/// a verdict on the transaction.
+/// (rule B1, §15.5). Its transaction's fee is then exactly the transfer's declared fee. The
+/// fields are in the txid: a verdict on the transaction.
 fn check_withdrawal_outputs(t: &Transfer, fields: &Fields<'_>) -> Result<(), Reject> {
     if t.value_balance <= 0 {
         return Ok(());
@@ -134,6 +133,27 @@ fn check_withdrawal_outputs(t: &Transfer, fields: &Fields<'_>) -> Result<(), Rej
     }
     if sum != t.value_balance {
         return Err(outputs);
+    }
+    Ok(())
+}
+
+/// §7.9 rule 1c (SPEC-220; yugen-spec 0.6.0; ycash6 `CheckLeafDepositBalance`,
+/// `b5/free-movement` `9fddd036b`): a leaf deposit (value
+/// balance below 0) follows rule B1, `Σvin = Σvout + vb_in`, so its transaction's fee is exactly
+/// the transfer's declared fee. `transparent_in` is the sum of its inputs' values. Values are
+/// within MAX_MONEY (the context-free rules, the input values' range), so the sums cannot
+/// overflow i128. A verdict: the inputs are named in the txid and their values are on chain.
+pub fn check_deposit_balance(
+    t: &Transfer,
+    transparent_in: i64,
+    output_values: &[i64],
+) -> Result<(), Reject> {
+    if t.value_balance >= 0 {
+        return Ok(());
+    }
+    let out: i128 = output_values.iter().map(|v| i128::from(*v)).sum();
+    if i128::from(transparent_in) != out.saturating_sub(i128::from(t.value_balance)) {
+        return Err(Reject::consensus("bad-yugen-leaf-deposit-balance", 100));
     }
     Ok(())
 }

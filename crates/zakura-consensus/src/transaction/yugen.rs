@@ -34,7 +34,63 @@ pub fn check(
             corruption_possible: false,
         });
     }
+    // SPEC-221 (yugen-spec 0.6.0 rule CB-2; ycash6 `b5/free-movement` `3e5d81c23`,
+    // `ContextualCheckTransaction` after the activation check, before the version check): a coinbase is never a Yugen transaction (a leaf or a bundle). The record run is
+    // plain outputs of an ordinary coinbase and is not affected. A verdict: the group and the
+    // field are in the txid.
+    if tx.is_coinbase() {
+        return Err(TransactionError::YugenRejected {
+            reason: "bad-yugen-coinbase",
+            score: 100,
+            corruption_possible: false,
+        });
+    }
     check_active(tx, network, height, mempool)
+}
+
+/// kogany (Yugen): §7.9 rule 1c (SPEC-220) for a leaf deposit, over its spent outputs.
+///
+/// Four-part check (AGENTS.md rule 4): ycashd checks a leaf deposit's input values against its
+/// outputs plus the deposit in `Consensus::CheckTxInputs`, after the input loop and before the
+/// shielded value is added, for blocks, the pool and its consistency check (ycash6
+/// `src/main.cpp` `CheckTxInputs`, `src/yugen/leaf.cpp` `CheckLeafDepositBalance` at
+/// `9fddd036b`). Zakura's transaction verifier knows the spent outputs once it has loaded them,
+/// and has no `CheckTxInputs`. So the adaptation is this check where the verifier has them, before
+/// the scripts and the fee (a block's) and after the relay fee rules (the mempool's, where
+/// ycashd's `ContextualCheckInputs` runs `CheckTxInputs` after them). Rung: no new rule, the
+/// reference node's own.
+#[cfg(feature = "yugen")]
+pub fn check_deposit_balance(
+    tx: &Transaction,
+    spent_utxos: &std::collections::HashMap<
+        zakura_chain::transparent::OutPoint,
+        zakura_chain::transparent::Utxo,
+    >,
+) -> Result<(), TransactionError> {
+    let Some(field) = tx.yugen().filter(|f| !f.is_bundle()) else {
+        return Ok(());
+    };
+    let Ok(t) = kogany_yugen::leaf::decode_transfer(&field.transfer) else {
+        return Ok(());
+    };
+    if t.value_balance >= 0 {
+        return Ok(());
+    }
+    let mut transparent_in: i64 = 0;
+    for outpoint in tx.inputs().iter().filter_map(|i| i.outpoint()) {
+        let Some(utxo) = spent_utxos.get(&outpoint) else {
+            return Ok(());
+        };
+        transparent_in = transparent_in.saturating_add(i64::from(utxo.output.value));
+    }
+    let outputs: Vec<i64> = tx.outputs().iter().map(|o| i64::from(o.value())).collect();
+    kogany_yugen::leaf::check_deposit_balance(&t, transparent_in, &outputs).map_err(|r| {
+        TransactionError::YugenRejected {
+            reason: r.reason,
+            score: r.misbehavior_score(),
+            corruption_possible: !r.is_verdict(),
+        }
+    })
 }
 
 #[cfg(feature = "yugen")]
@@ -271,6 +327,94 @@ mod tests {
         assert_eq!(
             reason(check(&tx, &network, block::Height(40), false)),
             Some(("bad-yugen-leaf-withdrawal-outputs", 100, false))
+        );
+    }
+
+    /// SPEC-221 (ycash6 `Yugen.CoinbaseIsNeverYugen`): a leaf or a bundle as a coinbase
+    /// is refused, DoS 100, a verdict, right after the activation check.
+    #[test]
+    fn a_coinbase_is_never_a_yugen_transaction() {
+        let network = network();
+        for name in ["leaf-deposit", "leaf-withdrawal", "bundle-plain"] {
+            let mut tx = vector(name);
+            if let Transaction::V4 { inputs, .. } = &mut tx {
+                *inputs = vec![zakura_chain::transparent::Input::Coinbase {
+                    height: block::Height(40),
+                    data: vec![0x51],
+                    sequence: u32::MAX,
+                }];
+            }
+            assert!(tx.is_coinbase(), "{name}");
+            assert_eq!(
+                reason(check(&tx, &network, block::Height(40), false)),
+                Some(("bad-yugen-coinbase", 100, false)),
+                "{name}"
+            );
+            // Before activation the group's own refusal stands.
+            assert_eq!(
+                reason(check(&tx, &network, block::Height(20), false)),
+                Some(("bad-yugen-tx-before-activation", 100, false))
+            );
+        }
+    }
+
+    /// SPEC-220 (ycash6 `Yugen.LeafDepositInputsAreOutputsPlusDeposit`): a leaf deposit's
+    /// inputs are exactly its outputs plus the deposit; one zatoshi either way is refused, DoS
+    /// 100, a verdict. A withdrawal and a bundle are not this rule's.
+    #[test]
+    fn a_leaf_deposit_inputs_are_its_outputs_plus_the_deposit() {
+        use std::collections::HashMap;
+        use zakura_chain::{amount::Amount, transparent};
+        let tx = vector("leaf-deposit");
+        let field = tx.yugen().expect("a Yugen transaction");
+        let t = kogany_yugen::leaf::decode_transfer(&field.transfer).expect("decodes");
+        assert!(t.value_balance < 0);
+        let outputs: i64 = tx.outputs().iter().map(|o| i64::from(o.value())).sum();
+        let need = outputs - t.value_balance;
+        let inputs: Vec<_> = tx.inputs().iter().filter_map(|i| i.outpoint()).collect();
+        assert!(!inputs.is_empty(), "the vector's deposit has inputs");
+        let utxos = |total: i64| -> HashMap<transparent::OutPoint, transparent::Utxo> {
+            let n = inputs.len() as i64; // a handful of inputs
+            inputs
+                .iter()
+                .enumerate()
+                .map(|(i, o)| {
+                    let v = if i == 0 { total - (n - 1) } else { 1 };
+                    let output = transparent::Output::new(
+                        Amount::try_from(v).expect("in range"),
+                        transparent::Script::new(&[0x51]),
+                    );
+                    (
+                        *o,
+                        transparent::Utxo {
+                            output,
+                            height: block::Height(35),
+                            from_coinbase: false,
+                        },
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(reason(check_deposit_balance(&tx, &utxos(need))), None);
+        for off in [-1, 1] {
+            assert_eq!(
+                reason(check_deposit_balance(&tx, &utxos(need + off))),
+                Some(("bad-yugen-leaf-deposit-balance", 100, false))
+            );
+        }
+        assert_eq!(
+            reason(check_deposit_balance(
+                &vector("leaf-withdrawal"),
+                &HashMap::new()
+            )),
+            None
+        );
+        assert_eq!(
+            reason(check_deposit_balance(
+                &vector("bundle-plain"),
+                &HashMap::new()
+            )),
+            None
         );
     }
 

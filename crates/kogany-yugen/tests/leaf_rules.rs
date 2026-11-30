@@ -188,3 +188,131 @@ fn rules_apply_in_ycashd_order() {
         "bad-yugen-value-cap"
     );
 }
+
+fn vectors(name: &str) -> Vec<serde_json::Value> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/yugen");
+    let text = std::fs::read_to_string(root.join(name)).expect("read vector file");
+    let doc: serde_json::Value = serde_json::from_str(&text).expect("vector file is JSON");
+    doc["vectors"].as_array().expect("vectors array").clone()
+}
+
+fn i64_of(v: &serde_json::Value) -> i64 {
+    v.as_str().expect("a decimal string").parse().expect("i64")
+}
+
+fn b32(v: &serde_json::Value) -> [u8; 32] {
+    hex::decode(v.as_str().expect("hex"))
+        .expect("hex decodes")
+        .try_into()
+        .expect("32 bytes")
+}
+
+/// `bundle_rules.json` kind `leaf-connect` (yugen-spec 0.6.0; SPEC-219, SPEC-220): a leaf
+/// through the rules in the node's order: the envelope (§7.9 rule 1a), the structure (rule 1b),
+/// the deposit balance over its spent coins (rule 1c), then the pool transition. `Malformed` is
+/// one of the three shape reasons, `DepositBalance` rule 1c's, `Leaf(SkipNullifier)` the
+/// transition's.
+#[test]
+fn leaf_connect_vectors() {
+    use kogany_yugen::{
+        envelope::{self, Envelope},
+        leaf::{self, Fields},
+        params::ANCHOR_WINDOW,
+    };
+    let (mut applied, mut refused) = (0, 0);
+    for x in vectors("bundle_rules.json") {
+        if x["kind"] != "leaf-connect" {
+            continue;
+        }
+        let name = x["name"].as_str().expect("name");
+        let t = &x["transfer"];
+        let vb = i64_of(&t["vb_out"]) - i64_of(&t["vb_in"]);
+        let mut transfer = leaf(SLOT, 1, vb);
+        transfer.nf = [b32(&t["nf_1"]), b32(&t["nf_2"])];
+        assert_eq!(i64::try_from(transfer.fee()).unwrap(), i64_of(&t["fee"]));
+        let outputs: Vec<i64> = t["vout"]
+            .as_array()
+            .expect("vout")
+            .iter()
+            .map(i64_of)
+            .collect();
+        let utxos = x["pool"]["utxos"].as_array().expect("utxos");
+        let inputs: Vec<i64> = t["vin"]
+            .as_array()
+            .expect("vin")
+            .iter()
+            .map(|i| {
+                let coin = utxos
+                    .iter()
+                    .find(|u| u["txid"] == i["txid"] && u["index"] == i["index"])
+                    .expect("the input's coin is in the pool");
+                i64_of(&coin["value"])
+            })
+            .collect();
+        let mut pool = Pool::default();
+        for nf in x["pool"]["nullifiers"].as_array().expect("nullifiers") {
+            pool.0.insert(b32(nf));
+        }
+        let cap = i64_of(&x["env"]["cap"]);
+        let mut tip = after_activation(i64_of(&x["pool"]["balance"]));
+        tip.height = ACT;
+        let mut block = Transition::begin(Some(&tip), ACT + 1, [1; 32], ACT, cap).expect("begins");
+
+        let bytes = transfer.encode();
+        let env = Envelope {
+            has_inputs: !inputs.is_empty(),
+            has_outputs: !outputs.is_empty(),
+            has_shielded_parts: false,
+            lock_time: 0,
+            expiry_height: ACT + ANCHOR_WINDOW,
+        };
+        let fields = Fields {
+            transfer: &bytes,
+            proof_a_len: 1,
+            proof_b_len: 1,
+            has_transparent: env.has_inputs || env.has_outputs,
+            has_inputs: env.has_inputs,
+            output_values: &outputs,
+            serialized_size: bytes.len(),
+        };
+        let got = envelope::check(&bytes, &env, ACT + 1, ACT)
+            .and_then(|()| leaf::check_leaf(&fields).map(|_| ()))
+            .and_then(|()| leaf::check_deposit_balance(&transfer, inputs.iter().sum(), &outputs))
+            .and_then(|()| {
+                block
+                    .apply_leaf(&pool, &transfer, |ha| ha == ACT)
+                    .map(|_| ())
+            });
+        let r = &x["result"];
+        match r["invalid"].as_str() {
+            None => {
+                assert_eq!(got.map_err(|r| r.reason), Ok(()), "{name}");
+                assert_eq!(
+                    block.balance(),
+                    i64_of(&r["pool_after"]["balance"]),
+                    "{name}"
+                );
+                assert_eq!(i64::try_from(transfer.fee()).unwrap(), i64_of(&r["fees"]));
+                applied += 1;
+            }
+            Some(invalid) => {
+                let reject = got.expect_err(name);
+                assert_eq!(reject.misbehavior_score(), 100, "{name}");
+                let same = match invalid {
+                    "Malformed" => matches!(
+                        reject.reason,
+                        "bad-yugen-leaf-withdrawal-inputs"
+                            | "bad-yugen-leaf-withdrawal-outputs"
+                            | "bad-yugen-leaf-transparent-without-vb"
+                    ),
+                    "DepositBalance(0)" => reject.reason == "bad-yugen-leaf-deposit-balance",
+                    "Leaf(SkipNullifier)" => reject.reason == "bad-yugen-nullifier-spent",
+                    other => panic!("{name}: an unexpected refusal {other}"),
+                };
+                assert!(same, "{name}: {invalid} expected, got {}", reject.reason);
+                refused += 1;
+            }
+        }
+    }
+    assert_eq!((applied, refused), (3, 9));
+}
