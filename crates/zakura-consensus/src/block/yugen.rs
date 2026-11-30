@@ -53,28 +53,6 @@ pub fn check_weight(
     })
 }
 
-/// Whether the Merkle tree over `hashes` pairs two equal nodes at some level (ycash6
-/// `ComputeMerkleRoot`'s `mutated`, the CVE-2012-2459 flag).
-fn merkle_mutated(hashes: &[zakura_chain::transaction::Hash]) -> bool {
-    use std::io::Write;
-    let mut level: Vec<[u8; 32]> = hashes.iter().map(|h| h.0).collect();
-    let mut mutated = false;
-    while level.len() > 1 {
-        mutated |= level.chunks_exact(2).any(|pair| pair[0] == pair[1]);
-        level = level
-            .chunks(2)
-            .map(|pair| {
-                let mut w = zakura_chain::serialization::sha256d::Writer::default();
-                for node in [pair.first(), pair.last()].into_iter().flatten() {
-                    w.write_all(node).expect("hashing never fails");
-                }
-                w.finish()
-            })
-            .collect();
-    }
-    mutated
-}
-
 /// §15.6 rule B1b clause (a) (SPEC-234) where Zakura's duplicate-transaction check stands: the
 /// refusal of a block at `height` whose transactions repeat a txid, `stock` being that check's.
 ///
@@ -85,8 +63,9 @@ fn merkle_mutated(hashes: &[zakura_chain::transaction::Hash]) -> bool {
 /// `src/main.cpp:6206-6210`, `src/yugen/state.cpp:591-596` at `b5/free-movement`). Zakura
 /// refuses every repeated txid here, before the state sees the block, so the state's B1b test
 /// never meets the same-block case. So the adaptation is ycashd's reason at this place: from
-/// Yugen's activation, when the tree is not mutated and the first repeated transaction is a
-/// bundle. The verdict is Zakura's own either way. Rung: no new rule, a reject reason.
+/// Yugen's activation, when the first repeated transaction is a bundle (a mutated tree never
+/// comes here: `merkle_root_validity` refuses it first, as a body). The verdict is Zakura's own
+/// either way. Rung: no new rule, a reject reason.
 pub fn duplicate_reason(
     network: &Network,
     height: zakura_chain::block::Height,
@@ -94,10 +73,7 @@ pub fn duplicate_reason(
     hashes: &[zakura_chain::transaction::Hash],
     stock: BlockError,
 ) -> BlockError {
-    if !matches!(stock, BlockError::DuplicateTransaction)
-        || !network.is_yugen_active(height)
-        || merkle_mutated(hashes)
-    {
+    if !matches!(stock, BlockError::DuplicateTransaction) || !network.is_yugen_active(height) {
         return stock;
     }
     let repeated = (0..hashes.len()).find(|&i| hashes[..i].contains(&hashes[i]));
@@ -826,14 +802,15 @@ mod tests {
             let hashes: Vec<_> = txs.iter().map(|tx| tx.hash()).collect();
             let mut b = block.clone();
             b.transactions = txs;
-            match duplicate_reason(
-                &network,
-                Height(height),
-                &b,
-                &hashes,
-                BlockError::DuplicateTransaction,
-            ) {
+            // The block's own check first: the header commits to this transaction list.
+            let mut header = *b.header;
+            header.merkle_root = hashes.iter().copied().collect();
+            b.header = std::sync::Arc::new(header);
+            let stock = crate::block::check::merkle_root_validity(&network, &b, &hashes)
+                .expect_err("a repeated transaction");
+            match duplicate_reason(&network, Height(height), &b, &hashes, stock) {
                 BlockError::DuplicateTransaction => "stock",
+                BlockError::MutatedMerkleTree => "mutated",
                 BlockError::Transaction(TransactionError::YugenRejected {
                     reason,
                     score: 100,
@@ -845,7 +822,8 @@ mod tests {
         let twice = vec![coinbase.clone(), bundle.clone(), bundle.clone()];
         assert_eq!(reason(twice.clone(), 40), "bad-yugen-bundle-duplicate");
         assert_eq!(reason(twice, 31), "stock");
-        // (leaf, T), (T, T): the second pair is two equal nodes, ycashd's `bad-txns-duplicate`.
+        // (leaf, T), (T, T): the second pair is two equal nodes, ycashd's `bad-txns-duplicate`,
+        // a refusal of the body; so is `[coinbase, T, T, T]`.
         assert_eq!(
             reason(
                 vec![
@@ -856,7 +834,19 @@ mod tests {
                 ],
                 40
             ),
-            "stock"
+            "mutated"
+        );
+        assert_eq!(
+            reason(
+                vec![
+                    coinbase.clone(),
+                    bundle.clone(),
+                    bundle.clone(),
+                    bundle.clone()
+                ],
+                40
+            ),
+            "mutated"
         );
         // The first repeated transaction is a leaf.
         assert_eq!(
@@ -874,5 +864,57 @@ mod tests {
             ),
             BlockError::NoTransactions
         ));
+    }
+
+    /// CVE-2012-2459 with a bundle: `[c, x, t, t]` has the Merkle root, and so the block hash,
+    /// of the honest `[c, x, t]`. It is refused as a body (ycashd `bad-txns-duplicate`,
+    /// `BodyCorruption::Possible`), before rule B1b and never as a verdict on the hash; the
+    /// honest block then passes the same check.
+    #[test]
+    fn a_mutated_merkle_tree_is_a_refused_body_never_a_verdict_on_the_hash() {
+        let network = network();
+        let vector = vector_block();
+        let bundle = vector
+            .transactions
+            .iter()
+            .find(|tx| tx.is_yugen_bundle())
+            .expect("a bundle")
+            .clone();
+        let mut honest = vector.clone();
+        honest.transactions = vec![
+            vector.transactions[0].clone(),
+            vector.transactions[1].clone(),
+            bundle.clone(),
+        ];
+        let hashes = |b: &Block| {
+            b.transactions
+                .iter()
+                .map(|tx| tx.hash())
+                .collect::<Vec<_>>()
+        };
+        let mut header = *honest.header;
+        header.merkle_root = hashes(&honest).into_iter().collect();
+        honest.header = std::sync::Arc::new(header);
+        let mut mutated = honest.clone();
+        mutated.transactions.push(bundle);
+        let root: zakura_chain::block::merkle::Root = hashes(&mutated).into_iter().collect();
+        assert_eq!(root, honest.header.merkle_root);
+        assert_eq!(mutated.hash(), honest.hash());
+
+        let refused =
+            crate::block::check::merkle_root_validity(&network, &mutated, &hashes(&mutated))
+                .expect_err("the mutated body");
+        assert_eq!(refused, BlockError::MutatedMerkleTree);
+        // The Yugen reason does not replace it.
+        let refused = duplicate_reason(&network, Height(40), &mutated, &hashes(&mutated), refused);
+        assert_eq!(refused, BlockError::MutatedMerkleTree);
+        assert_eq!(
+            crate::VerifyBlockError::from(refused).body_verification_class(),
+            BodyVerificationClass::PayloadMismatch(BodyCommitmentKind::TransactionMerkleRoot)
+        );
+        assert_eq!(
+            crate::block::check::merkle_root_validity(&network, &honest, &hashes(&honest)),
+            Ok(())
+        );
     }
 }

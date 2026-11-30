@@ -511,7 +511,9 @@ pub fn block_reject(error: &RouterError) -> String {
             }
             BlockError::NoTransactions => "bad-cb-missing".to_owned(),
             BlockError::BadMerkleRoot { .. } => "bad-txnmrklroot".to_owned(),
-            BlockError::DuplicateTransaction => "bad-txns-duplicate".to_owned(),
+            BlockError::DuplicateTransaction | BlockError::MutatedMerkleTree => {
+                "bad-txns-duplicate".to_owned()
+            }
             BlockError::AlreadyInChain(..) => "duplicate".to_owned(),
             BlockError::MissingHeight(..) => "bad-cb-height".to_owned(),
             BlockError::InvalidDifficulty(..)

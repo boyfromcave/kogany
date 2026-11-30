@@ -567,6 +567,29 @@ pub fn shielded_action_limits_are_valid<'a>(
     Ok(())
 }
 
+/// Whether the Merkle tree over `hashes` pairs two equal nodes at some level (ycash6
+/// `ComputeMerkleRoot`'s `mutated`, the CVE-2012-2459 flag).
+#[cfg(feature = "ycash")]
+pub(crate) fn merkle_mutated(hashes: &[transaction::Hash]) -> bool {
+    use std::io::Write;
+    let mut level: Vec<[u8; 32]> = hashes.iter().map(|h| h.0).collect();
+    let mut mutated = false;
+    while level.len() > 1 {
+        mutated |= level.chunks_exact(2).any(|pair| pair[0] == pair[1]);
+        level = level
+            .chunks(2)
+            .map(|pair| {
+                let mut w = zakura_chain::serialization::sha256d::Writer::default();
+                for node in [pair.first(), pair.last()].into_iter().flatten() {
+                    w.write_all(node).expect("hashing never fails");
+                }
+                w.finish()
+            })
+            .collect();
+    }
+    mutated
+}
+
 /// Check Merkle root validity.
 ///
 /// `transaction_hashes` is a precomputed list of transaction hashes.
@@ -598,6 +621,23 @@ pub fn merkle_root_validity(
             actual: merkle_root,
             expected: block.header.merkle_root,
         });
+    }
+
+    // kogany: a tree that pairs two equal nodes has the root of another transaction list
+    // (`[c, x, t, t]` and `[c, x, t]`), so the same header names both. That body is refused
+    // as a body, before any rule that gives a verdict on the block hash, or a peer could
+    // have the honest block refused by serving the mutated form first.
+    //
+    // Four-part check (AGENTS.md rule 4): ycashd's `CheckBlock` reads the `mutated` flag of
+    // `ComputeMerkleRoot` and refuses with `bad-txns-duplicate`, `BodyCorruption::Possible`:
+    // the block is not marked failed and its body is fetched again (ycash6
+    // `src/main.cpp:6206-6210`, `src/consensus/merkle.cpp:65-80`). Zakura refuses every
+    // repeated txid below as `DuplicateTransaction`, a consensus verdict on the hash. So the
+    // adaptation is ycashd's flag, tested first, as its own error of the delivery class.
+    // Rung: no rule; the class of an existing refusal.
+    #[cfg(feature = "ycash")]
+    if merkle_mutated(transaction_hashes) {
+        return Err(BlockError::MutatedMerkleTree);
     }
 
     // Bitcoin's transaction Merkle trees are malleable, allowing blocks with

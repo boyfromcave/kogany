@@ -680,7 +680,7 @@ async fn preparation_rejects_invalid_merkle_content_before_caching() {
         (
             "duplicate transaction with a matching Merkle root",
             duplicate,
-            BlockError::DuplicateTransaction,
+            paired_duplicate_error(),
         ),
         (
             "wrong transaction network upgrade with a matching Merkle root",
@@ -2149,9 +2149,18 @@ fn merkle_root_validity_rejects_duplicate_transaction_hash() -> Result<(), Repor
     Arc::make_mut(&mut block.header).merkle_root = transaction_hashes.iter().cloned().collect();
 
     let result = check::merkle_root_validity(&network, &block, &transaction_hashes);
-    assert_eq!(result, Err(BlockError::DuplicateTransaction));
+    assert_eq!(result, Err(paired_duplicate_error()));
 
     Ok(())
+}
+
+/// The refusal of a repeated transaction that pairs two equal Merkle nodes: Zakura's
+/// duplicate check, and in a `ycash` build the mutated-tree refusal that runs before it.
+fn paired_duplicate_error() -> BlockError {
+    #[cfg(feature = "ycash")]
+    return BlockError::MutatedMerkleTree;
+    #[cfg(not(feature = "ycash"))]
+    BlockError::DuplicateTransaction
 }
 
 #[test]

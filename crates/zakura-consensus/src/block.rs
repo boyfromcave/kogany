@@ -192,6 +192,12 @@ impl VerifyBlockError {
                 BlockError::Transaction(error) => error.body_verification_class(),
                 BlockError::NoTransactions => consensus("block.no_transactions"),
                 BlockError::DuplicateTransaction => consensus("block.duplicate_transaction"),
+                // kogany: a mutated tree shares its root, and the block hash, with another
+                // transaction list: bad delivery, never a verdict on the hash.
+                #[cfg(feature = "ycash")]
+                BlockError::MutatedMerkleTree => BodyVerificationClass::PayloadMismatch(
+                    BodyCommitmentKind::TransactionMerkleRoot,
+                ),
                 BlockError::WrongTransactionConsensusBranchId => {
                     consensus("block.wrong_transaction_consensus_branch_id")
                 }

@@ -855,6 +855,13 @@ pub enum BlockError {
     #[error("block contains duplicate transactions")]
     DuplicateTransaction,
 
+    /// kogany: the transaction Merkle tree pairs two equal nodes (CVE-2012-2459), so another
+    /// transaction list has the same root and the same block hash. The body is at fault, never
+    /// the block hash (ycashd `bad-txns-duplicate`, `BodyCorruption::Possible`).
+    #[cfg(feature = "ycash")]
+    #[error("block's transaction Merkle tree pairs two equal nodes")]
+    MutatedMerkleTree,
+
     #[error("block {0:?} is already in present in the state {1:?}")]
     AlreadyInChain(zakura_chain::block::Hash, zakura_state::KnownBlock),
 
@@ -949,6 +956,9 @@ impl BlockError {
             | WrongTransactionConsensusBranchId
             | TooManyTransparentSignatureOperations { .. } => 100,
             Transaction(err) => err.mempool_misbehavior_score(),
+            // kogany: a mutated body is its supplier's, as a body off its Merkle root.
+            #[cfg(feature = "ycash")]
+            MutatedMerkleTree => 100,
             _other => 0,
         }
     }
