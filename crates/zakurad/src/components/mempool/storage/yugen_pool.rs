@@ -109,19 +109,17 @@ pub fn admit<'a>(
     tx: &Transaction,
     pooled: impl Iterator<Item = &'a Transaction>,
 ) -> Result<Vec<transaction::Hash>, YugenPoolConflict> {
-    let pooled: Vec<(&Transaction, Parts)> = pooled
-        .filter_map(|p| parts(p).map(|parts| (p, parts)))
-        .collect();
+    // Every pooled transaction, Yugen or not: a bundle's deposit coin may be spent by a plain
+    // pooled transaction (ycashd `pool.spenderOf`, which reads every pooled input).
+    let pooled: Vec<(&Transaction, Option<Parts>)> = pooled.map(|p| (p, parts(p))).collect();
     let candidate = parts(tx);
-    if pooled.is_empty() {
-        return Ok(Vec::new());
-    }
     // §15.5: a coin a pooled bundle's deposit spends is not spent by another transaction.
     let inputs: HashSet<transparent::OutPoint> =
         tx.inputs().iter().filter_map(|i| i.outpoint()).collect();
     if pooled
         .iter()
-        .any(|(_, p)| p.deposits.iter().any(|d| inputs.contains(d)))
+        .filter_map(|(_, p)| p.as_ref())
+        .any(|p| p.deposits.iter().any(|d| inputs.contains(d)))
     {
         return Err(YugenPoolConflict::DepositInMempool);
     }
@@ -137,6 +135,7 @@ pub fn admit<'a>(
     };
     for nf in candidate.transfers.iter().flat_map(|t| t.nf.iter()) {
         for (p, parts) in &pooled {
+            let Some(parts) = parts else { continue };
             if !parts.transfers.iter().any(|t| t.nf.contains(nf)) {
                 continue;
             }
@@ -147,18 +146,21 @@ pub fn admit<'a>(
             }
         }
     }
-    // A bundle's deposit coins: not spent in the pool, except by a leaf it supersedes.
+    // A bundle's deposit coins: not spent in the pool by any transaction, except by a leaf it
+    // supersedes (ycashd `CheckMempoolTx`: `spenderOf(p)` not covered, or `yugenDepositTx(p)`).
     for deposit in &candidate.deposits {
         for (p, parts) in &pooled {
-            if parts.deposits.contains(deposit) {
+            if parts
+                .as_ref()
+                .is_some_and(|parts| parts.deposits.contains(deposit))
+            {
                 return Err(YugenPoolConflict::DepositInMempool);
             }
             let spends = p.inputs().iter().any(|i| i.outpoint() == Some(*deposit));
             if spends {
-                if covers(&candidate.transfers, parts) {
-                    supersede(p);
-                } else {
-                    return Err(YugenPoolConflict::DepositInMempool);
+                match parts {
+                    Some(parts) if covers(&candidate.transfers, parts) => supersede(p),
+                    _ => return Err(YugenPoolConflict::DepositInMempool),
                 }
             }
         }
@@ -210,6 +212,56 @@ mod tests {
             Err(YugenPoolConflict::NullifierInMempool)
         );
         assert_eq!(admit(&leaf, std::iter::empty()), Ok(Vec::new()));
+    }
+
+    /// Review M-1: a bundle's deposit coin and a pooled spend of it conflict in both directions,
+    /// whether the spender is a Yugen transaction or a plain one (ycashd `spenderOf` reads the
+    /// inputs of every pooled transaction).
+    #[test]
+    fn a_deposit_coin_spent_by_a_plain_pooled_transaction_is_a_conflict() {
+        let bundle = vector("bundle-records");
+        let deposits = parts(&bundle).expect("a bundle").deposits;
+        assert!(!deposits.is_empty());
+        // A plain transaction (the leaf vector without its Yugen field) spending that coin.
+        let plain_spending = |outpoint: transparent::OutPoint| {
+            let mut tx = vector("leaf-deposit");
+            if let Transaction::V4 { inputs, yugen, .. } = &mut tx {
+                *yugen = None;
+                match inputs.first_mut() {
+                    Some(transparent::Input::PrevOut { outpoint: o, .. }) => *o = outpoint,
+                    _ => panic!("the vector has a transparent input"),
+                }
+            }
+            assert!(tx.yugen().is_none());
+            tx
+        };
+        let spender = plain_spending(deposits[0]);
+        assert_eq!(
+            admit(&bundle, std::iter::once(&spender)),
+            Err(YugenPoolConflict::DepositInMempool)
+        );
+        assert_eq!(
+            admit(&spender, std::iter::once(&bundle)),
+            Err(YugenPoolConflict::DepositInMempool)
+        );
+        // A plain transaction spending another coin conflicts with nothing.
+        let other = plain_spending(transparent::OutPoint {
+            hash: transaction::Hash([0x77; 32]),
+            index: 3,
+        });
+        assert_eq!(admit(&bundle, std::iter::once(&other)), Ok(Vec::new()));
+        assert_eq!(admit(&other, std::iter::once(&bundle)), Ok(Vec::new()));
+        // A Yugen leaf spending the coin that the bundle does not carry: a conflict too.
+        let mut leaf = vector("leaf-deposit");
+        if let Transaction::V4 { inputs, .. } = &mut leaf {
+            if let Some(transparent::Input::PrevOut { outpoint, .. }) = inputs.first_mut() {
+                *outpoint = deposits[0];
+            }
+        }
+        assert_eq!(
+            admit(&bundle, std::iter::once(&leaf)),
+            Err(YugenPoolConflict::DepositInMempool)
+        );
     }
 
     /// ycash6 `yugen_bundle_supersede.py`'s rule: a bundle carrying a pooled leaf's transfer

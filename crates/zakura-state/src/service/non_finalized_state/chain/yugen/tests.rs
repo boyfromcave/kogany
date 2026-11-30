@@ -1949,6 +1949,82 @@ fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out(
     assert!(got.left_out.is_empty());
 }
 
+/// Review M-1 (template): the trial runs over every template transaction, in order, so a plain
+/// transaction's inputs count as in the block. A plain transaction before a bundle that spends
+/// a coin the bundle's deposit names makes that deposit an S2 skip (its fee is withheld); one
+/// after the bundle may not spend a coin the deposit took, and the trial names it.
+#[test]
+fn the_template_trial_sees_the_inputs_of_plain_transactions() {
+    use crate::service::yugen::template_trial_over;
+    use zakura_chain::block::{YugenProofEntry, YugenSidecar};
+
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle, coins) = bundle_records(&chain, &empty, h, 0xd1);
+    let view = ChainYugenView {
+        chain: &chain,
+        db: &empty,
+    };
+    let pool_tip = view.tip().expect("active");
+    let parent_root = view.block_record(Height(h - 1)).map(|r| r.root_after);
+    let trial = |txs: &[Arc<Transaction>]| {
+        template_trial_over(
+            &network,
+            &view,
+            &coins,
+            Some(&pool_tip),
+            parent_root,
+            (Height(h - 1), hash_at(h - 1, 3)),
+            txs,
+            YugenSidecar {
+                entries: vec![YugenProofEntry {
+                    txid: bundle.hash(),
+                    proofs: vec![vec![1], vec![2]],
+                }],
+            },
+        )
+    };
+    // A plain transaction (no Yugen field) spending the deposit's second coin.
+    let plain = {
+        let mut tx = (*spender(coin_outpoint(2), 0xd2, h)).clone();
+        if let Transaction::V4 { yugen, .. } = &mut tx {
+            *yugen = None;
+        }
+        assert!(!tx.is_yugen());
+        Arc::new(tx)
+    };
+
+    // Before the bundle: the coin is spent where the bundle stands, the deposit is skipped.
+    let (_, withheld, by_tx) = trial(&[plain.clone(), bundle.clone()]).expect("passes");
+    assert_eq!(withheld, 100_000);
+    assert_eq!(by_tx, vec![(bundle.hash(), 100_000)]);
+    // After the bundle: the deposit took the coin; the plain transaction is named.
+    assert_eq!(
+        trial(&[bundle.clone(), plain.clone()]),
+        Err((
+            "bad-txns-inputs-missingorspent".to_owned(),
+            Some(plain.hash())
+        ))
+    );
+    // A plain transaction spending another coin changes nothing: the deposit applies, and
+    // the trial goes on to the deposit's script check (the vector's inputs are not signed
+    // for these coins).
+    let unrelated = {
+        let mut tx = (*spender(coin_outpoint(9), 0xd3, h)).clone();
+        if let Transaction::V4 { yugen, .. } = &mut tx {
+            *yugen = None;
+        }
+        Arc::new(tx)
+    };
+    assert_eq!(
+        trial(&[unrelated, bundle.clone()]),
+        Err(("bad-yugen-bundle-deposit-script".to_owned(), None))
+    );
+}
+
 /// §15.6 rule B1b (SPEC-234; ycash6 `Yugen.BundleMinedOnce`): a bundle transaction is mined at
 /// most once. Without the rule the second copy of a bundle whose deposit the first block
 /// skipped would apply that deposit (its other transfers are S1 skips, not failures); with it

@@ -444,7 +444,9 @@ pub(crate) fn template_tail_with(
     ) -> Result<TrialTail, TrialFailure>,
 ) -> Result<YugenTemplateTail, String> {
     let mut kept: Vec<_> = transactions.to_vec();
-    let yugen_count = kept.iter().filter(|tx| tx.is_yugen()).count();
+    // A verdict names a transaction of the trial, Yugen or not (a plain one that spends a
+    // coin a bundle's deposit took); each is named at most once.
+    let named_max = kept.len();
     let mut left_out = Vec::new();
     let mut tries = 0usize;
     loop {
@@ -471,7 +473,7 @@ pub(crate) fn template_tail_with(
             return Err(reason);
         }
         let drop: Vec<_> = match refused {
-            Some(txid) if tries < yugen_count => vec![txid],
+            Some(txid) if tries < named_max => vec![txid],
             _ => kept
                 .iter()
                 .filter(|tx| tx.is_yugen())
@@ -579,28 +581,27 @@ pub(crate) fn template_trial_over(
     proofs: zakura_chain::block::YugenSidecar,
 ) -> Result<TrialTail, TrialFailure> {
     use crate::service::finalized_state::yugen::{transactions_transition, TransitionError};
-    let yugen: Vec<_> = transactions
-        .iter()
-        .filter(|tx| tx.is_yugen())
-        .cloned()
-        .collect();
     let Some(activation) = network.yugen_activation_height() else {
         return Ok((Vec::new(), 0, Vec::new()));
     };
     let Ok(height) = tip.0.next() else {
         return Ok((Vec::new(), 0, Vec::new()));
     };
-    if yugen.is_empty() || height < activation {
+    if !transactions.iter().any(|tx| tx.is_yugen()) || height < activation {
         return Ok((Vec::new(), 0, Vec::new()));
     }
-    let txids: Vec<_> = yugen.iter().map(|tx| tx.hash()).collect();
+    // Every template transaction, in template order, Yugen or not: a plain transaction's
+    // inputs decide a later bundle's deposits (S2) and may not spend a coin an earlier
+    // bundle's deposit took, exactly as in the block (ycashd `TestBlockValidity` over the
+    // assembled block).
+    let txids: Vec<_> = transactions.iter().map(|tx| tx.hash()).collect();
     let transition = match transactions_transition(
         network,
         view,
         coins,
         pool_tip,
         parent_root,
-        &yugen,
+        transactions,
         height,
         block::Hash([0; 32]),
         &txids,
@@ -625,7 +626,7 @@ pub(crate) fn template_trial_over(
         .filter(|b| b.skipped_fees > 0)
         .map(|b| (b.txid, b.skipped_fees))
         .collect();
-    // The trial block: the template's Yugen transactions and their sidecar, no coinbase.
+    // The trial block: the template's transactions and their sidecar, no coinbase.
     let header = block::Header {
         version: 4,
         previous_block_hash: tip.1,
@@ -640,7 +641,7 @@ pub(crate) fn template_trial_over(
     };
     let trial = zakura_chain::block::Block {
         header: Arc::new(header),
-        transactions: yugen,
+        transactions: transactions.to_vec(),
         yugen_proofs: proofs,
     };
     crate::service::check::yugen::bundle_masked_rules_and_run(
