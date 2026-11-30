@@ -813,6 +813,20 @@ fn block_reasons_are_bip22_strings() {
     );
 }
 
+/// KY-36: a block on a parent in no chain (an `invalidateblock`ed one) is `bad-prevblk`, as
+/// ycashd's `AcceptBlockHeader` answers it (ycash6 `src/main.cpp:6487`), not `rejected`.
+#[test]
+fn a_block_on_an_invalidated_parent_is_bad_prevblk() {
+    let error = RouterError::Block {
+        source: Box::new(VerifyBlockError::Commit(
+            CommitBlockError::ValidateContextError(Box::new(
+                ValidateContextError::not_ready_to_be_committed_for_test(),
+            )),
+        )),
+    };
+    assert_eq!(block_reject(&error), "bad-prevblk");
+}
+
 /// beta3 R3 (decision note `reorg-parity.md` T2): the three contextual header reasons are
 /// ycashd's (ycash6 `src/main.cpp:6132, 6140, 6153`). zakura-header-chain checks the target
 /// before the two time rules under `ycash`, so a block wrong in both answers `bad-diffbits`.

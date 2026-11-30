@@ -446,6 +446,10 @@ pub fn context_reject(error: &ValidateContextError, context: Context) -> CxxReje
         E::TimeTooLate { .. } => CxxReject::invalid("time-too-far-ahead-of-mtp"),
         E::InvalidDifficultyThreshold { .. } => CxxReject::invalid("bad-diffbits"),
         E::OrphanedBlock { .. } | E::NonSequentialBlock { .. } => CxxReject::invalid("bad-prevblk"),
+        // KY-36: a block whose parent is in no chain (an `invalidateblock`ed parent among them):
+        // ycashd's `AcceptBlockHeader` answers `bad-prevblk` both for a failed and for an
+        // unknown previous block (ycash6 `src/main.cpp:6477,6487`).
+        E::NotReadyToBeCommitted { .. } if !mempool => CxxReject::invalid("bad-prevblk"),
         // BIP 22 "duplicate-invalid": a block already known to be invalid.
         E::BlockPreviouslyInvalidated { .. }
         | E::InvalidAncestorBlock { .. }

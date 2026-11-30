@@ -1043,6 +1043,13 @@ impl ValidateContextError {
         }
     }
 
+    /// kogany (Yugen M5, KY-36): a block whose parent is in no chain, for tests outside this
+    /// crate (the variant is `#[non_exhaustive]`).
+    #[cfg(any(test, feature = "proptest-impl"))]
+    pub fn not_ready_to_be_committed_for_test() -> Self {
+        Self::NotReadyToBeCommitted
+    }
+
     /// kogany (beta3 R3): the three contextual header verdicts, target first as the Ycash build
     /// checks them, for tests outside this crate (the variants are `#[non_exhaustive]`;
     /// `service::check` builds them in this crate).
