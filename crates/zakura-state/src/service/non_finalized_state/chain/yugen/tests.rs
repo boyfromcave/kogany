@@ -1555,3 +1555,69 @@ fn a_bundle_is_mined_at_most_once() {
         None
     );
 }
+
+/// A chain view that counts the block records read.
+struct CountingView<'a>(ChainYugenView<'a>, std::cell::Cell<usize>);
+
+impl kogany_yugen::state::PoolRead for CountingView<'_> {
+    fn nullifier_height(&self, nf: &kogany_yugen::state::Nullifier) -> Option<u32> {
+        self.0.nullifier_height(nf)
+    }
+}
+
+impl crate::service::finalized_state::yugen::YugenChainRead for CountingView<'_> {
+    fn record(&self, height: Height) -> Option<kogany_yugen::state::BlockRecord> {
+        self.1.set(self.1.get() + 1);
+        self.0.block_record(height)
+    }
+}
+
+/// Rule B1b's cost: the records of the window (at most 95, here the 40 blocks from the
+/// activation height) are read once a block, at its first bundle, not once a bundle; a block
+/// without a bundle reads none of them.
+#[test]
+fn rule_b1b_reads_its_window_once_a_block() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (chain, h) = chain_for_bundles(&network, &empty);
+    let (first, coins) = bundle_records(&chain, &empty, h, 0xb1);
+    let (second, _) = bundle_records(&chain, &empty, h, 0xb2);
+    let window = usize::try_from(h - ACTIVATION).unwrap();
+    assert!(window <= 95);
+    let reads = |txs: Vec<Arc<Transaction>>| {
+        let block = block_of(txs);
+        let view = CountingView(
+            ChainYugenView {
+                chain: &chain,
+                db: &empty,
+            },
+            0.into(),
+        );
+        let parent = view.0.tip();
+        let parent_root = parent
+            .as_ref()
+            .and_then(|p| view.0.block_record(Height(p.height)).map(|r| r.root_after));
+        block_transition(
+            &network,
+            &view,
+            &coins,
+            parent.as_ref(),
+            parent_root,
+            &block,
+            Height(h),
+            hash_at(h, 3),
+            &hashes(&block),
+            true,
+        )
+        .expect("the block connects");
+        view.1.get()
+    };
+    let none = reads(vec![leaf("leaf-plain", 900, h)]);
+    let one = reads(vec![first.clone()]);
+    let two = reads(vec![first, second]);
+    assert!(none < window, "{none}");
+    assert!(one >= window && one < window + 8, "{one}");
+    assert!(two - one < 8, "{one} {two}");
+}

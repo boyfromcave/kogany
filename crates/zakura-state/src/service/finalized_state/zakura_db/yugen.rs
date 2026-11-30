@@ -17,7 +17,7 @@
 //! | `yugen_commitment` | position (BE64; cm* at 0) | commitment |
 //! | `yugen_proofs` | block hash | the block's proof sidecar (wire form) |
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kogany_yugen::{
     bundle::{
@@ -198,6 +198,7 @@ fn connect_bundle(
     txid: transaction::Hash,
     tx_index: usize,
     height: Height,
+    mined_below: &mut Option<HashMap<[u8; 32], u32>>,
     activation: Height,
     earlier_in_block: bool,
 ) -> Result<BundleCoins, BundleApplyError> {
@@ -205,12 +206,22 @@ fn connect_bundle(
     // §15.6 rule B1b (SPEC-234): a bundle transaction is mined at most once, tested before
     // anything of the bundle is decided. A block's record lists its bundles' txids with their
     // masks (B9); a transaction with a bundle's txid is that bundle; heights below Yugen's
-    // activation hold no bundle.
+    // activation hold no bundle. The records of the window are read once a block, at its first
+    // bundle (ycash6 reads them from memory, `MinedWithin`).
+    let mined_below = mined_below.get_or_insert_with(|| {
+        let lowest = height
+            .0
+            .saturating_sub(kogany_yugen::bundle::BUNDLE_ONCE_WINDOW)
+            .max(activation.0);
+        (lowest..height.0)
+            .flat_map(|h| {
+                let masks = view.record(Height(h)).map(|r| r.masks).unwrap_or_default();
+                masks.into_iter().map(move |(id, _)| (id, h))
+            })
+            .collect()
+    });
     kogany_yugen::bundle::check_once(height.0, earlier_in_block, |h| {
-        h >= activation.0
-            && view
-                .record(Height(h))
-                .is_some_and(|r| r.masks.iter().any(|(id, _)| *id == txid.0))
+        mined_below.get(&txid.0) == Some(&h)
     })?;
     let cap = t.cap();
     let at = AtBundle {
@@ -359,6 +370,8 @@ pub(crate) fn transactions_transition(
     let mut out = BlockTransition::default();
     let mut spent_in_block: HashSet<transparent::OutPoint> = HashSet::new();
     let mut deposited: HashSet<transparent::OutPoint> = HashSet::new();
+    // Rule B1b's window: the bundle txids of the 95 blocks below, read at the first bundle.
+    let mut mined_below: Option<HashMap<[u8; 32], u32>> = None;
     for (tx_index, (tx, txid)) in transactions.iter().zip(transaction_hashes).enumerate() {
         let inputs = tx.inputs().iter().filter_map(|input| input.outpoint());
         for outpoint in inputs {
@@ -381,6 +394,7 @@ pub(crate) fn transactions_transition(
                 *txid,
                 tx_index,
                 height,
+                &mut mined_below,
                 activation,
                 transaction_hashes
                     .get(..tx_index)
