@@ -717,10 +717,17 @@ pub(crate) fn stale_over(
     // §13.3.2: after a reorganisation the pool may no longer hold what the transaction takes.
     let debit = pool_debit(&transfers);
     let after = balance.saturating_sub(debit);
-    let is_bundle = tx.yugen().is_some_and(|f| f.is_bundle());
+    // §13.3.6: a deposit (value balance below 0, whatever its fee) that would take the pool
+    // above the cap of the next height, the transaction's transfers taken in order from the
+    // pool balance at the tip: a leaf's makes the block invalid, a bundle's would be skipped
+    // (S3), so neither is kept (ycash6 `StaleInPool`, review M-2).
     let cap = network.yugen_pool_cap(next_height);
-    if !is_bundle && debit < 0 && after > cap {
-        return true;
+    let mut running = balance;
+    for t in &transfers {
+        running = running.saturating_sub(pool_debit(std::slice::from_ref(t)));
+        if t.value_balance < 0 && running > cap {
+            return true;
+        }
     }
     !(0..=kogany_yugen::params::MAX_MONEY).contains(&after)
 }
