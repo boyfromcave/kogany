@@ -152,6 +152,60 @@ impl GetBlockchainInfoBalance {
             })
             .expect("at least one pool")
     }
+
+    /// kogany (Yugen M5, KY-38; ycash6 `44043d669`): ycash6's `chainSupply`, the chain total
+    /// supply `S = T + Sprout + Sapling + Orchard + B` (`nChainTotalSupply`; ZIP 209 with the
+    /// Yugen pool), with the block's change `ΔS` (`nChainSupplyDelta`) when `delta` is given
+    /// (`getblock`). kogany's chain value pools move by coins alone (a Yugen transfer's
+    /// transparent inputs and outputs, a bundle's applied deposits and record outputs), so the
+    /// Yugen pool balance `B` is the one term they lack; the canary reserve `Rc` is outside `S`
+    /// on both lines, and so are a skipped bundled transfer's fee (it pays nothing) and the
+    /// withheld fees (they leave the supply as an unclaimed coinbase amount does).
+    ///
+    /// `yugen` is the block's `yugen` entry of `valuePools`, `yugen_active` whether Yugen is
+    /// active at the block. Below the activation `B` is 0. Where Yugen is active and `B` is not
+    /// known here (the block's record not on the best chain), the stock pools' sum is written
+    /// with `monitored` false and no delta, never as `S`.
+    pub fn ycash_chain_supply(
+        value_balance: ValueBalance<NonNegative>,
+        delta: Option<ValueBalance<NegativeAllowed>>,
+        yugen: Option<&YugenValuePool>,
+        yugen_active: bool,
+    ) -> Self {
+        let stock = Self::chain_supply(value_balance);
+        let (balance, balance_delta) = match yugen {
+            Some(pool) if pool.monitored() => (
+                pool.chain_value_zat().map(|b| b.zatoshis()),
+                pool.value_delta_zat().map(|d| d.zatoshis()),
+            ),
+            _ if !yugen_active => (Some(0), Some(0)),
+            _ => (None, None),
+        };
+        let unknown = || Self {
+            monitored: false,
+            ..stock.clone()
+        };
+        let Some(amount) = balance
+            .and_then(|b| stock.chain_value_zat.zatoshis().checked_add(b))
+            .and_then(|s| Amount::<NonNegative>::try_from(s).ok())
+        else {
+            return unknown();
+        };
+        let delta = delta.and_then(|d| {
+            [
+                d.transparent_amount(),
+                d.sprout_amount(),
+                d.sapling_amount(),
+                d.orchard_amount(),
+                d.deferred_amount(),
+                d.ironwood_amount(),
+            ]
+            .into_iter()
+            .try_fold(balance_delta?, |sum, a| sum.checked_add(a.zatoshis()))
+            .and_then(|s| Amount::<NegativeAllowed>::try_from(s).ok())
+        });
+        Self::new_internal("", amount, delta)
+    }
 }
 
 /// kogany (Yugen M5, Y11): ycash6's `yugen` entry of `valuePools` (`PushYugenPool`,
@@ -256,5 +310,64 @@ mod tests {
         let json = serde_json::to_value(GetBlockchainInfoBalance::sprout(Amount::zero(), None))
             .expect("a balance serializes");
         assert_eq!(json["monitored"], serde_json::json!(true));
+    }
+
+    fn transparent(zat: i64) -> ValueBalance<NonNegative> {
+        ValueBalance::from_transparent_amount(Amount::try_from(zat).unwrap())
+    }
+
+    fn transparent_delta(zat: i64) -> ValueBalance<NegativeAllowed> {
+        ValueBalance::from_transparent_amount(Amount::try_from(zat).unwrap())
+    }
+
+    /// kogany (Yugen M5, KY-38; ycash6 `44043d669`): `chainSupply` is the stock pools plus the
+    /// Yugen pool `B`, and in `getblock` its delta is theirs plus `B`'s; below the activation
+    /// `B` is 0; above it an unknown `B` is not written as `S` (`monitored` false, no delta).
+    #[test]
+    fn the_chain_supply_counts_the_yugen_pool() {
+        let pools = transparent(1_000_000);
+        let delta = transparent_delta(-150_000_000);
+        // A deposit block: `B` from 0 to 149,744,400 (the deposit less its fee).
+        let b = YugenValuePool::from_balances(0, 149_744_400, true);
+        let s = GetBlockchainInfoBalance::ycash_chain_supply(pools, Some(delta), Some(&b), true);
+        assert!(s.monitored());
+        assert_eq!(s.chain_value_zat().zatoshis(), 1_000_000 + 149_744_400);
+        assert_eq!(
+            s.value_delta_zat().map(|d| d.zatoshis()),
+            Some(-150_000_000 + 149_744_400)
+        );
+        // `getblockchaininfo`: no delta.
+        let tip = YugenValuePool::from_balances(0, 149_744_400, false);
+        let s = GetBlockchainInfoBalance::ycash_chain_supply(pools, None, Some(&tip), true);
+        assert_eq!(s.chain_value_zat().zatoshis(), 1_000_000 + 149_744_400);
+        assert_eq!(s.value_delta_zat(), None);
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json.get("id").is_none() && json.get("valueDelta").is_none());
+        // Below the activation (ycash6 writes the `yugen` entry unmonitored): `B` = 0.
+        let below = YugenValuePool::unknown();
+        let s =
+            GetBlockchainInfoBalance::ycash_chain_supply(pools, Some(delta), Some(&below), false);
+        assert!(s.monitored());
+        assert_eq!(s.chain_value_zat().zatoshis(), 1_000_000);
+        assert_eq!(
+            s.value_delta_zat().map(|d| d.zatoshis()),
+            Some(-150_000_000)
+        );
+        // No Yugen height (or a build without Yugen): the stock sum.
+        let s = GetBlockchainInfoBalance::ycash_chain_supply(pools, Some(delta), None, false);
+        assert_eq!(
+            s,
+            GetBlockchainInfoBalance::new_internal(
+                "",
+                pools.transparent_amount(),
+                Some(delta.transparent_amount())
+            )
+        );
+        // Active and unknown: the stock sum, unmonitored, no delta.
+        let s =
+            GetBlockchainInfoBalance::ycash_chain_supply(pools, Some(delta), Some(&below), true);
+        assert!(!s.monitored());
+        assert_eq!(s.chain_value_zat().zatoshis(), 1_000_000);
+        assert_eq!(s.value_delta_zat(), None);
     }
 }

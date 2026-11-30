@@ -2526,6 +2526,17 @@ where
         .await;
         #[cfg(not(feature = "yugen"))]
         let yugen_pool = None;
+        // kogany (Yugen M5, KY-38): ycash6's `chainSupply` counts the Yugen pool `B`
+        // (`44043d669`, ZIP 209 with Yugen).
+        #[cfg(feature = "ycash")]
+        let chain_supply = GetBlockchainInfoBalance::ycash_chain_supply(
+            value_balance,
+            None,
+            yugen_pool.as_ref(),
+            yugen_active_at(network, tip_height),
+        );
+        #[cfg(not(feature = "ycash"))]
+        let chain_supply = GetBlockchainInfoBalance::chain_supply(value_balance);
 
         let response = GetBlockchainInfoResponse {
             #[cfg(not(feature = "ycash"))]
@@ -2537,7 +2548,7 @@ where
             blocks: tip_height,
             best_block_hash: tip_hash,
             estimated_height,
-            chain_supply: GetBlockchainInfoBalance::chain_supply(value_balance),
+            chain_supply,
             value_pools: BlockchainValuePoolBalances::from(GetBlockchainInfoBalance::value_pools(
                 value_balance,
                 None,
@@ -3077,17 +3088,43 @@ where
                 tx
             };
 
+            // kogany (Yugen M5, Y11): ycash6's `yugen` pool entry for this block, with its delta.
+            #[cfg(feature = "yugen")]
+            let yugen_pool = types::ycash::yugen_value_pool(
+                self.read_state.clone(),
+                &network,
+                height,
+                hash,
+                true,
+            )
+            .await;
+            #[cfg(not(feature = "yugen"))]
+            let yugen_pool = None;
+
+            // kogany (Yugen M5, KY-38): the chain supply's change over the block, the Yugen pool
+            // `B` included (ycash6 `nChainSupplyDelta`, `44043d669`). It counts only when both
+            // sides are known: an unknown parent's pools are not zero.
+            #[cfg(feature = "ycash")]
+            let pools_delta = if prev_block_info_known || height == Height(0) {
+                delta
+            } else {
+                None
+            };
+            #[cfg(feature = "ycash")]
+            let supply_delta = types::ycash_inputs::with_yugen_delta(
+                pools_delta,
+                yugen_pool.as_ref(),
+                yugen_active_at(&network, height),
+            );
+
             // Ycash (beta3 item 6): ycashd's `blockfee` with `rpc.insight_explorer` on, from the
             // pool change and the coinbase (verbosity 2: the block read above; verbosity 1: one
             // transaction read). The pool change counts only when both sides are known: an
-            // unknown parent's pools are not zero. Missing data gives no field.
+            // unknown parent's pools are not zero. Missing data gives no field. kogany (Yugen
+            // M5, KY-38): the change includes `B`'s, which a Yugen transfer's fee leaves.
             #[cfg(feature = "ycash")]
             let block_fee = if self.ycash_insight.enabled() {
-                let fee_delta = if prev_block_info_known || height == Height(0) {
-                    delta
-                } else {
-                    None
-                };
+                let fee_delta = supply_delta;
                 let coinbase = match (&ycash_block, tx.first()) {
                     _ if height == Height(0) || fee_delta.is_none() => None,
                     (Some(block), _) => block.transactions.first().cloned(),
@@ -3111,19 +3148,6 @@ where
                 None
             };
 
-            // kogany (Yugen M5, Y11): ycash6's `yugen` pool entry for this block, with its delta.
-            #[cfg(feature = "yugen")]
-            let yugen_pool = types::ycash::yugen_value_pool(
-                self.read_state.clone(),
-                &network,
-                height,
-                hash,
-                true,
-            )
-            .await;
-            #[cfg(not(feature = "yugen"))]
-            let yugen_pool = None;
-
             Ok(GetBlockResponse::Object(Box::new(BlockObject {
                 hash,
                 confirmations,
@@ -3138,6 +3162,16 @@ where
                 n_tx: tx.len(),
                 tx,
                 trees,
+                #[cfg(feature = "ycash")]
+                chain_supply: block_info.as_ref().map(|d| {
+                    GetBlockchainInfoBalance::ycash_chain_supply(
+                        *d.value_pools(),
+                        pools_delta,
+                        yugen_pool.as_ref(),
+                        yugen_active_at(&network, height),
+                    )
+                }),
+                #[cfg(not(feature = "ycash"))]
                 chain_supply: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
@@ -5595,6 +5629,18 @@ pub struct EndOfService {
     /// consumers are warned early when block times vary.
     #[getset(get_copy = "pub")]
     estimated_time: i64,
+}
+
+/// kogany (Yugen M5, KY-38): is Yugen active at `height` (always false without `yugen`)?
+#[cfg(feature = "ycash")]
+fn yugen_active_at(network: &Network, height: Height) -> bool {
+    #[cfg(feature = "yugen")]
+    return network.is_yugen_active(height);
+    #[cfg(not(feature = "yugen"))]
+    {
+        let _ = (network, height);
+        false
+    }
 }
 
 /// kogany (Yugen M5, Y10): a submitted block's bytes, with yolo's `proof_section` after the

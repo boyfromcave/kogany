@@ -496,6 +496,22 @@ async fn rpc_getdeprecationinfo_estimated_time_is_never_negative() {
     assert_eq!(end_of_service.estimated_time, 0);
 }
 
+/// A block's expected `chainSupply`: on a Ycash build ycash6's, with the block's change
+/// (kogany Yugen M5, KY-38; these networks have no Yugen height, so `B` is 0); upstream's,
+/// without it, otherwise.
+fn expected_chain_supply(
+    info: &BlockInfo,
+    delta: Option<ValueBalance<NegativeAllowed>>,
+) -> GetBlockchainInfoBalance {
+    #[cfg(feature = "ycash")]
+    return GetBlockchainInfoBalance::ycash_chain_supply(*info.value_pools(), delta, None, false);
+    #[cfg(not(feature = "ycash"))]
+    {
+        let _ = delta;
+        GetBlockchainInfoBalance::chain_supply(*info.value_pools())
+    }
+}
+
 // Helper function that returns the nonce, final sapling root and
 // block commitments of a given Block.
 async fn get_block_data(
@@ -732,9 +748,7 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
                 value_pools: block_info
                     .as_ref()
                     .map(|d| GetBlockchainInfoBalance::value_pools(*d.value_pools(), delta).into()),
@@ -813,9 +827,7 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
                 value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
                     *d.value_pools(),
                     delta
@@ -900,9 +912,7 @@ async fn rpc_getblock() {
             assert_eq!(solution, &Some(block.header.solution));
             assert_eq!(
                 *chain_supply,
-                block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools()))
+                block_info.as_ref().map(|d| expected_chain_supply(d, delta))
             );
             assert_eq!(
                 *value_pools,
@@ -1006,9 +1016,7 @@ async fn rpc_getblock() {
             assert_eq!(solution, &Some(block.header.solution));
             assert_eq!(
                 *chain_supply,
-                block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools()))
+                block_info.as_ref().map(|d| expected_chain_supply(d, delta))
             );
             assert_eq!(
                 *value_pools,
@@ -1108,9 +1116,7 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
                 value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
                     *d.value_pools(),
                     delta
@@ -1191,9 +1197,7 @@ async fn rpc_getblock() {
                 previous_block_hash: Some(block.header.previous_block_hash),
                 next_block_hash: blocks.get(i + 1).map(|b| b.hash()),
                 solution: Some(block.header.solution),
-                chain_supply: block_info
-                    .as_ref()
-                    .map(|d| GetBlockchainInfoBalance::chain_supply(*d.value_pools())),
+                chain_supply: block_info.as_ref().map(|d| expected_chain_supply(d, delta)),
                 value_pools: block_info.map(|d| GetBlockchainInfoBalance::value_pools(
                     *d.value_pools(),
                     delta

@@ -239,5 +239,25 @@ pub fn block_fee(
     Some(-sum.zatoshis())
 }
 
+/// kogany (Yugen M5, KY-38): the chain value pools' change over a block with the Yugen pool's
+/// in the transparent component, for a sum over the pools only (ycash6 `nChainSupplyDelta`
+/// and `nBlockFee`, `44043d669`). kogany's pools move by coins, so a Yugen transfer's fee,
+/// paid out of `B`, shows only in `B`'s change. `yugen` is the block's `yugen` entry of
+/// `valuePools` (with its delta), `yugen_active` whether Yugen is active at the block: below
+/// the activation `B` does not move; above it an unknown change gives `None`.
+pub fn with_yugen_delta(
+    delta: Option<ValueBalance<NegativeAllowed>>,
+    yugen: Option<&crate::methods::types::get_blockchain_info::YugenValuePool>,
+    yugen_active: bool,
+) -> Option<ValueBalance<NegativeAllowed>> {
+    let delta = delta?;
+    let b = match yugen {
+        _ if !yugen_active => return Some(delta),
+        Some(pool) if pool.monitored() => pool.value_delta_zat()?,
+        _ => return None,
+    };
+    (delta + ValueBalance::from_transparent_amount(b)).ok()
+}
+
 #[cfg(test)]
 mod tests;
