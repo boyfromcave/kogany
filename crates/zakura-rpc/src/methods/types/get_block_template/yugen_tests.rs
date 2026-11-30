@@ -288,7 +288,7 @@ fn the_template_filter_reserves_the_record_run_and_weighs_every_candidate() {
     put_proofs(1);
     let with = |reserved: u64| {
         let mut f = filter(Some(state(1_000_000, &[(&bundle, 0)])));
-        f.reserve_block_bytes(reserved);
+        f.reserve(reserved, 0);
         f
     };
 
@@ -310,6 +310,32 @@ fn the_template_filter_reserves_the_record_run_and_weighs_every_candidate() {
     let mut f = with(after - 1);
     assert!(f.keep(&bundle));
     assert!(f.keep(&plain));
+
+    // Sigops: the run's legacy sigops (1 for the P2PKH payee) are reserved against the
+    // block's 20,000 for the bundle and for every candidate after it.
+    let limit = zakura_consensus::MAX_BLOCK_SIGOPS;
+    let with_sigops = |sigops: u32| {
+        let mut f = filter(Some(state(1_000_000, &[(&bundle, 0)])));
+        f.reserve(1000, sigops);
+        f
+    };
+    let counting = VerifiedUnminedTx::new(
+        plain.transaction.clone(),
+        amount(100_000),
+        1,
+        0,
+        Arc::new(Vec::new()),
+    )
+    .expect("the test transaction pays the relay fee");
+    assert!(with_sigops(limit).keep(&counting), "no bundle, no reserve");
+    assert!(!with_sigops(limit).keep(&bundle), "no room for the run");
+    let mut f = with_sigops(limit - 1);
+    assert!(f.keep(&bundle));
+    assert!(f.keep(&plain), "a candidate without sigops fits");
+    assert!(!f.keep(&counting), "the run's sigop is reserved");
+    let mut f = with_sigops(limit - 2);
+    assert!(f.keep(&bundle));
+    assert!(f.keep(&counting));
 
     // W3: block bytes, the sidecar, the reserve and 50,000 bytes stay within 4,000,000 for a
     // candidate that is not Yugen's.

@@ -171,7 +171,10 @@ fn select_mempool_transactions_inner(
         if let Some(filter) = limits.filter.as_mut() {
             let reserved = MAX_BLOCK_BYTES
                 .saturating_sub(u64::try_from(limits.remaining_bytes).unwrap_or_default());
-            filter.reserve_block_bytes(reserved);
+            filter.reserve(
+                reserved,
+                MAX_BLOCK_SIGOPS.saturating_sub(limits.remaining_sigops),
+            );
         }
         // Ycash: ycashd's `-blockunpaidactionlimit`, no limit by default (`SIZE_MAX`,
         // `ycash6` at `65cb4ae0f`, `src/zip317.h:42`, `src/miner.cpp:304,685-702`), where

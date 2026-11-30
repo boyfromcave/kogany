@@ -358,6 +358,83 @@ mod tests {
         }
     }
 
+    /// The record run's outputs are coinbase outputs and count their legacy sigops against the
+    /// block's 20,000 as any output does (ycash6 `GetLegacySigOpCount` over every transaction
+    /// of the block, `src/main.cpp:3927, 6281`): 1 a P2PKH payee, 0 a P2SH or a post-quantum
+    /// one. A coinbase with a run of 150 P2PKH payees counts 150 more than without it, so a
+    /// block whose other transactions count 19,850 is at the limit and one more is over.
+    #[test]
+    fn the_coinbase_record_run_counts_its_sigops() {
+        use zakura_chain::transparent::{Input, Output, Script};
+        use zakura_script::Sigops;
+        let p2pkh = |i: u8| {
+            let mut s = vec![0x76, 0xa9, 0x14];
+            s.extend_from_slice(&[i; 20]);
+            s.extend_from_slice(&[0x88, 0xac]);
+            s
+        };
+        let mut p2sh = vec![0xa9, 0x14];
+        p2sh.extend_from_slice(&[7; 20]);
+        p2sh.push(0x87);
+        let mut pqpkh = vec![0x20];
+        pqpkh.extend_from_slice(&[7; 32]);
+        pqpkh.extend_from_slice(&[0x51, 0xc2]);
+        for (script, sigops) in [(p2pkh(1), 1), (p2sh.clone(), 0), (pqpkh.clone(), 0)] {
+            assert!(kogany_yugen::yugen_ref::bundle::payout_template_ok(&script));
+            assert_eq!(zakura_script::legacy_sigop_count(&script), sigops);
+        }
+        let coinbase = |run: &[Vec<u8>]| {
+            let output = |script: &[u8]| Output {
+                value: 1_000i64.try_into().expect("an amount"),
+                lock_script: Script::new(script),
+            };
+            let mut outputs = vec![output(&p2pkh(0))];
+            outputs.extend(run.iter().map(|s| output(s)));
+            Transaction::V4 {
+                inputs: vec![Input::Coinbase {
+                    height: block::Height(40),
+                    data: vec![0x51],
+                    sequence: u32::MAX,
+                }],
+                outputs,
+                lock_time: zakura_chain::transaction::LockTime::unlocked(),
+                expiry_height: block::Height(0),
+                joinsplit_data: None,
+                sapling_shielded_data: None,
+                yugen: None,
+            }
+        };
+        let mut run: Vec<_> = (1..=150).map(p2pkh).collect();
+        run.push(p2sh);
+        run.push(pqpkh);
+        let (plain, with_run) = (coinbase(&[]).sigops(), coinbase(&run).sigops());
+        assert_eq!((plain, with_run), (1, 151));
+        // The coinbase is no bundle: nothing is counted twice.
+        assert_eq!(record_output_sigops(&coinbase(&run)), 0);
+        let filler = crate::block::MAX_BLOCK_SIGOPS - with_run;
+        assert_eq!(filler, 19_849);
+        assert!(with_run + filler <= crate::block::MAX_BLOCK_SIGOPS);
+        assert!(with_run + filler + 1 > crate::block::MAX_BLOCK_SIGOPS);
+    }
+
+    /// A leaf deposit naming one outpoint twice in its inputs is refused by the stock
+    /// duplicate-input rule (ycashd `CheckTransactionWithoutProofVerification`,
+    /// `bad-txns-inputs-duplicate`, `src/main.cpp:1832-1838`), which both nodes run before
+    /// any Yugen rule; it never reaches SPEC-220's input sum.
+    #[test]
+    fn a_leaf_deposit_naming_an_outpoint_twice_is_a_duplicate_input() {
+        let mut tx = vector("leaf-deposit");
+        if let Transaction::V4 { inputs, .. } = &mut tx {
+            let first = inputs.first().expect("an input").clone();
+            inputs.push(first);
+        }
+        assert!(matches!(
+            crate::transaction::check::spend_conflicts(&tx),
+            Err(TransactionError::DuplicateTransparentSpend(_))
+        ));
+        assert!(crate::transaction::check::spend_conflicts(&vector("leaf-deposit")).is_ok());
+    }
+
     /// SPEC-220 (ycash6 `Yugen.LeafDepositInputsAreOutputsPlusDeposit`): a leaf deposit's
     /// inputs are exactly its outputs plus the deposit; one zatoshi either way is refused, DoS
     /// 100, a verdict. A withdrawal and a bundle are not this rule's.

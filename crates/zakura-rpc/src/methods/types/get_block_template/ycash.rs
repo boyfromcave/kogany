@@ -627,6 +627,10 @@ pub struct YugenFilter {
     proof_bytes: u64,
     /// `nYugenRunBytes`: the selected bundles' record run reserve.
     run_bytes: u64,
+    /// The template's sigops: those reserved before any candidate, and the kept candidates'.
+    block_sigops: u32,
+    /// The legacy sigops the selected bundles' record run may add to the coinbase.
+    run_sigops: u32,
     w5: u64,
     pool_debit: i64,
 }
@@ -649,8 +653,16 @@ pub struct YugenFilterState {
 struct YugenCounted {
     proof_bytes: u64,
     run_bytes: u64,
+    run_sigops: u32,
     bundle: bool,
     debit: i64,
+}
+
+/// The sigops of `tx` as the template's selection charges them (legacy, P2SH and ycashd's
+/// policy charge for `OP_CHECKPQSIG`).
+#[cfg(feature = "yugen")]
+fn template_sigops(tx: &VerifiedUnminedTx) -> u32 {
+    tx.block_sigop_count().saturating_add(pq_sigops(tx))
 }
 
 #[cfg(feature = "yugen")]
@@ -663,15 +675,18 @@ impl YugenFilter {
             block_size: 1000,
             proof_bytes: 0,
             run_bytes: 0,
+            block_sigops: 0,
+            run_sigops: 0,
             w5: 0,
             pool_debit: 0,
         }
     }
 
     /// The bytes the template reserves for its header, transaction count and coinbase before
-    /// any candidate, when more than ycashd's 1,000.
-    fn reserve_block_bytes(&mut self, reserved: u64) {
-        self.block_size = self.block_size.max(reserved);
+    /// any candidate, when more than ycashd's 1,000, and the coinbase's sigops.
+    fn reserve(&mut self, bytes: u64, sigops: u32) {
+        self.block_size = self.block_size.max(bytes);
+        self.block_sigops = sigops;
     }
 
     /// `TestForBlock`'s Yugen half: `None` leaves `tx` out, else what it adds to the counters.
@@ -681,13 +696,30 @@ impl YugenFilter {
         let size = tx.transaction.size() as u64;
         let field = transaction.yugen();
         let bundle = field.is_some_and(|f| f.is_bundle());
-        // ycashd `TxRunBytesMax`: the record run a bundle may add to the coinbase.
-        let run = match field {
-            Some(field) if bundle => kogany_yugen::bundle::run_bytes_max(
-                &kogany_yugen::bundle::decode(&field.transfer).ok()?,
-            ),
-            _ => 0,
+        // ycashd `TxRunBytesMax`: the record run a bundle may add to the coinbase, and the
+        // legacy sigops of that run, which count against the block's limit as any coinbase
+        // output's do (ycash6 `GetLegacySigOpCount` over the block, `src/main.cpp:3927, 6281`).
+        let (run, run_sigops) = match field {
+            Some(field) if bundle => {
+                let decoded = kogany_yugen::bundle::decode(&field.transfer).ok()?;
+                let sigops = decoded.tree.payees().iter().fold(0u32, |acc, script| {
+                    acc.saturating_add(zakura_script::legacy_sigop_count(script))
+                });
+                (kogany_yugen::bundle::run_bytes_max(&decoded), sigops)
+            }
+            _ => (0, 0),
         };
+        // The run's sigops are reserved for every candidate once a bundle is in or coming in.
+        if self.run_sigops.saturating_add(run_sigops) > 0
+            && self
+                .block_sigops
+                .saturating_add(template_sigops(tx))
+                .saturating_add(self.run_sigops)
+                .saturating_add(run_sigops)
+                > zakura_consensus::MAX_BLOCK_SIGOPS
+        {
+            return None;
+        }
         // W2: the reserve counts against the block size (ycashd `nBlockMaxSize`, the block
         // size limit less 1,000) for every candidate once a bundle is in or coming in.
         if self.run_bytes + run > 0
@@ -752,6 +784,7 @@ impl YugenFilter {
         Some(YugenCounted {
             proof_bytes: pb,
             run_bytes: run,
+            run_sigops,
             bundle,
             debit,
         })
@@ -763,6 +796,8 @@ impl YugenFilter {
         self.block_size += size;
         self.proof_bytes += counted.proof_bytes;
         self.run_bytes += counted.run_bytes;
+        self.block_sigops = self.block_sigops.saturating_add(template_sigops(tx));
+        self.run_sigops = self.run_sigops.saturating_add(counted.run_sigops);
         if counted.bundle {
             self.w5 += size + counted.proof_bytes;
         }
@@ -847,12 +882,13 @@ impl TemplateFilter {
         }
     }
 
-    /// kogany (Yugen, template policy): the bytes the template reserves before any candidate
-    /// (header, transaction count, coinbase), which the Yugen half's size tests start from.
+    /// kogany (Yugen, template policy): the bytes (header, transaction count, coinbase) and
+    /// the coinbase sigops the template reserves before any candidate, which the Yugen half's
+    /// size and sigop tests start from.
     #[cfg(feature = "yugen")]
-    pub fn reserve_block_bytes(&mut self, reserved: u64) {
+    pub fn reserve(&mut self, bytes: u64, sigops: u32) {
         if let Some(yugen) = self.yugen.as_mut() {
-            yugen.reserve_block_bytes(reserved);
+            yugen.reserve(bytes, sigops);
         }
     }
 
