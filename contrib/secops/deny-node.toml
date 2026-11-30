@@ -29,4 +29,11 @@ unknown-registry = "deny"
 unknown-git = "deny"
 # The Ycash developers' fork of zakura-core/common (K-2), which the root Cargo.toml
 # [patch.crates-io] pins by rev from W0-b on.
-allow-git = ["https://github.com/boyfromcave/zakura-common-ycash"]
+allow-git = [
+    "https://github.com/boyfromcave/zakura-common-ycash",
+    # The Yugen crates kogany-yugen links by exact rev (as in deny.toml; ycash6 PINS).
+    "https://github.com/boyfromcave/yugen-spec.git",
+    "https://github.com/boyfromcave/yugen-falcon.git",
+    "https://github.com/boyfromcave/yugen-proof-a.git",
+    "https://github.com/boyfromcave/yugen-proof-b2.git",
+]

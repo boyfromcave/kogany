@@ -365,6 +365,8 @@ fn vault_schedule_accept_refuse_table_equals_ycashd() {
     );
     // KY-34: Vault lends no height below it, so `vault` alone has no Sapling and is refused, as
     // ycashd refuses `-nuparams=6d5b7a31:10` alone; NU5 with Vault is refused there too.
+    // The feature-off build keeps Zakura's fill (Overwinter .. Canopy at 1), so it accepts that.
+    #[cfg(feature = "ycash")]
     assert!(testnet::Parameters::new_regtest(RegtestParameters::from(
         ConfiguredActivationHeights {
             vault: Some(10),

@@ -79,6 +79,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
+          components: clippy
           cache-key: kogany-tests-yugen
           cache-on-failure: true
           cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}

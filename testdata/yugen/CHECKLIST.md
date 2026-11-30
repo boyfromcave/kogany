@@ -115,4 +115,3 @@ column names where the decision is made; the "node" column says where it will be
 | `bad-yugen-bundle-anchor`, `-anchor-root` | `ApplyBlockInner` (B2), 100 | `Transition::apply_bundle`, 100; node: contextual | `state::tests::a_bundle_applies_its_decided_transfers` |
 | `yugen-bundle-coins: …` (mask length, S1 or S3 differs) | `ApplyBlockInner`, a state error | `BundleApplyError::State`, a node fault | same |
 | `bad-yugen-bundle-proofs-missing` (CP), `-proof-count` (CP), `-proof-unbound` (CP), `-proof`, `-deposit-script`, `-sidecar-entry` (CP) | `ApplyBlockInner`, as listed | B5 semantic (`verify_bundle_proofs`: `-proofs-missing` 10 CP, `-proof-count`/`-proof-too-long`/`-proof-unbound`/`-sidecar-entry` CP, `-proof` 100 when bound); `-deposit-script` contextual, 100 | `bundle_proofs_come_from_the_sidecar`, `deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask`, `deposit_inputs_sign_the_deposit_sighash_under_sighash_all_only` |
-
