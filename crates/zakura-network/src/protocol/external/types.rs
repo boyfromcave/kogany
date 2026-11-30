@@ -406,6 +406,11 @@ mod test {
         let network = Network::new_regtest(
             zakura_chain::parameters::testnet::ConfiguredActivationHeights {
                 vault: Some(10),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
                 ..Default::default()
             }
             .into(),
@@ -443,6 +448,11 @@ mod test {
             zakura_chain::parameters::testnet::ConfiguredActivationHeights {
                 vault: Some(16),
                 yugen: Some(32),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
                 ..Default::default()
             }
             .into(),

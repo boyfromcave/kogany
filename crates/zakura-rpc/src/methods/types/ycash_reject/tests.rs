@@ -64,6 +64,11 @@ fn bip68_error(sequence: u32) -> ValidateContextError {
     };
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(1),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }));
     let outpoint = transparent::OutPoint {

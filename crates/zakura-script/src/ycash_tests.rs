@@ -146,6 +146,11 @@ fn vault_testnet() -> Network {
 fn vault_regtest() -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(VAULT_HEIGHT),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }))
 }
@@ -156,6 +161,11 @@ fn vault_regtest_with_falcon(pq_falcon: u32) -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(VAULT_HEIGHT),
         pq_falcon: Some(pq_falcon),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }))
 }

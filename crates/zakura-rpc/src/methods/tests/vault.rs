@@ -80,6 +80,11 @@ fn templates_across_the_vault_activation_commit_to_the_chain_history_root() {
     let _init_guard = zakura_test::init();
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(10),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }));
 
@@ -120,6 +125,11 @@ fn templates_across_the_yugen_activation_commit_to_the_chain_history_root() {
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(16),
         yugen: Some(32),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }));
 

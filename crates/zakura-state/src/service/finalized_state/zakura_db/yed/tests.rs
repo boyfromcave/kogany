@@ -895,6 +895,11 @@ fn config_maps_to_params_as_params_from_args() {
     let network = Network::new_regtest(
         ConfiguredActivationHeights {
             vault: Some(vault),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             ..Default::default()
         }
         .into(),
@@ -924,6 +929,11 @@ fn config_maps_to_params_as_params_from_args() {
             ConfiguredActivationHeights {
                 vault: Some(vault),
                 pq_falcon: Some(falcon),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
                 ..Default::default()
             }
             .into(),

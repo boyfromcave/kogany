@@ -45,8 +45,14 @@ const VAULT_H: u32 = 16;
 const YUGEN_H: u32 = 32;
 
 /// Regtest activation heights with Vault at `vault` and Yugen at `yugen`.
+/// Overwinter .. Canopy at 1 are named: Vault and Yugen lend no height below them (KY-34).
 fn heights(vault: Option<u32>, yugen: Option<u32>) -> ConfiguredActivationHeights {
     ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         vault,
         yugen,
         ..Default::default()

@@ -33,6 +33,11 @@ const VAULT: u32 = 10;
 fn regtest_with_vault() -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         vault: Some(VAULT),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
         ..Default::default()
     }))
 }

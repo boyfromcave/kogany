@@ -1735,6 +1735,9 @@ fn regtest_pq_falcon_height_parses_and_roundtrips() {
              [network.network.params.activation_heights]\n\
              Overwinter = 1\n\
              Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
              Vault = 10\n\
              {falcon}\n"
         )

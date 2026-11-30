@@ -1135,6 +1135,11 @@ fn version_one_migration_rejects_an_ambiguous_network_policy_without_writing() {
     let (engine_config, anchor, metadata) = fixture();
     let changed_network = Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             nu5: Some(10),
             ..Default::default()
         },
@@ -1288,6 +1293,11 @@ fn version_two_migration_rejects_an_ambiguous_network_policy_without_writing() {
     let (engine_config, anchor, metadata) = fixture();
     let changed_network = Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             nu5: Some(10),
             ..Default::default()
         },
@@ -1841,6 +1851,11 @@ fn configured_network_startup_rebinds_a_changed_network_policy() {
         engine_config.mode,
         Network::new_regtest(RegtestParameters {
             activation_heights: ConfiguredActivationHeights {
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
                 nu5: Some(10),
                 ..Default::default()
             },

@@ -50,8 +50,10 @@ const ZCASH_PROTOCOL_VERSIONS: &[u32] = &[
 
 fn regtest() -> Network {
     Network::new_regtest(RegtestParameters {
+        // KY-34: Canopy names the upgrades below it (Ycash included) at 1, as on ycashd.
         activation_heights: ConfiguredActivationHeights {
             ycash: Some(1),
+            canopy: Some(1),
             ..Default::default()
         },
         ..Default::default()

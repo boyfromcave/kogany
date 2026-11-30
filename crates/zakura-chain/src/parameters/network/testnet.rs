@@ -710,11 +710,109 @@ impl ConfiguredActivationHeights {
             zfuture,
         } = self;
 
-        let overwinter = overwinter.or(before_overwinter).or(Some(1));
-        let sapling = sapling.or(overwinter);
-        let blossom = blossom.or(sapling);
-        let heartwood = heartwood.or(blossom);
-        let canopy = canopy.or(heartwood);
+        #[cfg(not(feature = "ycash"))]
+        let (overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen) = {
+            let overwinter = overwinter.or(before_overwinter).or(Some(1));
+            let sapling = sapling.or(overwinter);
+            let blossom = blossom.or(sapling);
+            let heartwood = heartwood.or(blossom);
+            let canopy = canopy.or(heartwood);
+            (
+                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen,
+            )
+        };
+
+        // kogany (Y13, KY-34, lead architect 2026-11-29): ycash6's regtest rule (`init.cpp`
+        // after `-nuparams`). With at least one height configured, every unset upgrade takes the
+        // height of the next upgrade above it, walking down from the last; Vault, Shadow and
+        // Yugen are filled the same way but never lend their height to the upgrades below them
+        // (Vault activates without NU5 .. NU6.2, Yugen needs an explicit Vault). ycash6's order
+        // is Canopy, NU5, NU6, NU6.1, NU6.2, Shadow, Vault, Yugen, ZFuture; kogany's NU6.3 and NU7
+        // sit above NU6.2. A list ycash6 cannot express (nothing configured, or a Zcash-only
+        // upgrade: NU6.3, NU7, ZFuture, BeforeOverwinter) keeps Zakura's rule (Overwinter at 1,
+        // then each of Sapling .. Canopy from the one below); with nothing configured ycash6
+        // would activate nothing.
+        #[cfg(feature = "ycash")]
+        #[allow(unused_mut)]
+        let (
+            mut overwinter,
+            mut sapling,
+            mut ycash,
+            mut blossom,
+            mut heartwood,
+            mut canopy,
+            mut shadow,
+            mut vault,
+            mut yugen,
+            mut nu5,
+            mut nu6,
+            mut nu6_1,
+            mut nu6_2,
+            mut nu6_3,
+            mut nu7,
+        ) = (
+            overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen, nu5, nu6,
+            nu6_1, nu6_2, nu6_3, nu7,
+        );
+        #[cfg(all(feature = "ycash", zcash_unstable = "zfuture"))]
+        let mut zfuture = zfuture;
+        #[cfg(feature = "ycash")]
+        {
+            // A list ycash6's `-nuparams` can express: at least one of its upgrades, none of
+            // kogany's Zcash-only ones (NU6.3, NU7, ZFuture, BeforeOverwinter).
+            let ycash6_list = [
+                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen, nu5,
+                nu6, nu6_1, nu6_2,
+            ]
+            .iter()
+            .any(Option::is_some);
+            #[cfg(zcash_unstable = "zfuture")]
+            let zcash_only = zfuture.is_some();
+            #[cfg(not(zcash_unstable = "zfuture"))]
+            let zcash_only = false;
+            let configured = ycash6_list
+                && !zcash_only
+                && before_overwinter.is_none()
+                && nu6_3.is_none()
+                && nu7.is_none();
+            if configured {
+                // Highest upgrade first; `true` marks an upgrade that lends its height below.
+                let order: Vec<(&mut Option<u32>, bool)> = vec![
+                    #[cfg(zcash_unstable = "zfuture")]
+                    (&mut zfuture, true),
+                    (&mut yugen, false),
+                    (&mut vault, false),
+                    (&mut shadow, false),
+                    (&mut nu7, true),
+                    (&mut nu6_3, true),
+                    (&mut nu6_2, true),
+                    (&mut nu6_1, true),
+                    (&mut nu6, true),
+                    (&mut nu5, true),
+                    (&mut canopy, true),
+                    (&mut heartwood, true),
+                    (&mut blossom, true),
+                    (&mut ycash, true),
+                    (&mut sapling, true),
+                    (&mut overwinter, true),
+                ];
+                let mut carry = None;
+                for (height, lends) in order {
+                    if height.is_none() {
+                        *height = carry;
+                    }
+                    if lends {
+                        carry = *height;
+                    }
+                }
+            } else {
+                overwinter = overwinter.or(before_overwinter).or(Some(1));
+                sapling = sapling.or(overwinter);
+                blossom = blossom.or(sapling);
+                heartwood = heartwood.or(blossom);
+                canopy = canopy.or(heartwood);
+            }
+        }
 
         Self {
             before_overwinter,
@@ -2072,5 +2170,153 @@ impl Network {
             #[cfg(not(feature = "ycash"))]
             Network::Testnet(_) => &testnet::FOUNDER_ADDRESS_LIST,
         }
+    }
+}
+
+/// kogany (Y13, KY-34): Regtest fills unset upgrade heights as ycash6 does after `-nuparams`.
+#[cfg(all(test, feature = "ycash"))]
+mod regtest_back_fill_tests {
+    use super::ConfiguredActivationHeights as H;
+
+    /// Each partial list and the schedule ycashd (ycash6 `fix/ky20-history-v1`) reports in
+    /// `getblockchaininfo.upgrades` for the same `-nuparams` (read 2026-11-29).
+    #[test]
+    fn partial_lists_fill_as_on_ycash6() {
+        let cases = [
+            (
+                H {
+                    sapling: Some(1),
+                    vault: Some(10),
+                    yugen: Some(16),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    vault: Some(10),
+                    yugen: Some(16),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    canopy: Some(5),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(5),
+                    sapling: Some(5),
+                    ycash: Some(5),
+                    blossom: Some(5),
+                    heartwood: Some(5),
+                    canopy: Some(5),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    sapling: Some(3),
+                    canopy: Some(8),
+                    nu5: Some(20),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(3),
+                    sapling: Some(3),
+                    ycash: Some(8),
+                    blossom: Some(8),
+                    heartwood: Some(8),
+                    canopy: Some(8),
+                    nu5: Some(20),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    blossom: Some(4),
+                    vault: Some(10),
+                    yugen: Some(32),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(4),
+                    sapling: Some(4),
+                    ycash: Some(4),
+                    blossom: Some(4),
+                    vault: Some(10),
+                    yugen: Some(32),
+                    ..H::default()
+                },
+            ),
+            (
+                H {
+                    nu6: Some(30),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(30),
+                    sapling: Some(30),
+                    ycash: Some(30),
+                    blossom: Some(30),
+                    heartwood: Some(30),
+                    canopy: Some(30),
+                    nu5: Some(30),
+                    nu6: Some(30),
+                    ..H::default()
+                },
+            ),
+            // Vault alone lends nothing below it (ycashd then refuses the schedule, R-A3).
+            (
+                H {
+                    vault: Some(10),
+                    ..H::default()
+                },
+                H {
+                    vault: Some(10),
+                    ..H::default()
+                },
+            ),
+            // The mixed rig's explicit list is kept as it is.
+            (
+                H {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    ycash: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    vault: Some(105),
+                    yugen: Some(112),
+                    ..H::default()
+                },
+                H {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    ycash: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    vault: Some(105),
+                    yugen: Some(112),
+                    ..H::default()
+                },
+            ),
+        ];
+        for (configured, expected) in cases {
+            assert_eq!(configured.for_regtest(), expected, "{configured:?}");
+        }
+        // Nothing configured: kogany's default (Overwinter .. Canopy at 1), not ycash6's none.
+        let empty = H::default().for_regtest();
+        assert_eq!(
+            (
+                empty.overwinter,
+                empty.sapling,
+                empty.blossom,
+                empty.heartwood,
+                empty.canopy
+            ),
+            (Some(1), Some(1), Some(1), Some(1), Some(1))
+        );
+        assert_eq!((empty.ycash, empty.vault, empty.nu5), (None, None, None));
     }
 }

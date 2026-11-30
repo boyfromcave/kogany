@@ -406,10 +406,14 @@ fn end_of_service_estimate_follows_target_spacing() {
     let genesis = Network::new_regtest(Default::default()).genesis_hash();
     let network = Network::new_regtest(testnet::RegtestParameters {
         activation_heights: testnet::ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
             blossom: Some(BLOSSOM),
+            heartwood: Some(BLOSSOM),
+            canopy: Some(BLOSSOM),
             ..Default::default()
         },
-        // Canopy defaults to Blossom, so the checkpoints must cover the block before it.
+        // Canopy is at Blossom, so the checkpoints must cover the block before it.
         checkpoints: Some(testnet::ConfiguredCheckpoints::HeightsAndHashes(vec![
             (Height(0), genesis),
             (Height(BLOSSOM - 1), Hash([1; 32])),

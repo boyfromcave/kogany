@@ -56,6 +56,11 @@ fn regtest() -> Network {
     Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
             vault: Some(VAULT),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
             ..Default::default()
         },
         ..Default::default()
