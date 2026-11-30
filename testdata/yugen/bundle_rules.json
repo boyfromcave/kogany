@@ -1,5 +1,5 @@
 {
-  "construction": "bundle and leaf node rules since 0.6.0 (free movement): skip rules, value balances, the turnstile and the pool cap, provers' pay, undo data, leaf shapes (SPEC-219, SPEC-220), block sequences; block weight",
+  "construction": "bundle and leaf node rules since 0.6.0 (free movement): skip rules, value balances, the turnstile and the pool cap, provers' pay, undo data, leaf shapes (SPEC-219, SPEC-220), block sequences; block weight; a bundle mined once (SPEC-234)",
   "spec_section": "15.6, 16",
   "spec_version": "0.6.0",
   "vectors": [
@@ -6959,6 +6959,566 @@
           ]
         }
       ]
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": false,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "336348f4b726fae061cd94d4aa7994b3b172f50552ffbf26bacd4a9667ea7c4a"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4950,
+          "txids": [
+            "c5b525229844de9ce61acf8318a5a442fdcf2184d1edb2aedf983bc310038121"
+          ]
+        },
+        {
+          "height": 4999,
+          "txids": [
+            "6845a72ebee36d43d7fb878e6eb4d4da57db2562d4e67e655f1559db5cdf537b",
+            "e560ee8fa37e2e29a30b9f9efefe3f437adb0392a4c95068069c100eeb28e725"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "no-duplicate",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4905,
+          "txids": [
+            "8efd49c3afc51f0a4feed2b5824b801c557f2edcba658f795398be069f763c6e"
+          ]
+        },
+        {
+          "height": 4950,
+          "txids": [
+            "e560ee8fa37e2e29a30b9f9efefe3f437adb0392a4c95068069c100eeb28e725",
+            "c5b525229844de9ce61acf8318a5a442fdcf2184d1edb2aedf983bc310038121"
+          ]
+        },
+        {
+          "height": 4999,
+          "txids": [
+            "336348f4b726fae061cd94d4aa7994b3b172f50552ffbf26bacd4a9667ea7c4a"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "different-txids-in-the-window",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [],
+      "h": 5000,
+      "index": 2,
+      "kind": "bundle-once",
+      "name": "same-bundle-twice-in-one-block",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": false,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [],
+      "h": 5000,
+      "index": 3,
+      "kind": "bundle-once",
+      "name": "same-bundle-three-times-in-one-block",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4999,
+          "txids": [
+            "6845a72ebee36d43d7fb878e6eb4d4da57db2562d4e67e655f1559db5cdf537b",
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 1,
+      "kind": "bundle-once",
+      "name": "copy-in-the-block-before",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4905,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 2,
+      "kind": "bundle-once",
+      "name": "copy-95-blocks-earlier-at-the-window-edge",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4904,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "copy-96-blocks-earlier-outside-the-window-b1a-b2-refuse-it",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4904,
+          "txids": [
+            "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+          ]
+        },
+        {
+          "height": 4905,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 2,
+      "kind": "bundle-once",
+      "name": "copy-above-and-below-the-window-edge",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "d5582a517a65c56de8446ab2c977d7c4aaf4c4c628978838d8daf2d1f29b85f8"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 0,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        },
+        {
+          "height": 39,
+          "txids": [
+            "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+          ]
+        }
+      ],
+      "h": 40,
+      "index": 1,
+      "kind": "bundle-once",
+      "name": "window-clipped-at-height-0-copy-at-0",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "d5582a517a65c56de8446ab2c977d7c4aaf4c4c628978838d8daf2d1f29b85f8"
+        },
+        {
+          "bundle": true,
+          "txid": "336348f4b726fae061cd94d4aa7994b3b172f50552ffbf26bacd4a9667ea7c4a"
+        }
+      ],
+      "chain": [
+        {
+          "height": 0,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        },
+        {
+          "height": 39,
+          "txids": [
+            "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+          ]
+        }
+      ],
+      "h": 40,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "window-clipped-at-height-0-no-copy",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "32f4b4bec184e96e1b55f470ceff004efc1951f74527f2b746378bda34644957"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [],
+      "h": 0,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "height-0-has-no-earlier-block",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": false,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": false,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [],
+      "h": 5000,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "leaf-txid-twice-in-one-block-not-this-rule-the-nullifier-rule-refuses-it",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": false,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4999,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "leaf-txid-of-an-earlier-block-not-this-rule",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": false,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [],
+      "h": 5000,
+      "index": 2,
+      "kind": "bundle-once",
+      "name": "bundle-txid-of-an-earlier-leaf-in-the-block",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": false,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [],
+      "h": 5000,
+      "index": null,
+      "kind": "bundle-once",
+      "name": "leaf-after-a-bundle-of-the-same-txid-not-this-rule",
+      "result": "ok",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4990,
+          "txids": [
+            "cfc2ff336b1a612f3ed49f574ffc4f19142588e0a0a285f1b3b720bcc6c7ad16",
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 1,
+      "kind": "bundle-once",
+      "name": "bundle-txid-of-a-leaf-in-an-earlier-block",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4990,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 2,
+      "kind": "bundle-once",
+      "name": "cross-block-copy-before-an-in-block-copy",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "87bbd81db0cf48eae02742ae2900235a75a4200bd350bf65c285d06584c61f6b"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4990,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 2,
+      "kind": "bundle-once",
+      "name": "in-block-copy-before-a-cross-block-copy",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
+    },
+    {
+      "block": [
+        {
+          "bundle": false,
+          "txid": "532328d1f15135fd2842a6d291380232cbc54195571ea8cfad5b3eb749cb5f7e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        },
+        {
+          "bundle": true,
+          "txid": "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+        }
+      ],
+      "chain": [
+        {
+          "height": 4999,
+          "txids": [
+            "02611ce0aa8b5441148a6caa0d306d6ea9da0c1279d87bcc2a148e217771944e"
+          ]
+        }
+      ],
+      "h": 5000,
+      "index": 1,
+      "kind": "bundle-once",
+      "name": "copy-in-block-and-across-blocks-at-one-index",
+      "result": "bad-yugen-bundle-duplicate",
+      "window": 95
     }
   ]
 }

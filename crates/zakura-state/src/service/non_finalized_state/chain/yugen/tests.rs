@@ -1484,3 +1484,74 @@ fn the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out(
     assert_eq!(got.withheld_fees, 100_000);
     assert!(got.left_out.is_empty());
 }
+
+/// §15.6 rule B1b (SPEC-234; ycash6 `Yugen.BundleMinedOnce`): a bundle transaction is mined at
+/// most once. Without the rule the second copy of a bundle whose deposit the first block
+/// skipped would apply that deposit (its other transfers are S1 skips, not failures); with it
+/// the copy is refused, in the next block and in the same block, and after a reorganisation
+/// that removes the first copy it is accepted again.
+#[test]
+fn a_bundle_is_mined_at_most_once() {
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let empty_dir = TempDir::new().unwrap();
+    let empty = open_db(&network, &empty_dir);
+    let (mut chain, h) = chain_for_bundles(&network, &empty);
+    let (bundle, coins) = bundle_records(&chain, &empty, h, 0xb8);
+    let reason = |r: Result<BlockTransition, TransitionError>| match r {
+        Err(TransitionError::Rejected(_, reject)) => {
+            assert_eq!(reject.misbehavior_score(), 100);
+            Some(reject.reason)
+        }
+        Ok(_) => None,
+        Err(other) => panic!("a node fault: {other:?}"),
+    };
+
+    // Twice in one block.
+    let twice = (
+        Height(h),
+        hash_at(h, 3),
+        block_of(vec![bundle.clone(), bundle.clone()]),
+    );
+    assert_eq!(
+        reason(transition(&network, &empty, &chain, &coins, &twice, true)),
+        Some("bad-yugen-bundle-duplicate")
+    );
+
+    // Mined once, its deposit skipped (the coins are not there yet).
+    let first = (Height(h), hash_at(h, 3), block_of(vec![bundle.clone()]));
+    let mined = transition(
+        &network,
+        &empty,
+        &chain,
+        &TestCoins::default(),
+        &first,
+        true,
+    )
+    .expect("the other transfers apply");
+    assert!(mined.bundles[0].applied.contains(&false));
+    let delta = YugenDelta(mined.yugen.map(Arc::new), Arc::new(mined.bundles));
+    chain.update_chain_tip_with(&delta).expect("pushes");
+
+    // The copy in the next block, where its deposit could now apply: refused.
+    let copy = (
+        Height(h + 1),
+        hash_at(h + 1, 3),
+        block_of(vec![bundle.clone()]),
+    );
+    assert_eq!(
+        reason(transition(&network, &empty, &chain, &coins, &copy, true)),
+        Some("bad-yugen-bundle-duplicate")
+    );
+    // The finalized write path (total) applies nothing of it.
+    let total = transition(&network, &empty, &chain, &coins, &copy, false).expect("total");
+    assert!(total.bundles.is_empty());
+    assert_eq!(total.skipped.len(), 1);
+
+    // The first copy leaves the chain: the bundle may be mined again.
+    chain.revert_chain_with(&delta, RevertPosition::Tip);
+    assert_eq!(
+        reason(transition(&network, &empty, &chain, &coins, &first, true)),
+        None
+    );
+}

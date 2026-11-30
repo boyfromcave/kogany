@@ -827,3 +827,67 @@ fn bundle_rules_weight_vectors() {
 fn yugen_ref_proof_bytes_max() -> u64 {
     kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX
 }
+
+/// `bundle_rules.json` kind `bundle-once` (yugen-spec 0.6.0 §15.6 rule B1b, SPEC-234; ycash6
+/// `Yugen.BundleOnceVectors`): per bundle of the block, in block order, an earlier transaction
+/// of the block or a transaction of the 95 blocks below with its txid refuses the block; the
+/// refused bundle's index is the vector's.
+#[test]
+fn bundle_once_vectors() {
+    let (mut ok, mut refused) = (0, 0);
+    for x in vectors("bundle_rules.json") {
+        if x["kind"] != "bundle-once" {
+            continue;
+        }
+        let name = x["name"].as_str().expect("name");
+        assert_eq!(num(&x["window"]), u64::from(bundle::BUNDLE_ONCE_WINDOW));
+        let h = u32::try_from(num(&x["h"])).expect("h");
+        let chain: Vec<(u32, Vec<[u8; 32]>)> = x["chain"]
+            .as_array()
+            .expect("chain")
+            .iter()
+            .map(|b| {
+                let txids = b["txids"].as_array().expect("txids").iter().map(b32);
+                (
+                    u32::try_from(num(&b["height"])).expect("h"),
+                    txids.collect(),
+                )
+            })
+            .collect();
+        let block: Vec<([u8; 32], bool)> = x["block"]
+            .as_array()
+            .expect("block")
+            .iter()
+            .map(|t| (b32(&t["txid"]), t["bundle"].as_bool().expect("bundle")))
+            .collect();
+        let mut got = None;
+        for (i, (txid, is_bundle)) in block.iter().enumerate() {
+            if !is_bundle {
+                continue;
+            }
+            let earlier = block[..i].iter().any(|(id, _)| id == txid);
+            let mined_at = |at: u32| {
+                chain
+                    .iter()
+                    .any(|(height, txids)| *height == at && txids.contains(txid))
+            };
+            if let Err(r) = bundle::check_once(h, earlier, mined_at) {
+                assert_eq!(r.misbehavior_score(), 100, "{name}");
+                got = Some((r.reason, i));
+                break;
+            }
+        }
+        match x["result"].as_str().expect("result") {
+            "ok" => {
+                assert_eq!(got, None, "{name}");
+                ok += 1;
+            }
+            want => {
+                let index = usize::try_from(num(&x["index"])).expect("index");
+                assert_eq!(got, Some((want, index)), "{name}");
+                refused += 1;
+            }
+        }
+    }
+    assert_eq!((ok, refused), (8, 11));
+}

@@ -95,6 +95,33 @@ pub fn failure(r: &Record, reads_output: &dyn Fn(&[u8]) -> bool) -> Option<Rejec
     None
 }
 
+/// `W_once = ANCHOR_WINDOW - 1`: the blocks below a block that rule B1b reads (SPEC-234).
+pub const BUNDLE_ONCE_WINDOW: u32 = crate::params::ANCHOR_WINDOW - 1;
+
+/// §15.6 rule B1b (SPEC-234; ycash6 `b5/free-movement`, the first test of
+/// `ConnectBundleCoins` for a bundle): a bundle transaction is mined at most once. A block at
+/// `height` is invalid if it holds a bundle with txid `t` and an earlier transaction of the
+/// same block has txid `t` (`earlier_in_block`), or a block of the same chain at a height in
+/// `[height - 95, height - 1]` holds a transaction with txid `t` (`mined_at`),
+/// `bad-yugen-bundle-duplicate` (DoS 100). Tested per bundle, in block order, before anything
+/// of that bundle is decided or applied.
+///
+/// A bundle is valid only at heights in `[E - 95, E]`, `E` its expiry height (B1a, B2), so the
+/// window makes this "at most once in a chain". A spent nullifier is a skip (S1), not a
+/// failure, so without the rule a copy of a mined bundle could apply the transfers the first
+/// one skipped; a leaf needs no such rule (its nullifiers refuse the copy).
+pub fn check_once(
+    height: u32,
+    earlier_in_block: bool,
+    mined_at: impl Fn(u32) -> bool,
+) -> Result<(), Reject> {
+    let lowest = height.saturating_sub(BUNDLE_ONCE_WINDOW);
+    if earlier_in_block || (lowest..height).any(mined_at) {
+        return Err(Reject::consensus("bad-yugen-bundle-duplicate", 100));
+    }
+    Ok(())
+}
+
 /// A coin a deposit may spend, as the block stands at the bundle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Coin {

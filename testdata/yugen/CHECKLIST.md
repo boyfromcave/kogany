@@ -53,6 +53,7 @@ replays the transactions and blocks).
 | `Yugen.LeafValueCapAndFreeWithdrawal` (ycash6 `b5/free-movement`) | Y7 | `kogany-yugen` `tests/leaf_rules.rs` `leaf_value_cap_and_free_withdrawal`; `tests/pool_cap.rs` `a_deposit_of_100_000_yec_and_a_whole_balance_withdrawal`, `a_cap_of_21_000_000_yec`, `a_deposit_across_a_raise_height` | done |
 | `Yugen.PoolCapSchedule`, `Yugen.PoolCapVectors` (ycash6 `b5/free-movement`; they replace `Yugen.RatchetAndOutflowCapVectors`) | Y7 | `zakura-chain` `parameters::yugen_pool_cap::tests` (`pool_cap_schedule_vectors`, `every_network_has_the_flat_cap`); `kogany-yugen` `tests/pool_cap.rs` `pool_cap_block_vectors` | done |
 | `Yugen.LeafDepositInputsAreOutputsPlusDeposit`, `Yugen.CoinbaseIsNeverYugen` (ycash6 `b5/free-movement`; SPEC-220, SPEC-221) | Y7 | `zakura-consensus` `transaction::yugen::tests::a_leaf_deposit_inputs_are_its_outputs_plus_the_deposit`, `a_coinbase_is_never_a_yugen_transaction`; `kogany-yugen` `tests/leaf_rules.rs` `leaf_connect_vectors` (SPEC-219, SPEC-220) | done |
+| `Yugen.BundleMinedOnce`, `Yugen.BundleOnceVectors` (ycash6 `b5/free-movement` addendum A-1; SPEC-234) | Y8 | `kogany-yugen` `tests/bundle_rules.rs` `bundle_once_vectors`; `zakura-state` `chain::yugen::tests::a_bundle_is_mined_at_most_once` | done |
 | `Yugen.BundledDepositAtTheCapAndRunningDebit` (ycash6 `b5/free-movement`) | Y8 | `kogany-yugen` `tests/pool_cap.rs` `bundled_deposits_at_the_cap_and_the_running_debit` | done |
 | `Yugen.DecodeRecordManyInputsIsFast` | Y8 | `tests/bundle_rules.rs` `decode_record_many_inputs_is_fast` | done |
 

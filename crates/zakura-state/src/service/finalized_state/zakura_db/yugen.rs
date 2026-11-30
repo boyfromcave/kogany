@@ -198,8 +198,20 @@ fn connect_bundle(
     txid: transaction::Hash,
     tx_index: usize,
     height: Height,
+    activation: Height,
+    earlier_in_block: bool,
 ) -> Result<BundleCoins, BundleApplyError> {
     let bundle = decode_bundle(transfer)?;
+    // §15.6 rule B1b (SPEC-234): a bundle transaction is mined at most once, tested before
+    // anything of the bundle is decided. A block's record lists its bundles' txids with their
+    // masks (B9); a transaction with a bundle's txid is that bundle; heights below Yugen's
+    // activation hold no bundle.
+    kogany_yugen::bundle::check_once(height.0, earlier_in_block, |h| {
+        h >= activation.0
+            && view
+                .record(Height(h))
+                .is_some_and(|r| r.masks.iter().any(|(id, _)| *id == txid.0))
+    })?;
     let cap = t.cap();
     let at = AtBundle {
         coins,
@@ -284,6 +296,8 @@ fn connect_bundle(
 /// Leaves follow ycash6 `ApplyBlockInner`'s leaf rules ([`Transition::apply_leaf`], package
 /// Y7): the anchor on this chain, the nullifiers, the turnstile and `cap(h)`, in that
 /// order. Their proofs are the semantic block verifier's (M5-D4). A bundle (package Y8) is
+/// refused if its txid was mined in the block's earlier transactions or in the 95 blocks below
+/// it (rule B1b, SPEC-234, `bad-yugen-bundle-duplicate`), then
 /// decided where it stands (ycash6 `ConnectBundleCoins` after `UpdateCoins`): its deposits
 /// see the parent chain's coins less those the block's earlier transactions and bundles spent,
 /// and a later transaction may not spend a coin a deposit took
@@ -367,6 +381,10 @@ pub(crate) fn transactions_transition(
                 *txid,
                 tx_index,
                 height,
+                activation,
+                transaction_hashes
+                    .get(..tx_index)
+                    .is_some_and(|earlier| earlier.contains(txid)),
             ) {
                 Ok(bundle) => {
                     for (outpoint, _, _) in &bundle.spent {
