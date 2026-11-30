@@ -5384,9 +5384,34 @@ where
             zakura_state::ReadResponse::Transaction(Some(tx)) => {
                 let outputs = tx.tx.outputs();
                 let index: usize = n.try_into().expect("u32 always fits in usize");
+                // Ycash (Yugen): a bundle's record outputs are coins at its txid past its own
+                // outputs; ycashd's coins view returns them, so the UTXO set answers for them.
+                #[cfg(feature = "ycash")]
+                let record_output;
                 let output = match outputs.get(index) {
                     Some(output) => output,
+                    #[cfg(feature = "ycash")]
+                    None => {
+                        let rsp = call_service(
+                            self.read_state.clone(),
+                            zakura_state::ReadRequest::UnspentBestChainUtxo(outpoint),
+                        )
+                        .await?;
+                        match rsp {
+                            zakura_state::ReadResponse::UnspentBestChainUtxo(Some(utxo)) => {
+                                record_output = utxo.output;
+                                &record_output
+                            }
+                            zakura_state::ReadResponse::UnspentBestChainUtxo(None) => {
+                                return Ok(GetTxOutResponse(None))
+                            }
+                            _ => unreachable!(
+                                "unmatched response to an `UnspentBestChainUtxo` request"
+                            ),
+                        }
+                    }
                     // return null if the output is not found
+                    #[cfg(not(feature = "ycash"))]
                     None => return Ok(GetTxOutResponse(None)),
                 };
                 // Ycash (W7-e): ycashd prunes unspendable outputs from its coins view.
