@@ -1,7 +1,7 @@
 {
-  "construction": "the coinbase record run: the last r transparent outputs, first-paid order over a record per proof (0.5.1), aggregated per script, at most RECORD_RUN_MAX entries (0.5.1); a free head (miner, YDF, pool fee, others); a v2 quote tag in the scriptSig is not read",
+  "construction": "since 0.6.0 unscaled (v_s = P_s, SPEC-230): the coinbase record run: the last r transparent outputs, first-paid order over a record per proof (0.5.1), aggregated per script, at most RECORD_RUN_MAX entries (0.5.1); a free head (miner, YDF, pool fee, others); a v2 quote tag in the scriptSig is not read",
   "spec_section": "13.3.12",
-  "spec_version": "0.5.1",
+  "spec_version": "0.6.0",
   "vectors": [
     {
       "bundles": [
@@ -101,9 +101,8 @@
         78
       ],
       "fees": "1100000",
-      "kf_block": "1000000000000",
       "kind": "coinbase-run",
-      "miner_income": "418009",
+      "miner_income": "440009",
       "name": "two-bundles-scripts-coincide-with-the-head",
       "owed": [
         [
@@ -752,9 +751,8 @@
         0
       ],
       "fees": "200000",
-      "kf_block": "1000000000000",
       "kind": "coinbase-run",
-      "miner_income": "196000",
+      "miner_income": "200000",
       "name": "unclaimed-tree-no-run",
       "owed": [],
       "run": [],
@@ -817,9 +815,8 @@
         274
       ],
       "fees": "800000",
-      "kf_block": "1000000000000",
       "kind": "coinbase-run",
-      "miner_income": "408030",
+      "miner_income": "424030",
       "name": "a-record-per-proof-slot-order",
       "owed": [
         [

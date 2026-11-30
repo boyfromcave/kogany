@@ -613,8 +613,8 @@ pub struct TemplateFilter {
 #[cfg(feature = "yugen")]
 #[derive(Debug)]
 pub struct YugenFilter {
-    height: Height,
-    activation: Height,
+    /// `cap(h)`: the pool cap in force at the template's height (§13.3.6).
+    cap: i64,
     /// `None`: the pool state was unavailable, every Yugen candidate is left out.
     state: Option<YugenFilterState>,
     /// `nBlockSize`, from ycashd's 1,000-byte coinbase reserve (a transparent or Sapling miner).
@@ -638,11 +638,10 @@ pub struct YugenFilterState {
 
 #[cfg(feature = "yugen")]
 impl YugenFilter {
-    /// The filter of a template at `height` (Yugen active from `activation`) over `state`.
-    pub fn new(height: Height, activation: Height, state: Option<YugenFilterState>) -> Self {
+    /// The filter of a template at a height where the pool cap in force is `cap`, over `state`.
+    pub fn new(cap: i64, state: Option<YugenFilterState>) -> Self {
         Self {
-            height,
-            activation,
+            cap,
             state,
             block_size: 1000,
             proof_bytes: 0,
@@ -690,12 +689,7 @@ impl YugenFilter {
         if !(0..=MAX_MONEY).contains(&nb) {
             return None;
         }
-        if !bundle
-            && debit < 0
-            && u64::try_from(nb).is_ok_and(|nb| {
-                nb > kogany_yugen::caps::value_cap(self.height.0, self.activation.0)
-            })
-        {
+        if !bundle && debit < 0 && nb > self.cap {
             return None;
         }
         Some((pb, bundle, debit))

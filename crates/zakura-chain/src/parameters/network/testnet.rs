@@ -1003,6 +1003,8 @@ pub struct ParametersBuilder {
     initial_nsm_value_balance: Option<Amount<NonNegative>>,
     /// kogany: the Falcon height, see [`Parameters::pq_falcon_height`].
     pq_falcon_height: Option<Height>,
+    /// kogany: the Yugen pool cap schedule, see [`Parameters::yugen_pool_cap_schedule`].
+    yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
 
 impl Default for ParametersBuilder {
@@ -1072,6 +1074,8 @@ impl Default for ParametersBuilder {
             pq_falcon_height: Some(Height(0)),
             #[cfg(not(feature = "ycash"))]
             pq_falcon_height: None,
+            // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
+            yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
         }
     }
 }
@@ -1485,6 +1489,21 @@ impl ParametersBuilder {
         self
     }
 
+    /// kogany: replaces the Yugen pool cap schedule, see
+    /// [`Parameters::yugen_pool_cap_schedule`]. TEST ONLY: [`Parameters::new_regtest`] alone
+    /// calls it (ycashd's `-yugentestvaluecap`, refused off regtest); a malformed schedule is
+    /// refused (ycashd does not start).
+    fn with_yugen_pool_cap(
+        mut self,
+        schedule: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
+    ) -> Result<Self, ParametersBuilderError> {
+        if !crate::parameters::yugen_pool_cap::schedule_valid(&schedule) {
+            return Err(ParametersBuilderError::YugenPoolCapMalformed);
+        }
+        self.yugen_pool_cap = schedule;
+        Ok(self)
+    }
+
     /// Disables the soft fork that would temporarily disable Orchard transactions.
     pub fn disable_temporary_orchard_disabling_soft_fork(mut self) -> Self {
         self.temporary_orchard_disabling_soft_fork_height = None;
@@ -1540,6 +1559,7 @@ impl ParametersBuilder {
             test_nsm_reissuance_height,
             initial_nsm_value_balance,
             pq_falcon_height,
+            yugen_pool_cap,
         } = self;
         let mut parameters = Parameters {
             network_name,
@@ -1563,6 +1583,7 @@ impl ParametersBuilder {
             nsm_reissuance_crossing_height: DerivedHeight::default(),
             initial_nsm_value_balance,
             pq_falcon_height,
+            yugen_pool_cap,
         };
 
         // ZIP 218 moves the third halving, and ZIP 214 Revision 3 moves the end of the
@@ -1647,6 +1668,8 @@ impl ParametersBuilder {
                 test_nsm_reissuance_height: _,
             initial_nsm_value_balance: _,
             pq_falcon_height,
+            // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
+            yugen_pool_cap: _,
         } = Self::default();
 
         // Compare the height ranges after NU7 moves the inherited ones, so an explicit copy
@@ -1711,6 +1734,10 @@ pub struct RegtestParameters {
     /// The NSM value balance immediately before NU7, see
     /// [`ParametersBuilder::with_initial_nsm_value_balance`].
     pub initial_nsm_value_balance: Option<Amount<NonNegative>>,
+    /// kogany, TEST ONLY: replaces the Yugen pool cap schedule (ycashd's regtest-only
+    /// `-yugentestvaluecap`; Regtest's supply cannot reach 1,000,000 YEC). A malformed schedule
+    /// is refused. No other network can set it.
+    pub yugen_test_value_cap: Option<Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>>,
 }
 
 impl From<ConfiguredActivationHeights> for RegtestParameters {
@@ -1768,6 +1795,9 @@ pub struct Parameters {
     /// kogany: the Falcon height (ycash6 `Consensus::Params::pqFalconHeight`), `None` when
     /// Falcon never activates.
     pq_falcon_height: Option<Height>,
+    /// kogany: the Yugen pool cap schedule (ycash6 `Consensus::Params::vYugenPoolCap`), well
+    /// formed by construction.
+    yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
 
 /// A height derived from the other [`Parameters`] fields and computed on first use.
@@ -1838,6 +1868,7 @@ impl Parameters {
             #[cfg(any(test, feature = "proptest-impl"))]
             test_nsm_reissuance_height,
             initial_nsm_value_balance,
+            yugen_test_value_cap,
         }: RegtestParameters,
     ) -> Result<Self, ParametersBuilderError> {
         let mut parameters = Self::build()
@@ -1877,6 +1908,11 @@ impl Parameters {
 
         if let Some(balance) = initial_nsm_value_balance {
             parameters = parameters.with_initial_nsm_value_balance(balance);
+        }
+
+        // kogany, TEST ONLY: ycashd's regtest-only -yugentestvaluecap.
+        if let Some(schedule) = yugen_test_value_cap {
+            parameters = parameters.with_yugen_pool_cap(schedule)?;
         }
 
         // Regtest does not run the `to_network()` checks, so run them here: block validation
@@ -1938,6 +1974,8 @@ impl Parameters {
             initial_nsm_value_balance: _,
             // kogany: the Falcon height is configurable on Regtest, as ycashd's -pqfalconheight.
             pq_falcon_height: _,
+            // kogany: so is the Yugen pool cap schedule, as ycashd's -yugentestvaluecap.
+            yugen_pool_cap: _,
         } = default_regtest();
 
         self.network_name == *network_name
@@ -2049,6 +2087,14 @@ impl Parameters {
     /// Vault is active (ycash6 `Consensus::Params::pqFalconHeight`), `None` when it never does.
     pub fn pq_falcon_height(&self) -> Option<Height> {
         self.pq_falcon_height
+    }
+
+    /// kogany: the Yugen pool cap schedule (yugen-spec 0.6.0 §13.3.6; ycash6
+    /// `Consensus::Params::vYugenPoolCap`): `(height, cap in zatoshi)` entries, well formed.
+    /// 1,000,000 YEC from the activation on every network; only Regtest can replace it
+    /// ([`RegtestParameters::yugen_test_value_cap`], TEST ONLY).
+    pub fn yugen_pool_cap_schedule(&self) -> &[crate::parameters::yugen_pool_cap::PoolCapEntry] {
+        &self.yugen_pool_cap
     }
 
     /// Returns the height at which the soft-fork to temporarily disable Orchard in

@@ -564,8 +564,8 @@ pub(crate) fn stale_over(
     let debit = pool_debit(&transfers);
     let after = balance.saturating_sub(debit);
     let is_bundle = tx.yugen().is_some_and(|f| f.is_bundle());
-    let cap = kogany_yugen::caps::value_cap(next_height.0, activation.0);
-    if !is_bundle && debit < 0 && u64::try_from(after).is_ok_and(|a| a > cap) {
+    let cap = network.yugen_pool_cap(next_height);
+    if !is_bundle && debit < 0 && after > cap {
         return true;
     }
     !(0..=kogany_yugen::params::MAX_MONEY).contains(&after)

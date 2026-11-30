@@ -208,17 +208,23 @@ pub struct Transition {
     commitments: Vec<Commitment>,
     block_nfs: BTreeSet<Nullifier>,
     activation: u32,
+    /// `cap(h)`: the pool cap in force at the block's height (§13.3.6).
+    cap: i64,
+    /// `D`: the block's running debit so far (SPEC-228).
+    debited: i64,
 }
 
 impl Transition {
     /// Begins the block at `height` with hash `hash` over `parent` (the state after the block's
     /// parent; `None` at the activation height, where the tree starts with cm* and `B` with
-    /// [`INITIAL_BALANCE`]).
+    /// [`INITIAL_BALANCE`]). `cap` is the pool cap in force at `height` (§13.3.6: the network's
+    /// schedule read at the block's height, ycash6 `PoolCap(vYugenPoolCap, h)`).
     pub fn begin(
         parent: Option<&PoolTip>,
         height: u32,
         hash: Hash32,
         activation: u32,
+        cap: i64,
     ) -> Result<Self, BeginError> {
         if height < activation {
             return Err(BeginError::BeforeActivation);
@@ -263,6 +269,8 @@ impl Transition {
             commitments: Vec::new(),
             block_nfs: BTreeSet::new(),
             activation,
+            cap,
+            debited: 0,
         })
     }
 
@@ -276,9 +284,20 @@ impl Transition {
         self.tip.balance
     }
 
+    /// `D` so far in the block: the sum of `vb + fee` over its applied transfers (SPEC-228).
+    pub fn running_debit(&self) -> i64 {
+        self.debited
+    }
+
+    /// `cap(h)` of the block's height.
+    pub fn cap(&self) -> i64 {
+        self.cap
+    }
+
     /// Applies one transfer, all or nothing: its nullifiers join the set, its commitments the
     /// tree, and `B` falls by `transparent_delta` (its value balance plus its fee, ycash6
-    /// `Transfer::TransparentDelta`).
+    /// `Transfer::TransparentDelta`). SPEC-228: the block's running debit stays in
+    /// `[-MAX_MONEY, MAX_MONEY]`, `bad-yugen-turnstile` (ycash6 `AddDebit` in the coins pass).
     pub fn apply_transfer(
         &mut self,
         view: &impl PoolRead,
@@ -291,6 +310,10 @@ impl Transition {
             if repeated || self.is_spent(view, nf) {
                 return Err(Reject::consensus("bad-yugen-nullifier-spent", 100));
             }
+        }
+        let mut debited = self.debited;
+        if !crate::caps::add_debit(&mut debited, transparent_delta) {
+            return Err(Reject::consensus("bad-yugen-turnstile", 100));
         }
         let balance = self
             .tip
@@ -306,6 +329,7 @@ impl Transition {
         }
         self.tip.frontier = frontier;
         self.tip.balance = balance;
+        self.debited = debited;
         for nf in nfs {
             self.block_nfs.insert(*nf);
             self.record.nfs_added.push(*nf);
@@ -325,9 +349,11 @@ impl Transition {
     /// 1. §8.2: the anchor slot resolves at this height and the chain has the anchor block's
     ///    record (`anchor_on_chain`), else `bad-yugen-anchor`;
     /// 2. no nullifier is in the pool or earlier in the block, `bad-yugen-nullifier-spent`;
-    /// 3. §13.3.2: `B` falls by the value balance plus the fee and stays in `[0, MAX_MONEY]`,
+    /// 3. §13.3.2: the running debit stays in `[-MAX_MONEY, MAX_MONEY]` (SPEC-228) and `B`
+    ///    falls by the value balance plus the fee and stays in `[0, MAX_MONEY]`,
     ///    `bad-yugen-turnstile` (the only bound on a withdrawal);
-    /// 4. §13.3.6: after a deposit `B` is at most `cap(h)`, `bad-yugen-value-cap`.
+    /// 4. §13.3.6: after a deposit `B` is at most `cap(h)`, `bad-yugen-value-cap`. A
+    ///    withdrawal is never tested against the cap.
     ///
     /// Every refusal is a verdict (DoS 100). The proofs are verified in the semantic block
     /// verifier (M5-D4), against the anchor this rule confirms. Returns the resolved anchor
@@ -351,14 +377,17 @@ impl Transition {
         let vb = t.value_balance;
         let delta = crate::leaf::transparent_delta(t)
             .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
+        let mut debited = self.debited;
+        if !crate::caps::add_debit(&mut debited, delta) {
+            return Err(Reject::consensus("bad-yugen-turnstile", 100));
+        }
         let after = self
             .tip
             .balance
             .checked_sub(delta)
             .filter(|b| (0..=MAX_MONEY).contains(b))
             .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
-        let cap = crate::caps::value_cap(height, self.activation);
-        if vb < 0 && after.unsigned_abs() > cap {
+        if vb < 0 && after > self.cap {
             return Err(Reject::consensus("bad-yugen-value-cap", 100));
         }
         self.apply_transfer(view, &t.nf, &t.cm, delta)?;
@@ -378,6 +407,9 @@ impl Transition {
             }
             fn balance(&self) -> i64 {
                 self.t.balance()
+            }
+            fn running_debit(&self) -> i64 {
+                self.t.running_debit()
             }
         }
         At { t: self, view }
@@ -428,7 +460,7 @@ impl Transition {
         if decision.applied.len() != b.records.len() {
             return Err(BundleApplyError::State("yugen-bundle-coins: mask length"));
         }
-        let cap = crate::caps::value_cap(height, self.activation);
+        let cap = self.cap;
         let mut next = self.clone();
         for (r, applied) in b.records.iter().zip(&decision.applied) {
             let t = &r.transfer;
@@ -442,8 +474,7 @@ impl Transition {
             let delta = crate::leaf::transparent_delta(t)
                 .ok_or(Reject::consensus("bad-yugen-turnstile", 100))?;
             next.apply_transfer(view, &t.nf, &t.cm, delta)?;
-            if t.value_balance < 0 && next.tip.balance > 0 && next.tip.balance.unsigned_abs() > cap
-            {
+            if t.value_balance < 0 && next.tip.balance > cap {
                 return Err(BundleApplyError::State("yugen-bundle-coins: S3 differs"));
             }
         }
@@ -690,6 +721,9 @@ mod tests {
     use std::collections::BTreeMap;
     use yugen_ref::tree::Tree;
 
+    /// Every network's pool cap from the activation: 1,000,000 YEC.
+    const CAP: i64 = 100_000_000_000_000;
+
     #[derive(Default)]
     struct Nfs(BTreeMap<Nullifier, u32>);
     impl PoolRead for Nfs {
@@ -716,7 +750,8 @@ mod tests {
         let mut parent: Option<YugenBlock> = None;
         for h in act..act + 40 {
             let mut t =
-                Transition::begin(parent.as_ref().map(|p| &p.tip), h, [h as u8; 32], act).unwrap();
+                Transition::begin(parent.as_ref().map(|p| &p.tip), h, [h as u8; 32], act, CAP)
+                    .unwrap();
             if h % 3 == 0 {
                 let i = (h % 251) as u8;
                 t.apply_transfer(
@@ -755,7 +790,7 @@ mod tests {
     #[test]
     fn a_transfer_applies_all_or_nothing() {
         let view = Nfs([(nf(1), 5)].into_iter().collect());
-        let mut t = Transition::begin(None, 10, [0; 32], 10).unwrap();
+        let mut t = Transition::begin(None, 10, [0; 32], 10, CAP).unwrap();
         let before = t.clone().finish(None);
         // A nullifier spent after the parent, one repeated in the transfer, one in the block.
         let spent = Reject::consensus("bad-yugen-nullifier-spent", 100);
@@ -828,12 +863,12 @@ mod tests {
             proof_hash: [[0; 32]; 2],
         };
         let view = Nfs([(nf(1), 40)].into_iter().collect());
-        let parent = Transition::begin(None, act, [0; 32], act)
+        let parent = Transition::begin(None, act, [0; 32], act, CAP)
             .unwrap()
             .finish(None);
         let mut parent_tip = parent.tip.clone();
         parent_tip.height = h - 1;
-        let begin = || Transition::begin(Some(&parent_tip), h, [9; 32], act).unwrap();
+        let begin = || Transition::begin(Some(&parent_tip), h, [9; 32], act, CAP).unwrap();
         let decided = |applied: Vec<bool>| Decision {
             applied,
             ..Default::default()
@@ -896,19 +931,19 @@ mod tests {
 
     #[test]
     fn begin_refuses_a_parent_that_does_not_fit() {
-        let first = Transition::begin(None, 10, [0; 32], 10)
+        let first = Transition::begin(None, 10, [0; 32], 10, CAP)
             .unwrap()
             .finish(None);
         assert_eq!(
-            Transition::begin(None, 9, [0; 32], 10).err(),
+            Transition::begin(None, 9, [0; 32], 10, CAP).err(),
             Some(BeginError::BeforeActivation)
         );
         assert_eq!(
-            Transition::begin(None, 11, [0; 32], 10).err(),
+            Transition::begin(None, 11, [0; 32], 10, CAP).err(),
             Some(BeginError::MissingParent)
         );
         assert_eq!(
-            Transition::begin(Some(&first.tip), 12, [0; 32], 10).err(),
+            Transition::begin(Some(&first.tip), 12, [0; 32], 10, CAP).err(),
             Some(BeginError::ParentHeight { have: 10 })
         );
     }
@@ -936,7 +971,7 @@ mod tests {
     /// a record without masks reads as one with none.
     #[test]
     fn the_codec_refuses_unknown_and_disordered_tags() {
-        let b = Transition::begin(None, 16, [7; 32], 16)
+        let b = Transition::begin(None, 16, [7; 32], 16, CAP)
             .unwrap()
             .finish(None);
         let mut bytes = b.tip.encode();

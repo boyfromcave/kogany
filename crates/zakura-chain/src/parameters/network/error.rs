@@ -80,6 +80,10 @@ pub enum ParametersBuilderError {
     #[non_exhaustive]
     YugenHeightOffGrid,
 
+    #[error("The Yugen pool cap schedule of this network is malformed")]
+    #[non_exhaustive]
+    YugenPoolCapMalformed,
+
     #[error("difficulty limits are valid expanded values")]
     #[non_exhaustive]
     InvaildDifficultyLimits,

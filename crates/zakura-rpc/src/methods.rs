@@ -4443,7 +4443,7 @@ where
             #[cfg(feature = "yugen")]
             let template_filter = {
                 let yugen_filter = match self.network.yugen_activation_height() {
-                    Some(activation) if self.network.is_yugen_active(height) => {
+                    Some(_) if self.network.is_yugen_active(height) => {
                         let candidates: Vec<_> = mempool_txs
                             .iter()
                             .map(|tx| tx.transaction.transaction().clone())
@@ -4471,7 +4471,8 @@ where
                             }
                         };
                         Some(types::get_block_template::ycash::YugenFilter::new(
-                            height, activation, state,
+                            self.network.yugen_pool_cap(height),
+                            state,
                         ))
                     }
                     _ => None,

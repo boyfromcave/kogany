@@ -20,6 +20,7 @@ mod network_upgrade;
 mod transaction;
 #[cfg(feature = "ycash")]
 pub mod ycash;
+pub mod yugen_pool_cap;
 
 #[cfg(any(test, feature = "proptest-impl"))]
 pub mod arbitrary;

@@ -365,6 +365,127 @@ fn a_reorganisation_across_activation_and_a_restart_give_the_same_state() {
     );
 }
 
+/// The pool cap schedule on a chain (yugen-spec 0.6.0 §13.3.6; ycash6
+/// `yugen_free_movement.py`'s raise): a block's cap is that of its own height, so a leaf
+/// deposit past the old cap is refused one block before the raise height and accepted at it; a
+/// reorganisation back across the raise height reads the old cap again, and the finalized
+/// write path agrees with the chain at the raise.
+#[test]
+fn the_pool_cap_rises_at_its_height_and_a_reorg_across_it_reads_the_old_cap() {
+    let _init_guard = zakura_test::init();
+    let raise = ACTIVATION + 6;
+    let deposit = -delta_of(&leaf("leaf-deposit", 1, ACTIVATION + 1));
+    assert!(deposit > 0, "the vector deposits");
+    // Room for two of the vector's deposits until the raise, for three from it.
+    let schedule = vec![(0, 2 * deposit), (raise, 3 * deposit)];
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            vault: Some(16),
+            yugen: Some(ACTIVATION),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        yugen_test_value_cap: Some(schedule),
+        ..Default::default()
+    });
+    assert_eq!(network.yugen_pool_cap(Height(raise - 1)), 2 * deposit);
+    assert_eq!(network.yugen_pool_cap(Height(raise)), 3 * deposit);
+    let (dir, empty_dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (db, empty) = (open_db(&network, &dir), open_db(&network, &empty_dir));
+    let mut chain = empty_chain(&network);
+
+    let block = |h: u32, fork: u8, seeds: &[u32]| {
+        let txs = seeds
+            .iter()
+            .map(|seed| leaf("leaf-deposit", *seed, h))
+            .collect();
+        (Height(h), hash_at(h, fork), block_of(txs))
+    };
+    let refusal = |chain: &Chain, b: &(Height, block::Hash, Arc<Block>)| {
+        let view = ChainYugenView { chain, db: &empty };
+        let parent = view.tip();
+        let parent_root = parent
+            .as_ref()
+            .and_then(|p| view.block_record(Height(p.height)).map(|r| r.root_after));
+        match block_transition(
+            &network,
+            &view,
+            &NoCoins,
+            parent.as_ref(),
+            parent_root,
+            &b.2,
+            b.0,
+            b.1,
+            &hashes(&b.2),
+            true,
+        ) {
+            Err(TransitionError::Rejected(_, reject)) => Some(reject.reason),
+            Ok(_) => None,
+            Err(other) => panic!("a node fault: {other:?}"),
+        }
+    };
+
+    // Two deposits fill the pool to the old cap, below the raise height.
+    let mut common = Vec::new();
+    for h in ACTIVATION - 1..raise - 1 {
+        let seeds: &[u32] = if h == ACTIVATION + 1 { &[1, 2] } else { &[] };
+        let b = block(h, 1, seeds);
+        push(&network, &empty, &mut chain, &b);
+        write(&db, &network, &b);
+        common.push(b);
+    }
+    let full = chain.yugen_state.tip().expect("active").tip.balance;
+    assert_eq!(full, 2 * deposit);
+
+    // One block before the raise a third deposit is past the cap; at the raise it is not.
+    assert_eq!(
+        refusal(&chain, &block(raise - 1, 1, &[3])),
+        Some("bad-yugen-value-cap")
+    );
+    let before = block(raise - 1, 1, &[]);
+    let d_before = push(&network, &empty, &mut chain, &before);
+    let at_raise = block(raise, 1, &[3]);
+    assert_eq!(refusal(&chain, &at_raise), None);
+    let d_raise = push(&network, &empty, &mut chain, &at_raise);
+    assert_eq!(
+        chain.yugen_state.tip().expect("active").tip.balance,
+        3 * deposit
+    );
+    // A fourth is past the raised cap.
+    assert_eq!(
+        refusal(&chain, &block(raise + 1, 1, &[4])),
+        Some("bad-yugen-value-cap")
+    );
+
+    // The reorganisation: both blocks leave the chain, and the block below the raise height
+    // reads the old cap again, on the other fork too.
+    chain.revert_chain_with(&d_raise, RevertPosition::Tip);
+    chain.revert_chain_with(&d_before, RevertPosition::Tip);
+    assert_eq!(chain.yugen_state.tip().expect("active").tip.balance, full);
+    assert_eq!(
+        refusal(&chain, &block(raise - 1, 2, &[3])),
+        Some("bad-yugen-value-cap")
+    );
+    let fork_before = block(raise - 1, 2, &[]);
+    push(&network, &empty, &mut chain, &fork_before);
+    let fork_raise = block(raise, 2, &[5]);
+    let delta = push(&network, &empty, &mut chain, &fork_raise);
+    assert_eq!(
+        chain.yugen_state.tip().expect("active").tip.balance,
+        3 * deposit
+    );
+
+    // The finalized write path takes the same blocks to the same state.
+    write(&db, &network, &fork_before);
+    write(&db, &network, &fork_raise);
+    assert_same(&db, delta.0.as_ref().expect("active"));
+    assert_eq!(db.yugen_tip().expect("stored").balance, 3 * deposit);
+}
+
 #[test]
 fn a_spent_nullifier_refuses_the_block_and_the_write_path_skips_it() {
     let _init_guard = zakura_test::init();

@@ -1,13 +1,16 @@
 # Byte-identical copies of the Yugen specification's vector files (plan kogany-yugen-m5 §0.2 rule 4).
-# Source: boyfromcave/yugen-spec @ e93f9775c017bd359e90866c3fea3e0718e6119c (0.5.5; ycash6 contrib/yugen-leafverify/PINS). Never edit; a change is a PIN bump.
+# Source: boyfromcave/yugen-spec. bundle_rules.json, coinbase.json, safety.json and weight.json are at f7ea92db7074c1c201d3756a76748c58fe6fd6ea
+# (0.6.0, branch b5/free-movement: the free-movement rules, SPEC-219 to SPEC-221 and SPEC-226 to SPEC-233; the vectors ycash6
+# b5/free-movement reads). Every other file is identical there and at e93f9775c017bd359e90866c3fea3e0718e6119c (0.5.5), the linked
+# yugen-ref crate's rev (ycash6 contrib/yugen-leafverify/PINS). Never edit; a change is a PIN bump.
 # sha256  kogany-path  yugen-spec-path
 b3ee799e7e2ff39a495f622a4c5e83adc5ec0b367706b9ee8e3725de15dbb2d9  testdata/yugen/address.json  vectors/address.json
 2aca8a338bd92c1a411921ec539b983c21d21802db3e7ae34d7f2669bd206270  testdata/yugen/anchor.json  vectors/anchor.json
 1e95254b2127c39e46ca0df83a0bcf6c316e69208469ab55a5e91eeb8024e9c6  testdata/yugen/auth.json  vectors/auth.json
 fd5deae474c51f70ecadb195ec0aa8fdae3595f85d84aea9758b833b6d29e1aa  testdata/yugen/bundle.json  vectors/bundle.json
-8959d2af38415159856a3614b9b0e9c4de490fd1136a7dfefdf35968fab2ac2f  testdata/yugen/bundle_rules.json  vectors/bundle_rules.json
+21854d4b815ddeef5f6bf5c4d0fa35cd122fa0348228990224e47f2a21b8fa9b  testdata/yugen/bundle_rules.json  vectors/bundle_rules.json
 66c7a1265d6719aab3309ce992a454c38d26d5b6068675030319e989b70e4d72  testdata/yugen/canary.json  vectors/canary.json
-288410357b36fcdd85291a6c95bb5f6885c2e48de4b93e4e59a73a62960b3636  testdata/yugen/coinbase.json  vectors/coinbase.json
+e7de32b29bb52187512a8072e61d87963a4d746a2e3f139cd16f7e4decb67c2e  testdata/yugen/coinbase.json  vectors/coinbase.json
 ee43abecbd4369cda63637f681299c04ad86ccd436e38687f4ba163eb81ce580  testdata/yugen/exit.json  vectors/exit.json
 6b760b1f943bd1d943d65abea646bce371fca6b1e1aa848a69b5e8df356319de  testdata/yugen/exit_rules.json  vectors/exit_rules.json
 257800e9722619eafac80b48bc8b242a7f2a397d1de4f5cc0c8aa0bdaf5cca2b  testdata/yugen/falcon.json  vectors/falcon.json
@@ -20,10 +23,10 @@ acb76bbea66ab02ca0e64d4a31bf064144cbfb504bf91405a84534fa44bcd515  testdata/yugen
 df4667715716d6c7606d53dc31bbd4b9cf07ce72ffb93ce562cb14560ad05079  testdata/yugen/prechecks.json  vectors/prechecks.json
 330ec69daca1f7e7360af561fb132b7cd66d1f1de1c472b8f42483ff38a7df57  testdata/yugen/registry.json  vectors/registry.json
 e35821a761e5705be30626acf184757f76de7ad335bee861e46df1fd9af86b40  testdata/yugen/request.json  vectors/request.json
-2a440c45188f44ebb43b6ee40ae02fdf378a899600d37710889368d5f4032886  testdata/yugen/safety.json  vectors/safety.json
+375be2e4a6d2a891da8a0a505b4a0412b6f51d59c4619163a3478ed6e25c12f1  testdata/yugen/safety.json  vectors/safety.json
 b5924e693bb2995350a6a83f8da5c43704367f42c1a05177e4cbdf089e5bbbd1  testdata/yugen/statement.json  vectors/statement.json
 1629422dbd3a474103d175984ac837ab04b2d14fbb84be45b1a9d3529cc246e3  testdata/yugen/statement_t1b.json  vectors/statement_t1b.json
 fe280cef0f8580577026d9feba90c4335cfe1f5588fea406a30c0959cf793e51  testdata/yugen/tags.json  vectors/tags.json
 7500d248501bb0f8c9eebe8aab93eaf73c81cec1edb4af0492feb999b11032f4  testdata/yugen/transfer.json  vectors/transfer.json
 596e5b2582f7b0b55d85f33335716d25f26cbf9346374922feeb89008e7b1a44  testdata/yugen/tree.json  vectors/tree.json
-17e56f143a3d9e90ce2be7492863c536386499fed812377495622aad5445f81b  testdata/yugen/weight.json  vectors/weight.json
+5900669ede49af091c16935c4e45601dc6f08fd9d7391050aafd2acd45a898c5  testdata/yugen/weight.json  vectors/weight.json

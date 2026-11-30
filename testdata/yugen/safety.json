@@ -1,518 +1,8 @@
 {
-  "construction": "consensus safety rules: ratchet, outflow, maturity, pause, provers' pay per proof (0.5.1), frozen settlement",
+  "construction": "consensus safety rules: the provers' pay per proof and, since 0.6.0, the pool cap schedule with the turnstile and the block's running debit",
   "spec_section": "13.3",
-  "spec_version": "0.5.1",
+  "spec_version": "0.6.0",
   "vectors": [
-    {
-      "c0": "2100000000000",
-      "cap": "2100000000000",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 0,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "2100000000000",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1000000,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "2100020254629",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1000001,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "2100141782407",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1000007,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "3150000000000",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1051840,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "4199979745370",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1103679,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "4200000000000",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1103680,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "4200040509259",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1103681,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "18800347222222",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1323385,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "134399351851851",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1622079,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "134400000000000",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1622080,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "134400000000000",
-      "cmax": "134400000000000",
-      "frozen_at": null,
-      "h": 1933120,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "7",
-      "cap": "7",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 0,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "9",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 5,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "14",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 16,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "14",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 17,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "20",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 23,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "27",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 31,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "28",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 32,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "54",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 47,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "7",
-      "cap": "364",
-      "cmax": "10000",
-      "frozen_at": null,
-      "h": 90,
-      "h0": 0,
-      "kind": "ratchet",
-      "p": 16
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "4200000000000",
-      "cmax": "134400000000000",
-      "frozen_at": 1103680,
-      "h": 1103685,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "c0": "2100000000000",
-      "cap": "4200000000000",
-      "cmax": "134400000000000",
-      "frozen_at": 1103680,
-      "h": 1207360,
-      "h0": 1000000,
-      "kind": "ratchet",
-      "p": 103680
-    },
-    {
-      "cap_at_window_start": "2100000000000",
-      "h": 1000000,
-      "h0": 1000000,
-      "k": "262500000000",
-      "kind": "outflow-caps",
-      "ks": "65625000000",
-      "window_start": 1000000
-    },
-    {
-      "cap_at_window_start": "2100000000000",
-      "h": 1000001,
-      "h0": 1000000,
-      "k": "262500000000",
-      "kind": "outflow-caps",
-      "ks": "65625000000",
-      "window_start": 1000000
-    },
-    {
-      "cap_at_window_start": "2100000000000",
-      "h": 1001151,
-      "h0": 1000000,
-      "k": "262500000000",
-      "kind": "outflow-caps",
-      "ks": "65625000000",
-      "window_start": 1000000
-    },
-    {
-      "cap_at_window_start": "2123333333333",
-      "h": 1001152,
-      "h0": 1000000,
-      "k": "265416666666",
-      "kind": "outflow-caps",
-      "ks": "66354166666",
-      "window_start": 1001152
-    },
-    {
-      "cap_at_window_start": "3150000000000",
-      "h": 1051857,
-      "h0": 1000000,
-      "k": "393750000000",
-      "kind": "outflow-caps",
-      "ks": "98437500000",
-      "window_start": 1051840
-    },
-    {
-      "cap_at_window_start": "4200000000000",
-      "h": 1103680,
-      "h0": 1000000,
-      "k": "525000000000",
-      "kind": "outflow-caps",
-      "ks": "131250000000",
-      "window_start": 1103680
-    },
-    {
-      "cap_at_window_start": "18666666666666",
-      "h": 1323385,
-      "h0": 1000000,
-      "k": "2333333333333",
-      "kind": "outflow-caps",
-      "ks": "583333333333",
-      "window_start": 1322560
-    },
-    {
-      "cap_at_window_start": "134400000000000",
-      "h": 1622080,
-      "h0": 1000000,
-      "k": "16800000000000",
-      "kind": "outflow-caps",
-      "ks": "4200000000000",
-      "window_start": 1622080
-    },
-    {
-      "cap_at_window_start": "134400000000000",
-      "h": 1933120,
-      "h0": 1000000,
-      "k": "16800000000000",
-      "kind": "outflow-caps",
-      "ks": "4200000000000",
-      "window_start": 1933120
-    },
-    {
-      "cap_at_window_start": "0",
-      "k": "0",
-      "kind": "outflow-caps",
-      "ks": "0"
-    },
-    {
-      "cap_at_window_start": "1",
-      "k": "0",
-      "kind": "outflow-caps",
-      "ks": "0"
-    },
-    {
-      "cap_at_window_start": "7",
-      "k": "0",
-      "kind": "outflow-caps",
-      "ks": "0"
-    },
-    {
-      "cap_at_window_start": "8",
-      "k": "1",
-      "kind": "outflow-caps",
-      "ks": "0"
-    },
-    {
-      "cap_at_window_start": "31",
-      "k": "3",
-      "kind": "outflow-caps",
-      "ks": "0"
-    },
-    {
-      "cap_at_window_start": "32",
-      "k": "4",
-      "kind": "outflow-caps",
-      "ks": "1"
-    },
-    {
-      "cap_at_window_start": "999",
-      "k": "124",
-      "kind": "outflow-caps",
-      "ks": "31"
-    },
-    {
-      "cap_at_window_start": "1000",
-      "k": "125",
-      "kind": "outflow-caps",
-      "ks": "31"
-    },
-    {
-      "cap_at_window_start": "18446744073709551615",
-      "k": "2305843009213693951",
-      "kind": "outflow-caps",
-      "ks": "576460752303423487"
-    },
-    {
-      "amount": "10000000000",
-      "gross": "0",
-      "immediate": "0",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Immediate",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "10000000001",
-      "gross": "0",
-      "immediate": "0",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Maturing",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "10000000000",
-      "gross": "55625000001",
-      "immediate": "55625000001",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Maturing",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "10000000000",
-      "gross": "65625000000",
-      "immediate": "55625000000",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Immediate",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "1",
-      "gross": "262499999999",
-      "immediate": "0",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Immediate",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "2",
-      "gross": "262499999999",
-      "immediate": "0",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Queued",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "262500000000",
-      "gross": "0",
-      "immediate": "0",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Maturing",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "262500000001",
-      "gross": "0",
-      "immediate": "0",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Queued",
-      "tau": "10000000000"
-    },
-    {
-      "amount": "5000000000",
-      "gross": "257500000000",
-      "immediate": "65625000000",
-      "k": "262500000000",
-      "kind": "outflow",
-      "ks": "65625000000",
-      "result": "Maturing",
-      "tau": "10000000000"
-    },
-    {
-      "blocks": 1152,
-      "kind": "maturity",
-      "pool_balance": "1000",
-      "trailing_gross": "0"
-    },
-    {
-      "blocks": 1152,
-      "kind": "maturity",
-      "pool_balance": "1000",
-      "trailing_gross": "50"
-    },
-    {
-      "blocks": 2304,
-      "kind": "maturity",
-      "pool_balance": "1000",
-      "trailing_gross": "51"
-    },
-    {
-      "blocks": 2304,
-      "kind": "maturity",
-      "pool_balance": "18446744073709551615",
-      "trailing_gross": "18446744073709551615"
-    },
-    {
-      "kind": "pause",
-      "maturity_examples": [
-        [
-          50,
-          1152,
-          3553
-        ],
-        [
-          2000,
-          1152,
-          3602
-        ]
-      ],
-      "paused_ranges": [
-        [
-          100,
-          2451
-        ]
-      ],
-      "signal_from_to": [
-        [
-          100,
-          1300
-        ],
-        [
-          2600,
-          2700
-        ]
-      ]
-    },
     {
       "applied": [
         [
@@ -2159,7 +1649,6 @@
       "tree_encoding": "02001976a914424fbc18886d418f28cd7544814dd186c5afed5b88ac1976a914bf27054dd76d0c4428c3b099c69e0986727945f988ac010101000002020002000200"
     },
     {
-      "af_block": "0",
       "bundles": [
         {
           "applied": [
@@ -2221,10 +1710,7 @@
               "800000",
               "800000"
             ],
-            [
-              "100000",
-              "100000"
-            ]
+            null
           ],
           "tree": {
             "merge": [
@@ -2257,13 +1743,10 @@
           }
         }
       ],
-      "fees": "4200000",
-      "income": "4116000",
-      "k": "262500000000",
-      "kf_block": "109",
+      "fees": "4100000",
       "kind": "host-fees",
-      "miner": "50",
-      "name": "HF-8-budget-binds",
+      "miner": "1901563",
+      "name": "HF-8-run-unscaled",
       "owed": [
         [
           "2071ec9b270f178641ecf1435145efee5da958903241c0856992ab50a5e426a49452c2",
@@ -2272,4475 +1755,1690 @@
         ],
         [
           "205b74ea3aef1940d113df639ff7e55abf5a8a04fe42cb258107b697183442ba3852c2",
-          "1477373",
+          "1395570",
           0
         ],
         [
           "20b6fc5fe5579e69476a32ebe10913ddcddc4ade5f22b955dc8d378833e7d9238951c2",
           "90182",
           0
-        ],
-        [
-          "76a9142e9ae7b6dcb2ab911be908350ab62e0f8566102488ac",
-          "37529",
-          1
         ]
       ],
-      "paid": "109",
       "run": [
         [
           "2071ec9b270f178641ecf1435145efee5da958903241c0856992ab50a5e426a49452c2",
-          "18"
+          "712685"
         ],
         [
           "205b74ea3aef1940d113df639ff7e55abf5a8a04fe42cb258107b697183442ba3852c2",
-          "39"
+          "1395570"
         ],
         [
           "20b6fc5fe5579e69476a32ebe10913ddcddc4ade5f22b955dc8d378833e7d9238951c2",
-          "2"
+          "90182"
         ]
-      ],
-      "values": [
-        "18",
-        "39",
-        "2",
-        "0"
       ]
     },
     {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "0"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "5000000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 100,
-      "pool_balance": "0"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "105000000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 100,
-      "pool_balance": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "1049999999999"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "1049999999999"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "5000000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 100,
-      "pool_balance": "1049999999999"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "105000000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 100,
-      "pool_balance": "1049999999999"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "1050000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "1050000000000"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "5000000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 100,
-      "pool_balance": "1050000000000"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "105000000000",
-      "entitlement": "105000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 100,
-      "pool_balance": "1050000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000001",
-      "entitlement": "105000000001",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "1050000000010"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104900000001",
-      "entitlement": "105000000001",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "1050000000010"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "5000000001",
-      "entitlement": "105000000001",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 100,
-      "pool_balance": "1050000000010"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "105000000001",
-      "entitlement": "105000000001",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 100,
-      "pool_balance": "1050000000010"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "13439900000000",
-      "entitlement": "13440000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "13439900000000",
-      "entitlement": "13440000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 100,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "13340000000000",
-      "entitlement": "13440000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 100,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "13440000000000",
-      "entitlement": "13440000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 100,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "6719900000000",
-      "entitlement": "6720000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 50,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "6719900000000",
-      "entitlement": "6720000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 50,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "6620000000000",
-      "entitlement": "6720000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 50,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "6720000000000",
-      "entitlement": "6720000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 50,
-      "pool_balance": "134400000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104999900000000",
-      "entitlement": "105000000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 50,
-      "pool_balance": "2100000000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "104999900000000",
-      "entitlement": "105000000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 50,
-      "pool_balance": "2100000000000000"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "104900000000000",
-      "entitlement": "105000000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 50,
-      "pool_balance": "2100000000000000"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "105000000000000",
-      "entitlement": "105000000000000",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 50,
-      "pool_balance": "2100000000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "18446744073609551615",
-      "entitlement": "18446744073709551615",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 1000,
-      "pool_balance": "18446744073709551615"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_claim": "18446744073609551615",
-      "entitlement": "18446744073709551615",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000",
-      "permille": 1000,
-      "pool_balance": "18446744073709551615"
-    },
-    {
-      "at_claim": "100000000000",
-      "bounty_claim": "18446743973709551615",
-      "entitlement": "18446744073709551615",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "100000000000",
-      "permille": 1000,
-      "pool_balance": "18446744073709551615"
-    },
-    {
-      "at_claim": "0",
-      "bounty_claim": "18446744073709551615",
-      "entitlement": "18446744073709551615",
-      "kind": "bounty",
-      "min": "105000000000",
-      "paid_now": "0",
-      "permille": 1000,
-      "pool_balance": "18446744073709551615"
-    },
-    {
-      "available": "100",
-      "claims": [
-        "5",
-        "7"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "0",
-      "paid": [
-        "5",
-        "7"
-      ]
-    },
-    {
-      "available": "8",
-      "claims": [
-        "5",
-        "7"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "0",
-      "paid": [
-        "5",
-        "3"
-      ]
-    },
-    {
-      "available": "100",
-      "claims": [
-        "5",
-        "7"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "4",
-      "paid": [
-        "4",
-        "0"
-      ]
-    },
-    {
-      "available": "100",
-      "claims": [
-        "5",
-        "7"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "6",
-      "paid": [
-        "0",
-        "0"
-      ]
-    },
-    {
-      "available": "100",
-      "claims": [
-        "5",
-        "7"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "7",
-      "paid": [
-        "0",
-        "0"
-      ]
-    },
-    {
-      "available": "9",
-      "claims": [],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "0",
-      "paid": []
-    },
-    {
-      "available": "2",
-      "claims": [
-        "9"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 2,
-      "over_claim": "3",
-      "paid": [
-        "0"
-      ]
-    },
-    {
-      "available": "100",
-      "claims": [
-        "5",
-        "7"
-      ],
-      "kind": "bounty-shares",
-      "lambda": 1,
-      "over_claim": "4",
-      "paid": [
-        "5",
-        "3"
-      ]
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": true,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "0",
-      "name": "no-theft",
-      "payoff": "210000000000",
-      "payoff_lambda_1": "210000000000",
-      "stolen": "0",
-      "unclaimed_honest": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": true,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "1000000000",
-      "name": "small-theft",
-      "payoff": "209000000000",
-      "payoff_lambda_1": "210000000000",
-      "stolen": "1000000000",
-      "unclaimed_honest": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": true,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "104950000000",
-      "name": "theft-half-the-deferred-part",
-      "payoff": "105050000000",
-      "payoff_lambda_1": "210000000000",
-      "stolen": "104950000000",
-      "unclaimed_honest": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": true,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "209899999999",
-      "name": "theft-just-below-the-deferred-part",
-      "payoff": "209999999999",
-      "payoff_lambda_1": "210000000000",
-      "stolen": "209899999999",
-      "unclaimed_honest": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": false,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "209900000000",
-      "name": "theft-equal-to-the-deferred-part",
-      "payoff": "210000000000",
-      "payoff_lambda_1": "210000000000",
-      "stolen": "209900000000",
-      "unclaimed_honest": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": false,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "210900000000",
-      "name": "theft-above-the-deferred-part",
-      "payoff": "211000000000",
-      "payoff_lambda_1": "211000000000",
-      "stolen": "210900000000",
-      "unclaimed_honest": "0"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": false,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "0",
-      "name": "theft-masked-by-unclaimed-honest-value",
-      "payoff": "211000000000",
-      "payoff_lambda_1": "211000000000",
-      "stolen": "1000000000",
-      "unclaimed_honest": "1000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement": "210000000000",
-      "fire_at_once": "210000000000",
-      "firing_at_once_strictly_better": true,
-      "kind": "bounty-incentive",
-      "lambda": 2,
-      "measured_over_claim": "3000000000",
-      "name": "theft-partly-masked",
-      "payoff": "208000000000",
-      "payoff_lambda_1": "211000000000",
-      "stolen": "4000000000",
-      "unclaimed_honest": "1000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "kind": "funded-note-withdrawal",
-      "valid": false,
-      "vb_out": "99999999"
-    },
-    {
-      "at_claim": "100000000",
-      "kind": "funded-note-withdrawal",
-      "valid": true,
-      "vb_out": "100000000"
-    },
-    {
-      "at_claim": "100000000",
-      "kind": "funded-note-withdrawal",
-      "valid": false,
-      "vb_out": "100000001"
-    },
-    {
-      "at_claim": "100000000",
-      "kind": "funded-note-withdrawal",
-      "valid": false,
-      "vb_out": "100000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "kind": "funded-note-withdrawal",
-      "valid": false,
-      "vb_out": "2100000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "init": "210000000000",
-      "kind": "canary-reserve",
-      "permille": 20,
-      "steps": [
-        {
-          "amount": "0",
-          "balance": "210000000000",
-          "free": "209600000000",
-          "op": "init",
-          "result": null,
-          "unfired": 4
-        },
-        {
-          "amount": "1234567891",
-          "balance": "210024691357",
-          "free": "209624691357",
-          "op": "accrue",
-          "result": "24691357",
-          "unfired": 4
-        },
-        {
-          "amount": "100000001",
-          "balance": "210024691357",
-          "free": "209624691357",
-          "op": "claim",
-          "result": "ClaimAmount",
-          "unfired": 4
-        },
-        {
-          "amount": "99999999",
-          "balance": "210024691357",
-          "free": "209624691357",
-          "op": "claim",
-          "result": "ClaimAmount",
-          "unfired": 4
-        },
-        {
-          "amount": "100000000",
-          "balance": "209924691357",
-          "free": "209624691357",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 3
-        },
-        {
-          "amount": "18446744073709551615",
-          "balance": "300000000",
-          "free": "0",
-          "op": "deferred",
-          "result": "209624691357",
-          "unfired": 3
-        },
-        {
-          "amount": "100000000",
-          "balance": "200000000",
-          "free": "0",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 2
-        },
-        {
-          "amount": "100000000",
-          "balance": "100000000",
-          "free": "0",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 1
-        },
-        {
-          "amount": "100000000",
-          "balance": "0",
-          "free": "0",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 0
-        },
-        {
-          "amount": "100000000",
-          "balance": "0",
-          "free": "0",
-          "op": "claim",
-          "result": "NoneLeft",
-          "unfired": 0
-        },
-        {
-          "amount": "5000000000",
-          "balance": "100000000",
-          "free": "100000000",
-          "op": "accrue",
-          "result": "100000000",
-          "unfired": 0
-        },
-        {
-          "amount": "50000000",
-          "balance": "50000000",
-          "free": "50000000",
-          "op": "deferred",
-          "result": "50000000",
-          "unfired": 0
-        }
-      ]
-    },
-    {
-      "kind": "system-canaries",
-      "name": "a-then-b-freezes",
-      "steps": [
-        {
-          "op": "A",
-          "result": "Pause"
-        },
-        {
-          "op": "B",
-          "result": "Freeze"
-        }
-      ]
-    },
-    {
-      "kind": "system-canaries",
-      "name": "b-then-a-freezes",
-      "steps": [
-        {
-          "op": "B",
-          "result": "Pause"
-        },
-        {
-          "op": "A",
-          "result": "Freeze"
-        }
-      ]
-    },
-    {
-      "kind": "system-canaries",
-      "name": "a-released-then-b-pauses",
-      "steps": [
-        {
-          "op": "A",
-          "result": "Pause"
-        },
-        {
-          "op": "releaseA",
-          "result": "ok"
-        },
-        {
-          "op": "B",
-          "result": "Pause"
-        }
-      ]
-    },
-    {
-      "kind": "system-canaries",
-      "name": "a-twice-is-invalid",
-      "steps": [
-        {
-          "op": "A",
-          "result": "Pause"
-        },
-        {
-          "op": "A",
-          "result": "Invalid"
-        }
-      ]
-    },
-    {
-      "kind": "system-canaries",
-      "name": "b-released-then-a-pauses",
-      "steps": [
-        {
-          "op": "B",
-          "result": "Pause"
-        },
-        {
-          "op": "releaseB",
-          "result": "ok"
-        },
-        {
-          "op": "A",
-          "result": "Pause"
-        }
-      ]
-    },
-    {
-      "a": 10,
-      "bound": "1063124999998",
-      "bound_0_3_3": "864062499999",
-      "bound_0_3_4": "864062499999",
-      "e": 3466,
-      "e_last_matured": 2314,
-      "e_m": 2315,
-      "fee_term": "199062499999",
-      "funded_note_fired": false,
-      "h_act": 0,
-      "kind": "extraction-bound",
-      "phi": "0",
-      "single_window_k_bound": "853125000000"
-    },
-    {
-      "a": 1151,
-      "bound": "726979166665",
-      "bound_0_3_3": "131979166666",
-      "bound_0_3_4": "595001999999",
-      "e": 2304,
-      "e_last_matured": 1152,
-      "e_m": 1153,
-      "fee_term": "131979166666",
-      "funded_note_fired": false,
-      "h_act": 0,
-      "kind": "extraction-bound",
-      "phi": "1000000",
-      "single_window_k_bound": "590627000000"
-    },
-    {
-      "a": 103675,
-      "bound": "3458437499997",
-      "bound_0_3_3": "2250208333332",
-      "bound_0_3_4": "2794166666665",
-      "e": 108288,
-      "e_last_matured": 107136,
-      "e_m": 107137,
-      "fee_term": "664270833332",
-      "funded_note_fired": false,
-      "h_act": 0,
-      "kind": "extraction-bound",
-      "phi": "0",
-      "single_window_k_bound": "2740937499998"
-    },
-    {
-      "a": 500,
-      "bound": "0",
-      "bound_0_3_3": "0",
-      "bound_0_3_4": "0",
-      "e": 400,
-      "e_last_matured": null,
-      "e_m": 500,
-      "fee_term": "0",
-      "funded_note_fired": false,
-      "h_act": 0,
-      "kind": "extraction-bound",
-      "phi": "0",
-      "single_window_k_bound": "0"
-    },
-    {
-      "balance": "10",
-      "bounty": [
-        "2"
-      ],
-      "bounty_claims": [
-        "2"
-      ],
-      "claims": [
+      "case": "schedule",
+      "error": null,
+      "kind": "pool-cap",
+      "lookups": [
         [
-          "2",
           0,
-          false
+          "100000000000000"
         ],
         [
-          "2",
           1,
-          false
+          "100000000000000"
         ],
         [
-          "3",
-          7,
-          false
+          499999,
+          "100000000000000"
+        ],
+        [
+          3200000,
+          "100000000000000"
+        ],
+        [
+          4294967295,
+          "100000000000000"
         ]
       ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "solvent-all-paid",
-      "outside": "0",
-      "over_claim": "0",
-      "paid": [
-        "2",
-        "2",
-        "3"
-      ],
-      "rest": "3"
-    },
-    {
-      "balance": "6",
-      "bounty": [
-        "0"
-      ],
-      "bounty_claims": [
-        "2"
-      ],
-      "claims": [
+      "name": "activation-one-entry-1000000-yec",
+      "schedule": [
         [
-          "2",
           0,
-          false
-        ],
-        [
-          "2",
-          1,
-          false
-        ],
-        [
-          "3",
-          5,
-          false
-        ],
-        [
-          "3",
-          9,
-          false
+          "100000000000000"
         ]
       ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "oldest-first-junior-pro-rata",
-      "outside": "0",
-      "over_claim": "4",
-      "paid": [
-        "2",
-        "2",
-        "1",
-        "1"
-      ],
-      "rest": "0"
+      "well_formed": true
     },
     {
-      "balance": "4",
-      "bounty": [
-        "0"
-      ],
-      "bounty_claims": [
-        "2"
-      ],
-      "claims": [
+      "case": "schedule",
+      "error": null,
+      "kind": "pool-cap",
+      "lookups": [
         [
-          "2",
           0,
-          false
+          "100000000000000"
         ],
         [
-          "2",
+          599999,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ],
+        [
+          600001,
+          "2100000000000000"
+        ],
+        [
+          4294967295,
+          "2100000000000000"
+        ]
+      ],
+      "name": "one-raise-to-21000000-yec",
+      "schedule": [
+        [
           0,
-          false
+          "100000000000000"
         ],
         [
-          "6",
-          3,
-          false
+          600000,
+          "2100000000000000"
         ]
       ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "over-claim-cancels-bounty",
-      "outside": "0",
-      "over_claim": "6",
-      "paid": [
-        "2",
-        "2",
-        "0"
-      ],
-      "rest": "0"
+      "well_formed": true
     },
     {
-      "balance": "9",
-      "bounty": [
-        "1"
-      ],
-      "bounty_claims": [
-        "3"
-      ],
-      "claims": [
+      "case": "schedule",
+      "error": null,
+      "kind": "pool-cap",
+      "lookups": [
         [
-          "2",
           0,
-          true
+          "100000000000000"
         ],
         [
-          "4",
-          2,
-          false
+          699999,
+          "100000000000000"
         ],
         [
-          "2",
-          8,
-          false
+          700000,
+          "500000000000000"
+        ],
+        [
+          700001,
+          "500000000000000"
+        ],
+        [
+          799999,
+          "500000000000000"
+        ],
+        [
+          800000,
+          "500000000000000"
+        ],
+        [
+          899999,
+          "500000000000000"
+        ],
+        [
+          900000,
+          "2100000000000000"
+        ],
+        [
+          900001,
+          "2100000000000000"
         ]
       ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "late-paid-from-the-rest",
-      "outside": "0",
-      "over_claim": "0",
-      "paid": [
-        "2",
-        "4",
-        "2"
-      ],
-      "rest": "1"
-    },
-    {
-      "balance": "10",
-      "bounty": [
-        "0"
-      ],
-      "bounty_claims": [
-        "1"
-      ],
-      "claims": [
+      "name": "three-raises-equal-caps-allowed",
+      "schedule": [
         [
-          "3",
-          1,
-          false
-        ],
-        [
-          "3",
-          1,
-          false
-        ],
-        [
-          "5",
-          1,
-          false
-        ]
-      ],
-      "cutoff": 100,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "pro-rata-floor",
-      "outside": "0",
-      "over_claim": "1",
-      "paid": [
-        "2",
-        "2",
-        "4"
-      ],
-      "rest": "0"
-    },
-    {
-      "balance": "0",
-      "bounty": [
-        "0"
-      ],
-      "bounty_claims": [
-        "5"
-      ],
-      "claims": [
-        [
-          "1",
           0,
-          false
+          "100000000000000"
+        ],
+        [
+          700000,
+          "500000000000000"
+        ],
+        [
+          800000,
+          "500000000000000"
+        ],
+        [
+          900000,
+          "2100000000000000"
         ]
       ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "empty-pool",
-      "outside": "0",
-      "over_claim": "1",
-      "paid": [
-        "0"
-      ],
-      "rest": "0"
+      "well_formed": true
     },
     {
-      "balance": "7",
-      "bounty": [
-        "6"
-      ],
-      "bounty_claims": [
-        "6"
-      ],
-      "claims": [
+      "case": "schedule",
+      "error": null,
+      "kind": "pool-cap",
+      "lookups": [
         [
-          "3",
           0,
-          false
-        ],
-        [
-          "4",
-          2,
-          false
-        ]
-      ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "bounty-from-outside-the-pool",
-      "outside": "10",
-      "over_claim": "0",
-      "paid": [
-        "3",
-        "4"
-      ],
-      "rest": "0"
-    },
-    {
-      "balance": "7",
-      "bounty": [
-        "6"
-      ],
-      "bounty_claims": [
-        "10"
-      ],
-      "claims": [
-        [
-          "3",
-          0,
-          false
-        ],
-        [
-          "6",
-          2,
-          false
-        ]
-      ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "over-claim-netted-twice",
-      "outside": "20",
-      "over_claim": "2",
-      "paid": [
-        "3",
-        "4"
-      ],
-      "rest": "0"
-    },
-    {
-      "balance": "5",
-      "bounty": [
-        "4",
-        "7"
-      ],
-      "bounty_claims": [
-        "4",
-        "9"
-      ],
-      "claims": [
-        [
-          "5",
-          1,
-          false
-        ]
-      ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "two-bounty-claims-in-firing-order",
-      "outside": "11",
-      "over_claim": "0",
-      "paid": [
-        "5"
-      ],
-      "rest": "0"
-    },
-    {
-      "alice_loss": "100000000",
-      "balance_at_activation": "0",
-      "claims": [
-        [
-          "150000000000",
-          10,
-          false
-        ],
-        [
-          "99900000000",
-          1000,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.3-alice-senior-forger-claims",
-      "paid": [
-        "149900000000",
-        "0"
-      ],
-      "pool_holds_every_note": false,
-      "rest": "0",
-      "rule": "0.3.3",
-      "steps": [
-        {
-          "balance": "0",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "150000000000",
-          "h": 10,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "149900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "100000000",
-      "balance_at_activation": "0",
-      "claims": [
-        [
-          "150000000000",
-          10,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.3-alice-senior-forger-does-not-claim",
-      "paid": [
-        "149900000000"
-      ],
-      "pool_holds_every_note": false,
-      "rest": "0",
-      "rule": "0.3.3",
-      "steps": [
-        {
-          "balance": "0",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "150000000000",
-          "h": 10,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "149900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "60024009604",
-      "balance_at_activation": "0",
-      "claims": [
-        [
-          "150000000000",
-          950,
-          false
-        ],
-        [
-          "99900000000",
-          1000,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.3-alice-junior-forger-claims",
-      "paid": [
-        "89975990396",
-        "59924009603"
-      ],
-      "pool_holds_every_note": false,
-      "rest": "0",
-      "rule": "0.3.3",
-      "steps": [
-        {
-          "balance": "0",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "150000000000",
-          "h": 950,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "149900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "100000000",
-      "balance_at_activation": "0",
-      "claims": [
-        [
-          "150000000000",
-          950,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.3-alice-junior-forger-does-not-claim",
-      "paid": [
-        "149900000000"
-      ],
-      "pool_holds_every_note": false,
-      "rest": "0",
-      "rule": "0.3.3",
-      "steps": [
-        {
-          "balance": "0",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "150000000000",
-          "h": 950,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "149900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "0",
-      "balance_at_activation": "100000000000",
-      "claims": [
-        [
-          "150000000000",
-          10,
-          false
-        ],
-        [
-          "99900000000",
-          1000,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.4-alice-senior-forger-claims",
-      "paid": [
-        "150000000000",
-        "99900000000"
-      ],
-      "pool_holds_every_note": true,
-      "rest": "0",
-      "rule": "0.3.4",
-      "steps": [
-        {
-          "balance": "100000000000",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "250000000000",
-          "h": 10,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "249900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "0",
-      "balance_at_activation": "100000000000",
-      "claims": [
-        [
-          "150000000000",
-          10,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.4-alice-senior-forger-does-not-claim",
-      "paid": [
-        "150000000000"
-      ],
-      "pool_holds_every_note": true,
-      "rest": "99900000000",
-      "rule": "0.3.4",
-      "steps": [
-        {
-          "balance": "100000000000",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "250000000000",
-          "h": 10,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "249900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "0",
-      "balance_at_activation": "100000000000",
-      "claims": [
-        [
-          "150000000000",
-          950,
-          false
-        ],
-        [
-          "99900000000",
-          1000,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.4-alice-junior-forger-claims",
-      "paid": [
-        "150000000000",
-        "99900000000"
-      ],
-      "pool_holds_every_note": true,
-      "rest": "0",
-      "rule": "0.3.4",
-      "steps": [
-        {
-          "balance": "100000000000",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "250000000000",
-          "h": 950,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "249900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "alice_loss": "0",
-      "balance_at_activation": "100000000000",
-      "claims": [
-        [
-          "150000000000",
-          950,
-          false
-        ]
-      ],
-      "cutoff": 904,
-      "freeze_height": 1000,
-      "kind": "funded-note-firing",
-      "name": "0.3.4-alice-junior-forger-does-not-claim",
-      "paid": [
-        "150000000000"
-      ],
-      "pool_holds_every_note": true,
-      "rest": "99900000000",
-      "rule": "0.3.4",
-      "steps": [
-        {
-          "balance": "100000000000",
-          "notes": "100000000000",
-          "op": "activation"
-        },
-        {
-          "amount": "150000000000",
-          "balance": "250000000000",
-          "h": 950,
-          "notes": "250000000000",
-          "op": "deposit"
-        },
-        {
-          "balance": "249900000000",
-          "exempt_withdrawal": "100000000",
-          "h": 1000,
-          "notes": "249900000000",
-          "op": "funded-note-spend",
-          "output_note": "99900000000"
-        }
-      ]
-    },
-    {
-      "a": 10,
-      "bound": "1063224999998",
-      "bound_0_3_3": "864062499999",
-      "bound_0_3_4": "864162499999",
-      "e": 3466,
-      "e_last_matured": 2314,
-      "e_m": 2315,
-      "fee_term": "199062499999",
-      "funded_note_fired": true,
-      "h_act": 0,
-      "kind": "extraction-bound",
-      "phi": "0",
-      "single_window_k_bound": "853225000000"
-    },
-    {
-      "a": 2304,
-      "bound": "67183333333",
-      "bound_0_3_3": "0",
-      "bound_0_3_4": "67183333333",
-      "e": 2304,
-      "e_last_matured": 1152,
-      "e_m": 1153,
-      "fee_term": "0",
-      "funded_note_fired": true,
-      "h_act": 0,
-      "kind": "extraction-bound",
-      "phi": "0",
-      "single_window_k_bound": "67183333333"
-    },
-    {
-      "a": 2304,
-      "bound": "67183333333",
-      "bound_0_3_3": "0",
-      "bound_0_3_4": "67183333333",
-      "e": 2304,
-      "e_last_matured": 1152,
-      "extracted": "67183333333",
-      "h_act": 0,
-      "kind": "extraction-trace",
-      "name": "same-block-freeze",
-      "steps": [
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "7083333333",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "100000000",
-          "class": "Exempt",
-          "h": 2304,
-          "op": "funded-note-spend"
-        }
-      ],
-      "within_bound": true,
-      "within_bound_0_3_3": false
-    },
-    {
-      "a": 2304,
-      "bound": "403329166666",
-      "bound_0_3_3": "67083333333",
-      "bound_0_3_4": "336245833333",
-      "e": 3456,
-      "e_last_matured": 2304,
-      "extracted": "336245833333",
-      "h_act": 0,
-      "kind": "extraction-trace",
-      "name": "maturity-ending-in-the-freezing-block",
-      "steps": [
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "7083333333",
-          "class": "Immediate",
-          "h": 2304,
-          "op": "withdraw"
-        },
-        {
-          "amount": "201250000000",
-          "class": "Maturing",
-          "h": 2304,
-          "op": "withdraw",
-          "spendable_from": 3456
-        },
-        {
-          "amount": "201250000000",
-          "h": 3456,
-          "op": "spend-matured"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "10000000000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "7812500000",
-          "class": "Immediate",
-          "h": 3456,
-          "op": "withdraw"
-        },
-        {
-          "amount": "100000000",
-          "class": "Exempt",
-          "h": 3456,
-          "op": "funded-note-spend"
-        }
-      ],
-      "within_bound": true,
-      "within_bound_0_3_3": false
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement_after_theft": "419000000000",
-      "entitlement_at_once": "420000000000",
-      "fire_at_once": "314600000000",
-      "kind": "bounty-netting-trace",
-      "lambda": 2,
-      "measured_over_claim": "10000000000",
-      "name": "cap-2c0-theft-tau",
-      "payoff": "304600000000",
-      "payoff_0_3_3": "324600000000",
-      "pool": "4200000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_0_3_3": true,
-      "stolen": "10000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement_after_theft": "419990000000",
-      "entitlement_at_once": "420000000000",
-      "fire_at_once": "314600000000",
-      "kind": "bounty-netting-trace",
-      "lambda": 2,
-      "measured_over_claim": "100000000",
-      "name": "cap-2c0-theft-1-yec",
-      "payoff": "314500000000",
-      "payoff_0_3_3": "314700000000",
-      "pool": "4200000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_0_3_3": true,
-      "stolen": "100000000"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement_after_theft": "414800000000",
-      "entitlement_at_once": "420000000000",
-      "fire_at_once": "314600000000",
-      "kind": "bounty-netting-trace",
-      "lambda": 2,
-      "measured_over_claim": "52000000000",
-      "name": "cap-2c0-theft-near-the-gap",
-      "payoff": "262600000000",
-      "payoff_0_3_3": "362800000000",
-      "pool": "4200000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_0_3_3": true,
-      "stolen": "52000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement_after_theft": "414000000000",
-      "entitlement_at_once": "420000000000",
-      "fire_at_once": "314600000000",
-      "kind": "bounty-netting-trace",
-      "lambda": 2,
-      "measured_over_claim": "60000000000",
-      "name": "cap-2c0-theft-past-the-gap",
-      "payoff": "254600000000",
-      "payoff_0_3_3": "354000000000",
-      "pool": "4200000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_0_3_3": true,
-      "stolen": "60000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "entitlement_after_theft": "209000000000",
-      "entitlement_at_once": "210000000000",
-      "fire_at_once": "210000000000",
-      "kind": "bounty-netting-trace",
-      "lambda": 2,
-      "measured_over_claim": "10000000000",
-      "name": "cap-c0-sources-hold",
-      "payoff": "199000000000",
-      "payoff_0_3_3": "199000000000",
-      "pool": "2100000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_0_3_3": false,
-      "stolen": "10000000000"
-    },
-    {
-      "balance": "7",
-      "bounty": [
-        "1"
-      ],
-      "bounty_claims": [
-        "10"
-      ],
-      "claims": [
-        [
-          "3",
-          0,
-          false
-        ],
-        [
-          "6",
-          2,
-          false
-        ]
-      ],
-      "cutoff": 5,
-      "kind": "settlement",
-      "lambda": 2,
-      "name": "sources-short-of-the-bounty-claims",
-      "outside": "5",
-      "over_claim": "2",
-      "paid": [
-        "3",
-        "4"
-      ],
-      "rest": "0"
-    },
-    {
-      "balance_at_freeze": "10",
-      "funded_note_unspent": false,
-      "kind": "over-claim",
-      "name": "note-spent-solvent",
-      "over_claim": "0",
-      "over_claim_without_the_note": "0",
-      "total_face": "10"
-    },
-    {
-      "balance_at_freeze": "10",
-      "funded_note_unspent": false,
-      "kind": "over-claim",
-      "name": "note-spent-short",
-      "over_claim": "2",
-      "over_claim_without_the_note": "2",
-      "total_face": "12"
-    },
-    {
-      "balance_at_freeze": "2200000000000",
-      "funded_note_unspent": true,
-      "kind": "over-claim",
-      "name": "note-unspent-solvent",
-      "over_claim": "0",
-      "over_claim_without_the_note": "0",
-      "total_face": "2100000000000"
-    },
-    {
-      "balance_at_freeze": "2199999999999",
-      "funded_note_unspent": true,
-      "kind": "over-claim",
-      "name": "note-unspent-short",
-      "over_claim": "1",
-      "over_claim_without_the_note": "0",
-      "total_face": "2100000000000"
-    },
-    {
-      "balance_at_freeze": "100000000000",
-      "funded_note_unspent": true,
-      "kind": "over-claim",
-      "name": "note-unspent-empty-pool",
-      "over_claim": "0",
-      "over_claim_without_the_note": "0",
-      "total_face": "0"
-    },
-    {
-      "balance_at_freeze": "2199000000000",
-      "fire_at_once": "220000000000",
-      "honest_value": "2100000000000",
-      "kind": "canary-value-masking",
-      "name": "theft-1000000000",
-      "over_claim": "1000000000",
-      "over_claim_without_the_note": "0",
-      "payoff": "218900000000",
-      "payoff_without_the_note": "220900000000",
-      "remainder": "99000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_without_the_note": true,
-      "stolen": "1000000000"
-    },
-    {
-      "balance_at_freeze": "2150000000000",
-      "fire_at_once": "220000000000",
-      "honest_value": "2100000000000",
-      "kind": "canary-value-masking",
-      "name": "theft-50000000000",
-      "over_claim": "50000000000",
-      "over_claim_without_the_note": "0",
-      "payoff": "165000000000",
-      "payoff_without_the_note": "265000000000",
-      "remainder": "50000000000",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_without_the_note": true,
-      "stolen": "50000000000"
-    },
-    {
-      "balance_at_freeze": "2100000000000",
-      "fire_at_once": "220000000000",
-      "honest_value": "2100000000000",
-      "kind": "canary-value-masking",
-      "name": "theft-100000000000",
-      "over_claim": "100000000000",
-      "over_claim_without_the_note": "0",
-      "payoff": "110000000000",
-      "payoff_without_the_note": "310000000000",
-      "remainder": "0",
-      "sources": "314500000000",
-      "steal_then_fire_beats_firing_at_once": false,
-      "steal_then_fire_beats_firing_at_once_without_the_note": true,
-      "stolen": "100000000000"
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "209900000000",
-      "entitlement": "210000000000",
-      "firing_at_once_dominates": true,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-c0-full-one-window",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "2100000000000",
-      "q": "65625000000",
-      "r1": true,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "209900000000",
-      "entitlement": "210000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-c0-full-two-windows",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "2100000000000",
-      "q": "328125000000",
-      "r1": false,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 2
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "104900000000",
-      "entitlement": "105000000000",
-      "firing_at_once_dominates": true,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-c0-pool-20-percent-floor-covers",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "420000000000",
-      "q": "65625000000",
-      "r1": true,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "4200000000000",
-      "d": "314500000000",
-      "entitlement": "420000000000",
-      "firing_at_once_dominates": true,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-2c0-full-one-window",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "4200000000000",
-      "q": "131250000000",
-      "r1": true,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "4200000000000",
-      "d": "134300000000",
-      "entitlement": "134400000000",
-      "firing_at_once_dominates": true,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-2c0-pool-32-percent",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "1344000000000",
-      "q": "131250000000",
-      "r1": true,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "4200000000000",
-      "d": "125900000000",
-      "entitlement": "126000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-2c0-pool-30-percent",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "1260000000000",
-      "q": "131250000000",
-      "r1": false,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "4200000000000",
-      "d": "104900000000",
-      "entitlement": "105000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-2c0-pool-20-percent",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "840000000000",
-      "q": "131250000000",
-      "r1": false,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "9870000000000",
-      "d": "314500000000",
-      "entitlement": "987000000000",
-      "firing_at_once_dominates": true,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-4.7c0-full-one-window",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "9870000000000",
-      "q": "308437500000",
-      "r1": true,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "10500000000000",
-      "d": "314500000000",
-      "entitlement": "1050000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-5c0-full-sources-short",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "10500000000000",
-      "q": "328125000000",
-      "r1": false,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "134400000000000",
-      "d": "314500000000",
-      "entitlement": "13440000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-64c0-full-sources-short",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "134400000000000",
-      "q": "4200000000000",
-      "r1": false,
-      "r2": true,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "209900000000",
-      "entitlement": "210000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 1,
-      "name": "provisional-c0-full-unclaimed-5e9",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "2100000000000",
-      "q": "65625000000",
-      "r1": true,
-      "r2": false,
-      "r3": true,
-      "sources": "314500000000",
-      "unclaimed": "5000000000",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 100,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "209900000000",
-      "entitlement": "210000000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 0,
-      "maturity_windows": 1,
-      "name": "provisional-c0-full-lambda-0",
-      "outflow_cap_permille": 125,
-      "outflow_immediate_permille": 250,
-      "pool": "2100000000000",
-      "q": "65625000000",
-      "r1": true,
-      "r2": true,
-      "r3": false,
-      "sources": "314500000000",
-      "unclaimed": "0",
-      "windows": 1
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 150,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "314900000000",
-      "entitlement": "315000000000",
-      "firing_at_once_dominates": true,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 2,
-      "name": "calibrated-example-c0-full-six-windows",
-      "outflow_cap_permille": 20,
-      "outflow_immediate_permille": 250,
-      "pool": "2100000000000",
-      "q": "189000000000",
-      "r1": true,
-      "r2": true,
-      "r3": true,
-      "sources": "735000000000",
-      "unclaimed": "0",
-      "windows": 6
-    },
-    {
-      "at_claim": "100000000",
-      "bounty_freeze_permille": 150,
-      "bounty_min": "105000000000",
-      "cap": "2100000000000",
-      "d": "157400000000",
-      "entitlement": "157500000000",
-      "firing_at_once_dominates": false,
-      "kind": "incentive-region",
-      "lambda": 2,
-      "maturity_windows": 2,
-      "name": "calibrated-example-c0-pool-50-percent-six-windows",
-      "outflow_cap_permille": 20,
-      "outflow_immediate_permille": 250,
-      "pool": "1050000000000",
-      "q": "189000000000",
-      "r1": false,
-      "r2": true,
-      "r3": true,
-      "sources": "735000000000",
-      "unclaimed": "0",
-      "windows": 6
-    },
-    {
-      "af_block": "113932291",
-      "base": "980000",
-      "excess": "0",
-      "fees": "1000000",
-      "g_after": "0",
-      "g_before": "0",
-      "hosts": [
-        "400000",
-        "90000"
-      ],
-      "income": "980000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "490000",
-      "name": "within-budget",
-      "over_budget": "0",
-      "owed": [
-        "400000",
-        "90000"
-      ],
-      "paid": "980000",
-      "reserve_share": "20000"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "113932291",
-      "fees": "10000000000",
-      "g_after": "113932291",
-      "g_before": "0",
-      "hosts": [
-        "85449218"
-      ],
-      "income": "9800000000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "85449218",
-      "name": "budget-binds",
-      "over_budget": "9629101564",
-      "owed": [
-        "4900000000"
-      ],
-      "paid": "170898436",
-      "reserve_share": "200000000"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "113932291",
-      "fees": "10000000000",
-      "g_after": "113932291",
-      "g_before": "0",
-      "hosts": [
-        "85449218",
-        "0"
-      ],
-      "income": "9800000000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "85449218",
-      "name": "budget-binds-two-hosts",
-      "over_budget": "9629101564",
-      "owed": [
-        "4900000000",
-        "0"
-      ],
-      "paid": "170898436",
-      "reserve_share": "200000000"
-    },
-    {
-      "af_block": "113932291",
-      "base": "0",
-      "excess": "0",
-      "fees": "0",
-      "g_after": "0",
-      "g_before": "0",
-      "hosts": [],
-      "income": "0",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "0",
-      "name": "no-fees",
-      "over_budget": "0",
-      "owed": [],
-      "paid": "0",
-      "reserve_share": "0"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "26774095",
-      "fees": "85449224",
-      "g_after": "26774095",
-      "g_before": "0",
-      "hosts": [
-        "18988715",
-        "18988715"
-      ],
-      "income": "83740240",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "45762810",
-      "name": "rounding-to-the-miner",
-      "over_budget": "0",
-      "owed": [
-        "18988715",
-        "18988715"
-      ],
-      "paid": "83740240",
-      "reserve_share": "1708984"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "54687500",
-      "fees": "113932290",
-      "g_after": "54687500",
-      "g_before": "0",
-      "hosts": [
-        "55826823"
-      ],
-      "income": "111653645",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "55826822",
-      "name": "hosts-at-the-share-limit",
-      "over_budget": "0",
-      "owed": [
-        "55826823"
-      ],
-      "paid": "111653645",
-      "reserve_share": "2278645"
-    },
-    {
-      "af_block": "113932291",
-      "blocks": 1152,
-      "excess_in_window": "131249999232",
-      "fee_per_transfer": "100000",
-      "fees_per_block": "434500000",
-      "first_block_over_budget": 0,
-      "first_block_over_budget_0_4": 154,
-      "first_block_over_budget_0_4_1": 0,
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow-window",
-      "name": "capacity-at-base-fee-at-c0",
-      "paid_in_window": "196874998272",
-      "paid_in_window_0_4": "65625000000",
-      "paid_in_window_0_4_1": "65624999040",
-      "to_reserve_over_budget": "293658121728",
-      "transfers_per_block": 4345
-    },
-    {
-      "af_block": "113932291",
-      "blocks": 1152,
-      "excess_in_window": "0",
-      "fee_per_transfer": "100000",
-      "fees_per_block": "58100000",
-      "first_block_over_budget": null,
-      "first_block_over_budget_0_4": null,
-      "first_block_over_budget_0_4_1": null,
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow-window",
-      "name": "581-at-base-fee-at-c0",
-      "paid_in_window": "65592576000",
-      "paid_in_window_0_4": "65592576000",
-      "paid_in_window_0_4_1": "65592576000",
-      "to_reserve_over_budget": "0",
-      "transfers_per_block": 581
-    },
-    {
-      "af_block": "113932291",
-      "blocks": 1152,
-      "excess_in_window": "80472960",
-      "fee_per_transfer": "100000",
-      "fees_per_block": "58200000",
-      "first_block_over_budget": null,
-      "first_block_over_budget_0_4": 1150,
-      "first_block_over_budget_0_4_1": 0,
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow-window",
-      "name": "582-at-base-fee-at-c0",
-      "paid_in_window": "65705472000",
-      "paid_in_window_0_4": "65625000000",
-      "paid_in_window_0_4_1": "65624999040",
-      "to_reserve_over_budget": "0",
-      "transfers_per_block": 582
-    },
-    {
-      "af_block": "113932291",
-      "blocks": 1152,
-      "excess_in_window": "0",
-      "fee_per_transfer": "800000",
-      "fees_per_block": "57600000",
-      "first_block_over_budget": null,
-      "first_block_over_budget_0_4": null,
-      "first_block_over_budget_0_4_1": null,
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow-window",
-      "name": "72-at-8-base-fee-at-c0",
-      "paid_in_window": "65028096000",
-      "paid_in_window_0_4": "65028096000",
-      "paid_in_window_0_4_1": "65028096000",
-      "to_reserve_over_budget": "0",
-      "transfers_per_block": 72
-    },
-    {
-      "af_block": "113932291",
-      "blocks": 1152,
-      "excess_in_window": "306264960",
-      "fee_per_transfer": "800000",
-      "fees_per_block": "58400000",
-      "first_block_over_budget": null,
-      "first_block_over_budget_0_4": 1146,
-      "first_block_over_budget_0_4_1": 0,
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow-window",
-      "name": "73-at-8-base-fee-at-c0",
-      "paid_in_window": "65931264000",
-      "paid_in_window_0_4": "65625000000",
-      "paid_in_window_0_4_1": "65624999040",
-      "to_reserve_over_budget": "0",
-      "transfers_per_block": 73
-    },
-    {
-      "extracted": 4,
-      "freeze_at": 2,
-      "k": 2,
-      "kf": null,
-      "kind": "fee-outflow-trace",
-      "ks": 1,
-      "maturity": 2,
-      "name": "models-fees-trace-under-0.3.4",
-      "rule": "0.3.4",
-      "steps": [
-        {
-          "class": "maturing",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 0,
-          "withdraw": 2
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 0,
-          "withdraw": 0
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 1,
-          "withdraw": 0
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 1,
-          "withdraw": 0
-        }
-      ],
-      "tau": 1,
-      "to_reserve": 0,
-      "units": true,
-      "voided": 2,
-      "window_blocks": 2,
-      "window_cap": 2,
-      "within_window_cap": false
-    },
-    {
-      "extracted": 3,
-      "freeze_at": 2,
-      "k": 2,
-      "kf": 1,
-      "kind": "fee-outflow-trace",
-      "ks": 1,
-      "maturity": 2,
-      "name": "models-fees-trace-under-0.4",
-      "rule": "0.4",
-      "steps": [
-        {
-          "class": "maturing",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 0,
-          "withdraw": 2
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 0,
-          "fee_to_reserve": 1,
-          "h": 0,
-          "withdraw": 0
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 0,
-          "fee_to_reserve": 1,
-          "h": 1,
-          "withdraw": 0
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 0,
-          "fee_to_reserve": 1,
-          "h": 1,
-          "withdraw": 0
-        }
-      ],
-      "tau": 1,
-      "to_reserve": 3,
-      "units": true,
-      "voided": 0,
-      "window_blocks": 2,
-      "window_cap": 3,
-      "within_window_cap": true
-    },
-    {
-      "af_block": "113932291",
-      "cap": "2100000000000",
-      "excess_permille": 500,
-      "forger_rate_per_window": "328125000000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-budget",
-      "most_transfers_paid_in_full_at_8_base_fee": 217,
-      "most_transfers_paid_in_full_at_base_fee": 1743,
-      "most_transfers_within_budget_at_8_base_fee": 72,
-      "most_transfers_within_budget_at_base_fee": 581,
-      "permille": 250,
-      "window_excess_at_most": "131249999232",
-      "window_paid_at_most": "65624999040"
-    },
-    {
-      "af_block": "227864583",
-      "cap": "4200000000000",
-      "excess_permille": 500,
-      "forger_rate_per_window": "656250000000",
-      "k": "525000000000",
-      "kf": "131250000000",
-      "kf_block": "113932291",
-      "kind": "fee-budget",
-      "most_transfers_paid_in_full_at_8_base_fee": 435,
-      "most_transfers_paid_in_full_at_base_fee": 3487,
-      "most_transfers_within_budget_at_8_base_fee": 145,
-      "most_transfers_within_budget_at_base_fee": 1162,
-      "permille": 250,
-      "window_excess_at_most": "262499999616",
-      "window_paid_at_most": "131249999232"
-    },
-    {
-      "af_block": "7291666666",
-      "cap": "134400000000000",
-      "excess_permille": 500,
-      "forger_rate_per_window": "21000000000000",
-      "k": "16800000000000",
-      "kf": "4200000000000",
-      "kf_block": "3645833333",
-      "kind": "fee-budget",
-      "most_transfers_paid_in_full_at_8_base_fee": 13950,
-      "most_transfers_paid_in_full_at_base_fee": 111607,
-      "most_transfers_within_budget_at_8_base_fee": 4650,
-      "most_transfers_within_budget_at_base_fee": 37202,
-      "permille": 250,
-      "window_excess_at_most": "8399999999232",
-      "window_paid_at_most": "4199999999616"
-    },
-    {
-      "extracted": 3,
-      "freeze_at": 2,
-      "k": 2,
-      "kf": 2,
-      "kf_block": 1,
-      "kind": "fee-outflow-trace",
-      "ks": 1,
-      "maturity": 2,
-      "name": "models-fees-trace-under-0.4.1",
-      "rule": "0.4.1",
-      "steps": [
-        {
-          "class": "maturing",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 0,
-          "withdraw": 2
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 0,
-          "fee_to_reserve": 1,
-          "h": 0,
-          "withdraw": 0
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 1,
-          "fee_to_reserve": 0,
-          "h": 1,
-          "withdraw": 0
-        },
-        {
-          "class": "none",
-          "fee_to_forger": 0,
-          "fee_to_reserve": 1,
-          "h": 1,
-          "withdraw": 0
-        }
-      ],
-      "tau": 1,
-      "to_reserve": 2,
-      "units": true,
-      "voided": 1,
-      "window_blocks": 2,
-      "window_cap": 4,
-      "within_window_cap": true
-    },
-    {
-      "blocks": 4,
-      "blocks_short": 3,
-      "every_miner_paid_its_share": false,
-      "honest_income_per_block": "1",
-      "kf": "4",
-      "kf_block": "1",
-      "kind": "fee-budget-trace",
-      "name": "models-o5-units",
-      "own_income_block_0": "3",
-      "paid_block_0": "4",
-      "paid_blocks_after_0": "0",
-      "rule": "0.4",
-      "units": true
-    },
-    {
-      "blocks": 4,
-      "blocks_short": 0,
-      "every_miner_paid_its_share": true,
-      "honest_income_per_block": "1",
-      "kf": "4",
-      "kf_block": "1",
-      "kind": "fee-budget-trace",
-      "name": "models-o5-units",
-      "own_income_block_0": "3",
-      "paid_block_0": "1",
-      "paid_blocks_after_0": "3",
-      "rule": "0.4.1",
-      "units": true
-    },
-    {
-      "blocks": 1152,
-      "blocks_short": 1151,
-      "every_miner_paid_its_share": false,
-      "honest_income_per_block": "9800000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-budget-trace",
-      "name": "provisional-values-at-c0",
-      "own_income_block_0": "65615200001",
-      "paid_block_0": "65625000000",
-      "paid_blocks_after_0": "0",
-      "rule": "0.4",
-      "units": false
-    },
-    {
-      "blocks": 1152,
-      "blocks_short": 0,
-      "every_miner_paid_its_share": true,
-      "honest_income_per_block": "9800000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-budget-trace",
-      "name": "provisional-values-at-c0",
-      "own_income_block_0": "65615200001",
-      "paid_block_0": "56966145",
-      "paid_blocks_after_0": "11279800000",
-      "rule": "0.4.1",
-      "units": false
-    },
-    {
-      "cooldown": 2,
-      "kind": "pause-canary-trace",
-      "name": "models-p2-units",
-      "pause_blocks": 2,
-      "rule": "0.4",
-      "steps": [
-        {
-          "accepted": true,
-          "cool_end": 5,
-          "end": 3,
-          "h": 0,
-          "op": "claim-a"
-        },
-        {
-          "accepted": false,
-          "cool_end": 5,
-          "end": 3,
-          "h": 3,
-          "op": "signal"
-        }
-      ],
-      "units": true
-    },
-    {
-      "cooldown": 1152,
-      "kind": "pause-canary-trace",
-      "name": "claim-then-signal-at-c0",
-      "pause_blocks": 1152,
-      "rule": "0.4",
-      "steps": [
-        {
-          "accepted": true,
-          "cool_end": 2405,
-          "end": 1253,
-          "h": 100,
-          "op": "claim-a"
-        },
-        {
-          "accepted": false,
-          "cool_end": 2405,
-          "end": 1253,
-          "h": 1253,
-          "op": "signal"
-        }
-      ],
-      "units": false
-    },
-    {
-      "cooldown": 1152,
-      "kind": "pause-canary-trace",
-      "name": "signal-then-claim-at-c0",
-      "pause_blocks": 1152,
-      "rule": "0.4",
-      "steps": [
-        {
-          "accepted": true,
-          "cool_end": 2304,
-          "end": 1152,
-          "h": 0,
-          "op": "signal"
-        },
-        {
-          "accepted": true,
-          "cool_end": 3305,
-          "end": 2153,
-          "h": 1000,
-          "op": "claim-a"
-        },
-        {
-          "accepted": false,
-          "cool_end": 3305,
-          "end": 2153,
-          "h": 2153,
-          "op": "signal"
-        },
-        {
-          "accepted": false,
-          "cool_end": 3305,
-          "end": 2153,
-          "h": 2304,
-          "op": "signal"
-        }
-      ],
-      "units": false
-    },
-    {
-      "cooldown": 2,
-      "kind": "pause-canary-trace",
-      "name": "models-p2-units",
-      "pause_blocks": 2,
-      "rule": "0.4.1",
-      "steps": [
-        {
-          "accepted": true,
-          "cool_end": 0,
-          "end": 3,
-          "h": 0,
-          "op": "claim-a"
-        },
-        {
-          "accepted": true,
-          "cool_end": 7,
-          "end": 5,
-          "h": 3,
-          "op": "signal"
-        }
-      ],
-      "units": true
-    },
-    {
-      "cooldown": 1152,
-      "kind": "pause-canary-trace",
-      "name": "claim-then-signal-at-c0",
-      "pause_blocks": 1152,
-      "rule": "0.4.1",
-      "steps": [
-        {
-          "accepted": true,
-          "cool_end": 0,
-          "end": 1253,
-          "h": 100,
-          "op": "claim-a"
-        },
-        {
-          "accepted": true,
-          "cool_end": 3557,
-          "end": 2405,
-          "h": 1253,
-          "op": "signal"
-        }
-      ],
-      "units": false
-    },
-    {
-      "cooldown": 1152,
-      "kind": "pause-canary-trace",
-      "name": "signal-then-claim-at-c0",
-      "pause_blocks": 1152,
-      "rule": "0.4.1",
-      "steps": [
-        {
-          "accepted": true,
-          "cool_end": 2304,
-          "end": 1152,
-          "h": 0,
-          "op": "signal"
-        },
-        {
-          "accepted": true,
-          "cool_end": 2304,
-          "end": 2153,
-          "h": 1000,
-          "op": "claim-a"
-        },
-        {
-          "accepted": false,
-          "cool_end": 2304,
-          "end": 2153,
-          "h": 2153,
-          "op": "signal"
-        },
-        {
-          "accepted": true,
-          "cool_end": 4608,
-          "end": 3456,
-          "h": 2304,
-          "op": "signal"
-        }
-      ],
-      "units": false
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "models-r1-held-claims",
-      "pause_blocks": 1,
-      "rule": "0.4.2",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845297,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Invalid(Branch)",
-          "standing_after": [
-            false,
-            false
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "models-r1-held-claims",
-      "pause_blocks": 1,
-      "rule": "release-rule-not-followed",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "models-r1-held-claims",
-      "pause_blocks": 1,
-      "rule": "anchor-height-floor",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "models-r1-stale-replay-freeze",
-      "pause_blocks": 1,
-      "rule": "0.4.2",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845297,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845297,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 2,
-          "op": "claim",
-          "pause_end_after": 4,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        },
-        {
-          "anchor": 0,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 2,
-          "op": "claim",
-          "pause_end_after": 4,
-          "result": "Invalid(Branch)",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "models-r1-stale-replay-freeze",
-      "pause_blocks": 1,
-      "rule": "release-rule-not-followed",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 2,
-          "op": "claim",
-          "pause_end_after": 4,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        },
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": true,
-          "h": 2,
-          "op": "claim",
-          "pause_end_after": 4,
-          "result": "Freeze",
-          "standing_after": [
-            true,
-            true
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "models-r1-stale-replay-freeze",
-      "pause_blocks": 1,
-      "rule": "anchor-height-floor",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 2,
-          "op": "claim",
-          "pause_end_after": 4,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        },
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 2,
-          "op": "claim",
-          "pause_end_after": 4,
-          "result": "Invalid(AnchorFloor)",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "held-claim-future-anchor-freeze",
-      "pause_blocks": 1,
-      "rule": "0.4.2",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845297,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845297,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Invalid(Branch)",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "held-claim-future-anchor-freeze",
-      "pause_blocks": 1,
-      "rule": "release-rule-not-followed",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": true,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Freeze",
-          "standing_after": [
-            true,
-            true
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "held-claim-future-anchor-freeze",
-      "pause_blocks": 1,
-      "rule": "anchor-height-floor",
-      "steps": [
-        {
-          "anchor": 0,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1,
-          "op": "claim",
-          "pause_end_after": 3,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 2,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 3,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        },
-        {
-          "anchor": 2,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": true,
-          "h": 3,
-          "op": "claim",
-          "pause_end_after": 5,
-          "result": "Freeze",
-          "standing_after": [
-            true,
-            true
-          ],
-          "system": "A"
-        }
-      ],
-      "units": true,
-      "window": 2
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "upgrade-at-provisional-values",
-      "pause_blocks": 1152,
-      "rule": "0.4.2",
-      "steps": [
-        {
-          "anchor": 992,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1000,
-          "op": "claim",
-          "pause_end_after": 2153,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845297,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 1100,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 2153,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1104,
-          "op": "claim",
-          "pause_end_after": 2153,
-          "result": "Invalid(Branch)",
-          "standing_after": [
-            false,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "anchor": 1184,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845297,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 1200,
-          "op": "claim",
-          "pause_end_after": 2353,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        }
-      ],
-      "units": false,
-      "window": 96
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "upgrade-at-provisional-values",
-      "pause_blocks": 1152,
-      "rule": "release-rule-not-followed",
-      "steps": [
-        {
-          "anchor": 992,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1000,
-          "op": "claim",
-          "pause_end_after": 2153,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 1100,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 2153,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1104,
-          "op": "claim",
-          "pause_end_after": 2257,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "anchor": 1184,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 1200,
-          "op": "claim",
-          "pause_end_after": 2257,
-          "result": "Invalid(AcceptedBefore)",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        }
-      ],
-      "units": false,
-      "window": 96
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "upgrade-at-provisional-values",
-      "pause_blocks": 1152,
-      "rule": "anchor-height-floor",
-      "steps": [
-        {
-          "anchor": 992,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1000,
-          "op": "claim",
-          "pause_end_after": 2153,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            true,
-            false
-          ],
-          "frozen_after": false,
-          "h": 1100,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 2153,
-          "result": "rearmed [true, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1104,
-          "op": "claim",
-          "pause_end_after": 2153,
-          "result": "Invalid(AnchorFloor)",
-          "standing_after": [
-            false,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "anchor": 1184,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 1200,
-          "op": "claim",
-          "pause_end_after": 2353,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        }
-      ],
-      "units": false,
-      "window": 96
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "upgrade-without-clear-kills-held-claims",
-      "pause_blocks": 1152,
-      "rule": "0.4.2",
-      "steps": [
-        {
-          "branch_after": 1497845297,
-          "clear": [
-            false,
-            false
-          ],
-          "frozen_after": false,
-          "h": 1100,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 0,
-          "result": "rearmed [false, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1104,
-          "op": "claim",
-          "pause_end_after": 0,
-          "result": "Invalid(Branch)",
-          "standing_after": [
-            false,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845297,
-          "claim_branch": 1497845297,
-          "fresh": true,
-          "frozen_after": false,
-          "h": 1105,
-          "op": "claim",
-          "pause_end_after": 2258,
-          "result": "Pause",
-          "standing_after": [
-            false,
-            true
-          ],
-          "system": "B"
-        }
-      ],
-      "units": false,
-      "window": 96
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "upgrade-without-clear-kills-held-claims",
-      "pause_blocks": 1152,
-      "rule": "release-rule-not-followed",
-      "steps": [
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            false,
-            false
-          ],
-          "frozen_after": false,
-          "h": 1100,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 0,
-          "result": "rearmed [false, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1104,
-          "op": "claim",
-          "pause_end_after": 2257,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": true,
-          "h": 1105,
-          "op": "claim",
-          "pause_end_after": 2257,
-          "result": "Freeze",
-          "standing_after": [
-            true,
-            true
-          ],
-          "system": "B"
-        }
-      ],
-      "units": false,
-      "window": 96
-    },
-    {
-      "initial_branch": 1497845296,
-      "kind": "canary-release-trace",
-      "name": "upgrade-without-clear-kills-held-claims",
-      "pause_blocks": 1152,
-      "rule": "anchor-height-floor",
-      "steps": [
-        {
-          "branch_after": 1497845296,
-          "clear": [
-            false,
-            false
-          ],
-          "frozen_after": false,
-          "h": 1100,
-          "new_branch": 1497845297,
-          "op": "upgrade",
-          "pause_end_after": 0,
-          "result": "rearmed [false, false]",
-          "standing_after": [
-            false,
-            false
-          ]
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": false,
-          "frozen_after": false,
-          "h": 1104,
-          "op": "claim",
-          "pause_end_after": 2257,
-          "result": "Pause",
-          "standing_after": [
-            true,
-            false
-          ],
-          "system": "A"
-        },
-        {
-          "anchor": 1088,
-          "branch_after": 1497845296,
-          "claim_branch": 1497845296,
-          "fresh": true,
-          "frozen_after": true,
-          "h": 1105,
-          "op": "claim",
-          "pause_end_after": 2257,
-          "result": "Freeze",
-          "standing_after": [
-            true,
-            true
-          ],
-          "system": "B"
-        }
-      ],
-      "units": false,
-      "window": 96
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "113932291",
-      "fees": "10000000000",
-      "g_after": "113932291",
-      "g_before": "0",
-      "hosts": [],
-      "income": "9800000000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "170898436",
-      "name": "excess-at-af",
-      "over_budget": "9629101564",
-      "owed": [],
-      "paid": "170898436",
-      "reserve_share": "200000000"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "56966145",
-      "fees": "10000000000",
-      "g_after": "262500000000",
-      "g_before": "262443033855",
-      "hosts": [],
-      "income": "9800000000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "113932290",
-      "name": "excess-limited-by-gross-cap-room",
-      "over_budget": "9686067710",
-      "owed": [],
-      "paid": "113932290",
-      "reserve_share": "200000000"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "0",
-      "fees": "10000000000",
-      "g_after": "262500000000",
-      "g_before": "262500000000",
-      "hosts": [],
-      "income": "9800000000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "56966145",
-      "name": "excess-gross-cap-full",
-      "over_budget": "9743033855",
-      "owed": [],
-      "paid": "56966145",
-      "reserve_share": "200000000"
-    },
-    {
-      "af_block": "113932291",
-      "base": "56966145",
-      "excess": "60633855",
-      "fees": "120000000",
-      "g_after": "60633855",
-      "g_before": "0",
-      "hosts": [],
-      "income": "117600000",
-      "k": "262500000000",
-      "kf": "65625000000",
-      "kf_block": "56966145",
-      "kind": "fee-outflow",
-      "miner": "117600000",
-      "name": "excess-within-af",
-      "over_budget": "0",
-      "owed": [],
-      "paid": "117600000",
-      "reserve_share": "2400000"
-    },
-    {
-      "af_block": "113932291",
-      "fees": "43450000",
-      "fill_percent": 10,
-      "income": "42581000",
-      "kf_block": "56966145",
-      "kind": "fee-fill",
-      "paid": "42581000",
-      "paid_0_4_1": "42581000",
-      "paid_permille_of_income": 1000
-    },
-    {
-      "af_block": "113932291",
-      "fees": "217250000",
-      "fill_percent": 50,
-      "income": "212905000",
-      "kf_block": "56966145",
-      "kind": "fee-fill",
-      "paid": "170898436",
-      "paid_0_4_1": "56966145",
-      "paid_permille_of_income": 802
-    },
-    {
-      "af_block": "113932291",
-      "fees": "434500000",
-      "fill_percent": 100,
-      "income": "425810000",
-      "kf_block": "56966145",
-      "kind": "fee-fill",
-      "paid": "170898436",
-      "paid_0_4_1": "56966145",
-      "paid_permille_of_income": 401
-    },
-    {
-      "af_block": 2,
-      "k": 8,
-      "kf_block": 1,
-      "kind": "fee-excess-trace",
-      "name": "models-v-units",
-      "rule": "0.4.2",
-      "steps": [
-        {
-          "base": 1,
-          "excess": 2,
-          "g_after": 8,
-          "h": 0,
-          "income": 4,
-          "paid": 3,
-          "to_reserve": 1,
-          "withdraw": 6,
-          "withdrawal": "counted"
-        },
-        {
-          "base": 1,
-          "excess": 0,
-          "g_after": 8,
-          "h": 1,
-          "income": 3,
-          "paid": 1,
-          "to_reserve": 2,
-          "withdraw": 1,
-          "withdrawal": "queued"
-        }
-      ]
-    },
-    {
-      "af_block": 0,
-      "k": 8,
-      "kf_block": 1,
-      "kind": "fee-excess-trace",
-      "name": "models-v-units",
-      "rule": "0.4.1",
-      "steps": [
-        {
-          "base": 1,
-          "excess": 0,
-          "g_after": 6,
-          "h": 0,
-          "income": 4,
-          "paid": 1,
-          "to_reserve": 3,
-          "withdraw": 6,
-          "withdrawal": "counted"
-        },
-        {
-          "base": 1,
-          "excess": 0,
-          "g_after": 7,
-          "h": 1,
-          "income": 3,
-          "paid": 1,
-          "to_reserve": 2,
-          "withdraw": 1,
-          "withdrawal": "counted"
-        }
-      ]
-    },
-    {
-      "kind": "system-canaries",
-      "name": "released-system-claimed-again",
-      "steps": [
-        {
-          "op": "A",
-          "result": "Pause"
-        },
-        {
-          "op": "releaseA",
-          "result": "ok"
-        },
-        {
-          "op": "A",
-          "result": "Pause"
-        },
-        {
-          "op": "B",
-          "result": "Freeze"
-        },
-        {
-          "op": "releaseB",
-          "result": "ok"
-        },
-        {
-          "op": "B",
-          "result": "Freeze"
-        }
-      ]
-    },
-    {
-      "at_claim": "100000000",
-      "init": "210000000000",
-      "kind": "canary-reserve-rearm",
-      "steps": [
-        {
-          "amount": "0",
-          "balance": "210000000000",
-          "free": "209600000000",
-          "op": "init",
-          "result": null,
-          "unfired": 4
-        },
-        {
-          "amount": "100000000",
-          "balance": "209900000000",
-          "free": "209600000000",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 3
-        },
-        {
-          "amount": "0",
-          "balance": "209900000000",
-          "free": "209500000000",
-          "op": "rearm",
-          "result": "0",
-          "unfired": 4
-        },
-        {
-          "amount": "18446744073709551615",
-          "balance": "400000000",
-          "free": "0",
-          "op": "deferred",
-          "result": "209500000000",
-          "unfired": 4
-        },
-        {
-          "amount": "100000000",
-          "balance": "300000000",
-          "free": "0",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 3
-        },
-        {
-          "amount": "0",
-          "balance": "400000000",
-          "free": "0",
-          "op": "rearm",
-          "result": "100000000",
-          "unfired": 4
-        },
-        {
-          "amount": "18446744073709551615",
-          "balance": "400000000",
-          "free": "0",
-          "op": "deferred",
-          "result": "0",
-          "unfired": 4
-        },
-        {
-          "amount": "100000000",
-          "balance": "300000000",
-          "free": "0",
-          "op": "claim",
-          "result": "100000000",
-          "unfired": 3
-        }
-      ]
-    },
-    {
-      "b0": "2100000000000",
-      "exit_maturity": 1152,
-      "heights": 1200,
-      "kind": "maturity-trigger",
-      "name": "own-block-and-block-before",
-      "outputs": [
-        {
-          "b_start": "2100000000000",
-          "blocks": 1152,
-          "blocks_0_4_2": 1152,
-          "blocks_own_block": 2304,
-          "created_by": "applied",
-          "h": 10,
-          "trigger": "0",
-          "trigger_0_4_2": "0",
-          "trigger_own_block": "110000000000"
-        },
-        {
-          "b_start": "1990000000000",
-          "blocks": 2304,
-          "blocks_0_4_2": 2304,
-          "blocks_own_block": 2304,
-          "created_by": "applied",
-          "h": 11,
-          "trigger": "110000000000",
-          "trigger_0_4_2": "110000000000",
-          "trigger_own_block": "110000000000"
-        },
-        {
-          "b_start": "1990000000000",
-          "blocks": 2304,
-          "blocks_0_4_2": 2304,
-          "blocks_own_block": 1152,
-          "created_by": "applied",
-          "h": 1162,
-          "trigger": "110000000000",
-          "trigger_0_4_2": "110000000000",
-          "trigger_own_block": "0"
-        },
-        {
-          "b_start": "1990000000000",
-          "blocks": 1152,
-          "blocks_0_4_2": 1152,
-          "blocks_own_block": 1152,
-          "created_by": "applied",
-          "h": 1163,
-          "trigger": "0",
-          "trigger_0_4_2": "0",
-          "trigger_own_block": "0"
-        }
-      ],
-      "permille": 50,
-      "runs": [
-        [
-          10,
-          10,
-          "110000000000",
-          "0",
-          "110000000000"
-        ]
-      ],
-      "units": false,
-      "window": 1152
-    },
-    {
-      "b0": "2100000000000",
-      "exit_maturity": 1152,
-      "heights": 1160,
-      "kind": "maturity-trigger",
-      "name": "queued-entry-served-in-a-later-window",
-      "outputs": [
-        {
-          "b_start": "1740000000000",
-          "b_start_when_queued": "2000000000000",
-          "blocks": 2304,
-          "blocks_0_4_2": 2304,
-          "blocks_if_created_when_queued": 1152,
-          "blocks_own_block": 2304,
-          "created_by": "served",
-          "h": 1152,
-          "queued_at": 1000,
-          "trigger": "160000000000",
-          "trigger_0_4_2": "160000000000",
-          "trigger_if_created_when_queued": "100000000000",
-          "trigger_own_block": "360000000000"
-        }
-      ],
-      "permille": 50,
-      "runs": [
-        [
-          10,
-          10,
-          "100000000000",
-          "0",
-          "100000000000"
-        ],
-        [
-          1000,
-          1000,
-          "0",
-          "0",
-          "200000000000"
-        ],
-        [
-          1100,
-          1100,
-          "60000000000",
-          "0",
-          "60000000000"
-        ],
-        [
-          1152,
-          1152,
-          "200000000000",
-          "0",
           "0"
+        ],
+        [
+          4,
+          "0"
+        ],
+        [
+          5,
+          "1"
+        ],
+        [
+          6,
+          "1"
         ]
       ],
-      "units": false,
-      "window": 1152
-    },
-    {
-      "b0": "2100000000000",
-      "exit_maturity": 1152,
-      "heights": 1153,
-      "kind": "maturity-trigger",
-      "name": "fee-excess-full-window",
-      "outputs": [
-        {
-          "b_start": "1599890500000",
-          "blocks": 1152,
-          "blocks_0_4_2": 2304,
-          "blocks_own_block": 1152,
-          "created_by": "applied",
-          "h": 1151,
-          "trigger": "0",
-          "trigger_0_4_2": "131136066941",
-          "trigger_own_block": "0"
-        },
-        {
-          "b_start": "1599456000000",
-          "blocks": 1152,
-          "blocks_0_4_2": 2304,
-          "blocks_own_block": 1152,
-          "created_by": "applied",
-          "h": 1152,
-          "trigger": "0",
-          "trigger_0_4_2": "131249999232",
-          "trigger_own_block": "0"
-        }
-      ],
-      "permille": 50,
-      "runs": [
+      "name": "cap-zero-is-in-range",
+      "schedule": [
         [
           0,
-          1151,
-          "113932291",
-          "113932291",
-          "434500000"
+          "0"
+        ],
+        [
+          5,
+          "1"
         ]
       ],
-      "units": false,
-      "window": 1152
+      "well_formed": true
     },
     {
-      "b0": "60",
-      "exit_maturity": 1,
-      "heights": 3,
-      "kind": "maturity-trigger",
-      "name": "models-m1-units",
-      "outputs": [
-        {
-          "b_start": "56",
-          "blocks": 1,
-          "blocks_0_4_2": 2,
-          "blocks_own_block": 2,
-          "created_by": "applied",
-          "h": 2,
-          "trigger": "1",
-          "trigger_0_4_2": "3",
-          "trigger_own_block": "8"
-        }
-      ],
-      "permille": 50,
-      "runs": [
+      "case": "schedule",
+      "error": null,
+      "kind": "pool-cap",
+      "lookups": [
+        [
+          0,
+          "100000000000000"
+        ],
         [
           1,
-          1,
-          "3",
-          "2",
-          "4"
+          "200000000000000"
         ],
         [
           2,
-          2,
-          "7",
-          "0",
-          "7"
+          "200000000000000"
         ]
       ],
-      "units": true,
-      "window": 2
+      "name": "raise-at-height-one",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          1,
+          "200000000000000"
+        ]
+      ],
+      "well_formed": true
+    },
+    {
+      "case": "schedule",
+      "error": "Empty",
+      "kind": "pool-cap",
+      "name": "refused-empty",
+      "schedule": [],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "FirstHeight",
+      "kind": "pool-cap",
+      "name": "refused-first-height-not-zero",
+      "schedule": [
+        [
+          1,
+          "100000000000000"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "FirstHeight",
+      "kind": "pool-cap",
+      "name": "refused-first-height-is-an-activation-height",
+      "schedule": [
+        [
+          3200000,
+          "100000000000000"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "Height(2)",
+      "kind": "pool-cap",
+      "name": "refused-repeated-height",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "200000000000000"
+        ],
+        [
+          600000,
+          "300000000000000"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "Height(1)",
+      "kind": "pool-cap",
+      "name": "refused-repeated-height-zero",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          0,
+          "200000000000000"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "Height(2)",
+      "kind": "pool-cap",
+      "name": "refused-falling-height",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          700000,
+          "200000000000000"
+        ],
+        [
+          600000,
+          "300000000000000"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "CapFalls(1)",
+      "kind": "pool-cap",
+      "name": "refused-falling-cap",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "99999999999999"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "CapFalls(2)",
+      "kind": "pool-cap",
+      "name": "refused-falling-cap-after-a-raise",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ],
+        [
+          700000,
+          "200000000000000"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "CapRange(0)",
+      "kind": "pool-cap",
+      "name": "refused-cap-above-max-money",
+      "schedule": [
+        [
+          0,
+          "2100000000000001"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "CapRange(1)",
+      "kind": "pool-cap",
+      "name": "refused-raise-above-max-money",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000001"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "case": "schedule",
+      "error": "CapRange(1)",
+      "kind": "pool-cap",
+      "name": "refused-cap-u64-max",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "18446744073709551615"
+        ]
+      ],
+      "well_formed": false
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "99500000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "255600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "leaf-deposit-to-exactly-the-cap",
+      "result": "valid",
+      "running_debit": "-500000000000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000000000000",
+          "debit": "-500000000000",
+          "result": "applied",
+          "running_debit": "-500000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "500000255600",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "99500000000000",
+      "balance_before": "99500000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "leaf-deposit-one-zatoshi-above-the-cap",
+      "result": "bad-yugen-value-cap",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "99500000000000",
+          "debit": "-500000000001",
+          "result": "bad-yugen-value-cap",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "500000255601",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "0",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "255600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "leaf-deposit-into-an-empty-pool-to-the-cap",
+      "result": "valid",
+      "running_debit": "-100000000000000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000000000000",
+          "debit": "-100000000000000",
+          "result": "applied",
+          "running_debit": "-100000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "100000000255600",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "99999999999990",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "200000",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "bundled-deposit-past-the-cap-is-skipped",
+      "result": "valid",
+      "running_debit": "-10",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "100000",
+      "steps": [
+        {
+          "balance": "99999999899990",
+          "debit": "100000",
+          "result": "applied",
+          "running_debit": "100000"
+        },
+        {
+          "balance": "99999999899990",
+          "debit": "-100011",
+          "result": "skipped",
+          "running_debit": "100000"
+        },
+        {
+          "balance": "100000000000000",
+          "debit": "-100010",
+          "result": "applied",
+          "running_debit": "-10"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "200011",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "200010",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "99999900000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "100000",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "bundled-deposit-to-exactly-the-cap-is-applied",
+      "result": "valid",
+      "running_debit": "-100000000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000000000000",
+          "debit": "-100000000",
+          "result": "applied",
+          "running_debit": "-100000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "100100000",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "99999899900000",
+      "balance_before": "99999900000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "100000",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "bundled-deposit-one-zatoshi-above-the-cap-is-skipped",
+      "result": "valid",
+      "running_debit": "100000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "100000",
+      "steps": [
+        {
+          "balance": "99999900000000",
+          "debit": "-100000001",
+          "result": "skipped",
+          "running_debit": "0"
+        },
+        {
+          "balance": "99999899900000",
+          "debit": "100000",
+          "result": "applied",
+          "running_debit": "100000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "100100001",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "0",
+      "balance_before": "100000000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "355600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "withdrawals-with-the-pool-at-the-cap",
+      "result": "valid",
+      "running_debit": "100000000000000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "99987699744400",
+          "debit": "12300255600",
+          "result": "applied",
+          "running_debit": "12300255600"
+        },
+        {
+          "balance": "0",
+          "debit": "99987699744400",
+          "result": "applied",
+          "running_debit": "100000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "12300000000"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "99987699644400"
+        }
+      ]
+    },
+    {
+      "balance_after": "0",
+      "balance_before": "100000000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "255600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "whole-pool-withdrawn-by-one-leaf",
+      "result": "valid",
+      "running_debit": "100000000000000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "0",
+          "debit": "100000000000000",
+          "result": "applied",
+          "running_debit": "100000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "99999999744400"
+        }
+      ]
+    },
+    {
+      "balance_after": "0",
+      "balance_before": "100000000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "100000",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "whole-pool-withdrawn-by-one-bundled-transfer",
+      "result": "valid",
+      "running_debit": "100000000000000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "0",
+          "debit": "100000000000000",
+          "result": "applied",
+          "running_debit": "100000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "99999999900000"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "100000000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "withdrawal-one-zatoshi-above-the-balance",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000000000000",
+          "debit": "100000000000001",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "99999999744401"
+        }
+      ]
+    },
+    {
+      "balance_after": "10000000000",
+      "balance_before": "10000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "bundled-withdrawal-one-zatoshi-above-the-balance",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "10000000000",
+          "debit": "10000000001",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "9999900001"
+        }
+      ]
+    },
+    {
+      "balance_after": "99999",
+      "balance_before": "99999",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "fee-above-the-balance",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "99999",
+          "debit": "100000",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "100000000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "511200",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "withdrawal-makes-room-for-a-later-leaf-deposit",
+      "result": "valid",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "99994999744400",
+          "debit": "5000255600",
+          "result": "applied",
+          "running_debit": "5000255600"
+        },
+        {
+          "balance": "100000000000000",
+          "debit": "-5000255600",
+          "result": "applied",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "5000000000"
+        },
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "5000511200",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000000000000",
+      "balance_before": "100000000000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "leaf-deposit-before-the-withdrawal-that-would-make-room",
+      "result": "bad-yugen-value-cap",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000000000000",
+          "debit": "-5000255600",
+          "result": "bad-yugen-value-cap",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "5000511200",
+          "vb_out": "0"
+        },
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "5000000000"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000299544400",
+      "balance_before": "100000500000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "455600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "unreachable-pool-above-the-cap-withdrawals-and-transfers-are-applied",
+      "result": "valid",
+      "running_debit": "200455600",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000399744400",
+          "debit": "100255600",
+          "result": "applied",
+          "running_debit": "100255600"
+        },
+        {
+          "balance": "100000399644400",
+          "debit": "100000",
+          "result": "applied",
+          "running_debit": "100355600"
+        },
+        {
+          "balance": "100000299544400",
+          "debit": "100100000",
+          "result": "applied",
+          "running_debit": "200455600"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "100000000"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "100000000"
+        }
+      ]
+    },
+    {
+      "balance_after": "100000500000000",
+      "balance_before": "100000500000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "unreachable-pool-above-the-cap-leaf-deposit-below-its-fee",
+      "result": "bad-yugen-value-cap",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "100000500000000",
+          "debit": "255599",
+          "result": "bad-yugen-value-cap",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "1",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "99999900000000",
+      "balance_before": "99999900000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 599999,
+      "kind": "pool-cap",
+      "name": "raise-leaf-deposit-one-block-before",
+      "result": "bad-yugen-value-cap",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "99999900000000",
+          "debit": "-499999999744400",
+          "result": "bad-yugen-value-cap",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "500000000000000",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "599999899744400",
+      "balance_before": "99999900000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "255600",
+      "h": 600000,
+      "kind": "pool-cap",
+      "name": "raise-leaf-deposit-at-the-raise-height",
+      "result": "valid",
+      "running_debit": "-499999999744400",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "599999899744400",
+          "debit": "-499999999744400",
+          "result": "applied",
+          "running_debit": "-499999999744400"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "500000000000000",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "99999899900000",
+      "balance_before": "99999900000000",
+      "cap": "100000000000000",
+      "case": "block",
+      "fees": "100000",
+      "h": 599999,
+      "kind": "pool-cap",
+      "name": "raise-bundled-deposit-one-block-before",
+      "result": "valid",
+      "running_debit": "100000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "100000",
+      "steps": [
+        {
+          "balance": "99999899900000",
+          "debit": "100000",
+          "result": "applied",
+          "running_debit": "100000"
+        },
+        {
+          "balance": "99999899900000",
+          "debit": "-499999999900000",
+          "result": "skipped",
+          "running_debit": "100000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "500000000000000",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "599999899800000",
+      "balance_before": "99999900000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "200000",
+      "h": 600000,
+      "kind": "pool-cap",
+      "name": "raise-bundled-deposit-at-the-raise-height",
+      "result": "valid",
+      "running_debit": "-499999999800000",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "99999899900000",
+          "debit": "100000",
+          "result": "applied",
+          "running_debit": "100000"
+        },
+        {
+          "balance": "599999899800000",
+          "debit": "-499999999900000",
+          "result": "applied",
+          "running_debit": "-499999999800000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "500000000000000",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "2100000000000000",
+      "balance_before": "2099999900000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "255600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "cap-max-money-leaf-deposit-to-exactly-max-money",
+      "result": "valid",
+      "running_debit": "-100000000",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "2100000000000000",
+          "debit": "-100000000",
+          "result": "applied",
+          "running_debit": "-100000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "100255600",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "2099999900000000",
+      "balance_before": "2099999900000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "cap-max-money-leaf-deposit-one-zatoshi-above",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "2099999900000000",
+          "debit": "-100000001",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "100255601",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "2099999899900000",
+      "balance_before": "2099999900000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "100000",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "cap-max-money-bundled-deposit-one-zatoshi-above-is-skipped",
+      "result": "valid",
+      "running_debit": "100000",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "100000",
+      "steps": [
+        {
+          "balance": "2099999900000000",
+          "debit": "-100000001",
+          "result": "skipped",
+          "running_debit": "0"
+        },
+        {
+          "balance": "2099999899900000",
+          "debit": "100000",
+          "result": "applied",
+          "running_debit": "100000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "100100001",
+          "vb_out": "0"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "2099999900000000",
+      "balance_before": "2099999900000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 600000,
+      "kind": "pool-cap",
+      "name": "raised-cap-leaf-deposit-one-zatoshi-above-max-money",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "100000000000000"
+        ],
+        [
+          600000,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "2099999900000000",
+          "debit": "-100000001",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "100255601",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "2100000000000000",
+      "balance_before": "0",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "511200",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "running-debit-at-minus-max-money",
+      "result": "valid",
+      "running_debit": "-2100000000000000",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "1050000000000000",
+          "debit": "-1050000000000000",
+          "result": "applied",
+          "running_debit": "-1050000000000000"
+        },
+        {
+          "balance": "2100000000000000",
+          "debit": "-1050000000000000",
+          "result": "applied",
+          "running_debit": "-2100000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "1050000000255600",
+          "vb_out": "0"
+        },
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "1050000000255600",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "0",
+      "balance_before": "0",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "running-debit-one-below-minus-max-money",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "1050000000000000",
+          "debit": "-1050000000000000",
+          "result": "applied",
+          "running_debit": "-1050000000000000"
+        },
+        {
+          "balance": "1050000000000000",
+          "debit": "-1050000000000001",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "-1050000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "1050000000255600",
+          "vb_out": "0"
+        },
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "1050000000255601",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "0",
+      "balance_before": "2100000000000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "355600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "running-debit-at-plus-max-money",
+      "result": "valid",
+      "running_debit": "2100000000000000",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "1050000000000000",
+          "debit": "1050000000000000",
+          "result": "applied",
+          "running_debit": "1050000000000000"
+        },
+        {
+          "balance": "0",
+          "debit": "1050000000000000",
+          "result": "applied",
+          "running_debit": "2100000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "1049999999744400"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "1049999999900000"
+        }
+      ]
+    },
+    {
+      "balance_after": "2100000000000000",
+      "balance_before": "2100000000000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "0",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "running-debit-one-above-plus-max-money",
+      "result": "bad-yugen-turnstile",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "1050000000000000",
+          "debit": "1050000000000000",
+          "result": "applied",
+          "running_debit": "1050000000000000"
+        },
+        {
+          "balance": "1050000000000000",
+          "debit": "1050000000000001",
+          "result": "bad-yugen-turnstile",
+          "running_debit": "1050000000000000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "1049999999744400"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "0",
+          "vb_out": "1049999999900001"
+        }
+      ]
+    },
+    {
+      "balance_after": "99999900000",
+      "balance_before": "1050000000000000",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "611200",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "running-debit-returns-through-zero",
+      "result": "valid",
+      "running_debit": "1049900000100000",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "2100000000000000",
+          "debit": "-1050000000000000",
+          "result": "applied",
+          "running_debit": "-1050000000000000"
+        },
+        {
+          "balance": "0",
+          "debit": "2100000000000000",
+          "result": "applied",
+          "running_debit": "1050000000000000"
+        },
+        {
+          "balance": "99999900000",
+          "debit": "-99999900000",
+          "result": "applied",
+          "running_debit": "1049900000100000"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "1050000000255600",
+          "vb_out": "0"
+        },
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "2099999999744400"
+        },
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "100000000000",
+          "vb_out": "0"
+        }
+      ]
+    },
+    {
+      "balance_after": "0",
+      "balance_before": "0",
+      "cap": "2100000000000000",
+      "case": "block",
+      "fees": "355600",
+      "h": 500000,
+      "kind": "pool-cap",
+      "name": "running-debit-largest-single-transfers",
+      "result": "valid",
+      "running_debit": "0",
+      "schedule": [
+        [
+          0,
+          "2100000000000000"
+        ]
+      ],
+      "skipped_fees": "0",
+      "steps": [
+        {
+          "balance": "2099999999900000",
+          "debit": "-2099999999900000",
+          "result": "applied",
+          "running_debit": "-2099999999900000"
+        },
+        {
+          "balance": "0",
+          "debit": "2099999999900000",
+          "result": "applied",
+          "running_debit": "0"
+        }
+      ],
+      "transfers": [
+        {
+          "fee": "100000",
+          "leaf": false,
+          "vb_in": "2100000000000000",
+          "vb_out": "0"
+        },
+        {
+          "fee": "255600",
+          "leaf": true,
+          "vb_in": "0",
+          "vb_out": "2099999999644400"
+        }
+      ]
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
-  "construction": "W5's coinbase term: 9 + len(s) per script a bundle pays first with a positive value; sizing at 40, 2,005 and 5,460 addresses (0.5.1: a record per proof); capacity with the payee table (0.5.1, computed)",
+  "construction": "since 0.6.0 with unscaled run values: W5's coinbase term: 9 + len(s) per script a bundle pays first with a positive value; sizing at 40, 2,005 and 5,460 addresses (0.5.1: a record per proof); capacity with the payee table (0.5.1, computed)",
   "spec_section": "16.2",
-  "spec_version": "0.5.1",
+  "spec_version": "0.6.0",
   "vectors": [
     {
       "addresses": 40,
@@ -226,9 +226,8 @@
         32
       ],
       "fees": "2100000",
-      "kf_block": "1000000000000",
       "kind": "w5-coinbase",
-      "miner_income": "1000236",
+      "miner_income": "1042236",
       "name": "repeated-scripts-first-paid",
       "owed": [
         [
@@ -423,9 +422,8 @@
         0
       ],
       "fees": "2100000",
-      "kf_block": "1000000000000",
       "kind": "w5-coinbase",
-      "miner_income": "1000236",
+      "miner_income": "1042236",
       "name": "reordered-bundles",
       "owed": [
         [
@@ -614,9 +612,8 @@
         76
       ],
       "fees": "1900000",
-      "kf_block": "1000000000000",
       "kind": "w5-coinbase",
-      "miner_income": "924233",
+      "miner_income": "962233",
       "name": "skipped-record-does-not-pay-first",
       "owed": [
         [
@@ -673,199 +670,6 @@
         "37529",
         "150122",
         "150122"
-      ]
-    },
-    {
-      "bundles": [
-        {
-          "applied": [
-            [
-              "100000",
-              "100000"
-            ],
-            [
-              "100000",
-              "100000"
-            ],
-            [
-              "200000",
-              "200000"
-            ]
-          ],
-          "tree": {
-            "merge": [
-              {
-                "sub": {
-                  "count": 2,
-                  "records": [
-                    "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2",
-                    "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2",
-                    "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2"
-                  ]
-                }
-              },
-              {
-                "sub": {
-                  "count": 1,
-                  "records": [
-                    "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2",
-                    "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2",
-                    "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2"
-                  ]
-                }
-              }
-            ],
-            "records": [
-              "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2",
-              "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2",
-              "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2"
-            ]
-          }
-        },
-        {
-          "applied": [
-            [
-              "800000",
-              "800000"
-            ],
-            [
-              "100000",
-              "100000"
-            ]
-          ],
-          "tree": {
-            "merge": [
-              {
-                "sub": {
-                  "count": 1,
-                  "records": [
-                    "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2",
-                    "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2",
-                    "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2"
-                  ]
-                }
-              },
-              {
-                "sub": {
-                  "count": 1,
-                  "records": [
-                    "76a9147884f4d36e12553569e44168352c837412029e6288ac",
-                    "76a9147884f4d36e12553569e44168352c837412029e6288ac",
-                    "76a9147884f4d36e12553569e44168352c837412029e6288ac"
-                  ]
-                }
-              }
-            ],
-            "records": [
-              "",
-              "",
-              ""
-            ]
-          }
-        },
-        {
-          "applied": [
-            [
-              "400000",
-              "400000"
-            ],
-            [
-              "400000",
-              "400000"
-            ]
-          ],
-          "tree": {
-            "merge": [
-              {
-                "sub": {
-                  "count": 1,
-                  "records": [
-                    "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2",
-                    "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2",
-                    "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2"
-                  ]
-                }
-              },
-              {
-                "sub": {
-                  "count": 1,
-                  "records": [
-                    "a914888bca19d7bd6c9889e944df0e289082c443beae87",
-                    "a914888bca19d7bd6c9889e944df0e289082c443beae87",
-                    "a914888bca19d7bd6c9889e944df0e289082c443beae87"
-                  ]
-                }
-              }
-            ],
-            "records": [
-              "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2",
-              "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2",
-              "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2"
-            ]
-          }
-        }
-      ],
-      "coinbase_weight": [
-        132,
-        0,
-        32
-      ],
-      "fees": "2100000",
-      "kf_block": "30",
-      "kind": "w5-coinbase",
-      "miner_income": "18",
-      "name": "zero-scaled-scripts-excluded",
-      "owed": [
-        [
-          "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2",
-          "261932",
-          0
-        ],
-        [
-          "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2",
-          "204984",
-          0
-        ],
-        [
-          "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2",
-          "403197",
-          0
-        ],
-        [
-          "76a9147884f4d36e12553569e44168352c837412029e6288ac",
-          "37529",
-          1
-        ],
-        [
-          "a914888bca19d7bd6c9889e944df0e289082c443beae87",
-          "150122",
-          2
-        ]
-      ],
-      "run": [
-        [
-          "20c11446981406614746b980fdfd20b33c362357c75ea5a12f16740ca41ade030151c2",
-          "3"
-        ],
-        [
-          "20636e2856d69477d888e100e22a510fb7f74cebd89273269582366ea820546bb552c2",
-          "2"
-        ],
-        [
-          "20675f486c5889acb9ba9d51013517eab7d89bb1562a7f46c5ad860c54307f300a52c2",
-          "5"
-        ],
-        [
-          "a914888bca19d7bd6c9889e944df0e289082c443beae87",
-          "2"
-        ]
-      ],
-      "values": [
-        "3",
-        "2",
-        "5",
-        "0",
-        "2"
       ]
     },
     {

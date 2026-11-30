@@ -1,54 +1,25 @@
-//! The ratchet value cap `cap(h)` (spec §13.3.6; ycash6 `RatchetCap`, `ValueCap` in
-//! `src/primitives/yugen.h`; N-D11), in checked `u128` arithmetic where ycashd uses
-//! `unsigned __int128`. Package Y7.
+//! The pool cap `cap(h)` and the block's running debit (yugen-spec 0.6.0 §13.3.6, SPEC-227;
+//! §13.3.2 rule DR, SPEC-228; ycash6 `PoolCap`, `AddDebit` in `src/primitives/yugen.h`).
 //!
-//! The constants are §13.3.1's provisional values, as ycash6 holds them. No rule bounds a
-//! withdrawal by an amount of its own (the ruling of 2026-11-30, free movement out of the pool;
-//! ycash6 `8fb8b48b7` removed `OutflowK` and `GrossCap`).
+//! The cap is a height-keyed schedule in each network's consensus parameters
+//! (`zakura_chain::parameters::yugen_pool_cap`, ycash6 `Consensus::Params::vYugenPoolCap`): the
+//! rules here take `cap(h)` of the block's height from their caller. A leaf deposit that takes
+//! the pool balance above it is invalid and a bundled one is skipped (S3); a withdrawal is never
+//! tested against it, and no rule bounds a withdrawal by an amount of its own (the ruling of
+//! 2026-11-30, free movement out of the pool).
 
-/// `C0`: the cap at activation, 21,000 YEC in zatoshi.
-pub const RATCHET_C0: u64 = 2_100_000_000_000;
-/// `P`: the cap doubles every `P` blocks, linear in between.
-pub const RATCHET_P: u32 = 103_680;
-/// `CMAX`: the cap never exceeds 64 × `C0`.
-pub const RATCHET_CMAX: u64 = 134_400_000_000_000;
+use crate::params::MAX_MONEY;
 
-/// §13.3.6: `cap(h)` from `c0` at `h0`, doubling every `p` blocks, linear in between, never above
-/// `cmax` (no frozen mode on this line, so `h' = h`; `yugen-ref` `safety::ratchet_cap`).
-pub fn ratchet_cap(h: i64, h0: i64, c0: u64, p: u32, cmax: u64) -> u64 {
-    if h <= h0 || p == 0 {
-        return c0;
-    }
-    let d = h.abs_diff(h0);
-    let p64 = u64::from(p);
-    let (Some(q), Some(r)) = (d.checked_div(p64), d.checked_rem(p64)) else {
-        return c0;
-    };
-    if q >= 64 {
-        return cmax;
-    }
-    let x = u128::from(c0) << q;
-    if x >= u128::from(cmax) {
-        return cmax;
-    }
-    // x < cmax ≤ u64::MAX and r < p, so x × r fits in u128.
-    let step = x
-        .saturating_mul(u128::from(r))
-        .checked_div(u128::from(p))
-        .unwrap_or(0);
-    let cap = x.saturating_add(step);
-    u64::try_from(cap).map_or(cmax, |c| c.min(cmax))
-}
-
-/// `cap(h)` on a network where Yugen activates at `act` (ycash6 `ValueCap`).
-pub fn value_cap(h: u32, act: u32) -> u64 {
-    ratchet_cap(
-        i64::from(h),
-        i64::from(act),
-        RATCHET_C0,
-        RATCHET_P,
-        RATCHET_CMAX,
-    )
+/// SPEC-228 (rule DR; ycash6 `AddDebit`): a block's running debit, the sum of `vb + fee` over
+/// its leaf transfers and its applied bundled transfers so far, stays in
+/// `[-MAX_MONEY, MAX_MONEY]`. The turnstile implies it (`B` stays in `[0, MAX_MONEY]`); it is
+/// checked where the sum is formed, so that it, `B - D` and S3's `B - D - d` stay inside 64
+/// bits whatever the cap. `d` is one transfer's `vb + fee`. `false`: out of range (the block
+/// is invalid, `bad-yugen-turnstile`); `debited` then holds a saturated sum.
+#[must_use]
+pub fn add_debit(debited: &mut i64, d: i64) -> bool {
+    *debited = debited.saturating_add(d);
+    (-MAX_MONEY..=MAX_MONEY).contains(debited)
 }
 
 #[cfg(test)]
@@ -56,14 +27,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn caps_match_ycash6_at_and_after_activation() {
-        // ycash6 `Yugen.LeafValueCapAndGrossCap`'s constants, at activation 32.
-        assert_eq!(value_cap(32, 32), RATCHET_C0);
-        assert_eq!(
-            value_cap(33, 32),
-            RATCHET_C0 + RATCHET_C0 / u64::from(RATCHET_P)
-        );
-        assert_eq!(value_cap(32 + 64 * RATCHET_P, 32), RATCHET_CMAX);
-        assert_eq!(value_cap(u32::MAX, 0), RATCHET_CMAX);
+    fn the_running_debit_stays_within_max_money_both_ways() {
+        let mut d = 0;
+        assert!(add_debit(&mut d, -MAX_MONEY));
+        assert!(!add_debit(&mut d, -1));
+        let mut d = 0;
+        assert!(add_debit(&mut d, MAX_MONEY));
+        assert!(add_debit(&mut d, -MAX_MONEY));
+        assert!(add_debit(&mut d, MAX_MONEY));
+        assert!(!add_debit(&mut d, 1));
+        // No sum leaves 64 bits.
+        let mut d = i64::MAX;
+        assert!(!add_debit(&mut d, i64::MAX));
+        assert_eq!(d, i64::MAX);
     }
 }

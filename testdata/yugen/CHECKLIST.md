@@ -5,7 +5,7 @@ package that gives it a Rust counterpart (workspace plan `docs/plans/kogany/koga
 rule 4 (i)). A row closes when the Rust test exists, asserts every schema key the gtest asserts, and passes.
 Verdicts are compared by class, not by reason string.
 
-The vector files beside this file are byte-identical copies of `yugen-spec` `e93f977` `vectors/`
+The vector files beside this file are byte-identical copies of `yugen-spec` `vectors/` at the revisions `PIN` names (0.6.0 for the rule vectors)
 (`PIN` lists their SHA-256; `crates/kogany-yugen/tests/vectors_pin.rs` checks them). Vectors exported by
 ycash6 (package YV: `transactions.json`, `blocks.json`, `verifier.json`) are copied byte for byte into `yv/` with
 their own `yv/PIN` and ycash6's own `SHA256SUMS` (checked by the same test file and by
@@ -50,8 +50,9 @@ replays the transactions and blocks).
 | `Yugen.BundleCoinbaseDepositSkipped` | Y8 | `tests/bundle_rules.rs` `coinbase_and_same_block_coins_are_skipped` (the decision) | partial |
 | `Yugen.BundleUnknownModuleTakesRecordedMask` | Y8 (kogany re-verifies no block, so there is no recorded mask to take: an unknown answer is a node fault, M5-D9) | `tests/bundle_rules.rs` `an_unknown_module_answer_is_a_fault_unless_the_deposit_is_skipped` | done |
 | `Yugen.BundleDecisionsMatchAskEveryCoin` | Y8 | `tests/bundle_rules.rs` `decisions_match_asking_every_coin` | done |
-| `Yugen.LeafValueCapAndGrossCap` | Y7 | `kogany-yugen` `tests/leaf_rules.rs` `leaf_value_cap_and_gross_cap` | done |
-| `Yugen.RatchetAndOutflowCapVectors` | Y7 | `kogany-yugen` `tests/leaf_rules.rs` `ratchet_and_outflow_cap_vectors` | done |
+| `Yugen.LeafValueCapAndFreeWithdrawal` (ycash6 `b5/free-movement`) | Y7 | `kogany-yugen` `tests/leaf_rules.rs` `leaf_value_cap_and_free_withdrawal`; `tests/pool_cap.rs` `a_deposit_of_100_000_yec_and_a_whole_balance_withdrawal`, `a_cap_of_21_000_000_yec`, `a_deposit_across_a_raise_height` | done |
+| `Yugen.PoolCapSchedule`, `Yugen.PoolCapVectors` (ycash6 `b5/free-movement`; they replace `Yugen.RatchetAndOutflowCapVectors`) | Y7 | `zakura-chain` `parameters::yugen_pool_cap::tests` (`pool_cap_schedule_vectors`, `every_network_has_the_flat_cap`); `kogany-yugen` `tests/pool_cap.rs` `pool_cap_block_vectors` | done |
+| `Yugen.BundledDepositAtTheCapAndRunningDebit` (ycash6 `b5/free-movement`) | Y8 | `kogany-yugen` `tests/pool_cap.rs` `bundled_deposits_at_the_cap_and_the_running_debit` | done |
 | `Yugen.DecodeRecordManyInputsIsFast` | Y8 | `tests/bundle_rules.rs` `decode_record_many_inputs_is_fast` | done |
 
 ## Leaf refusal reasons: parity with ycash6 (package Y7)
@@ -75,7 +76,6 @@ within each layer is ycashd's; the layers run in ycashd's order except as findin
 | `bad-yugen-leaf-transparent-without-vb`, `-tx-shielded-parts`, `-leaf-locktime`, `-leaf-expiry` | `CheckLeafEnvelope`, 100 | `envelope::check`, 100 | `leaf_envelope_is_fixed` |
 | `bad-yugen-anchor` | `yugen::ConnectBlock`, 100 | contextual `Transition::apply_leaf`, 100 | `the_anchor_must_resolve_on_this_chain`, `an_anchor_off_the_chain_refuses_the_block` |
 | `bad-yugen-nullifier-spent` | same, 100 | same, 100 | `double_spend_block_is_a_verdict` |
-| `bad-yugen-withdrawal-above-k` | same, 100 | same, 100 | `leaf_value_cap_and_gross_cap` |
 | `bad-yugen-turnstile` | same, 100 | same, 100 | `the_turnstile_pays_every_fee_from_b` |
 | `bad-yugen-value-cap` | same, 100 | same, 100 | `leaf_value_cap_and_gross_cap` |
 | `bad-yugen-proof` | same, after the rules above, CP | semantic block verifier `verify_leaf_proofs`, CP | `leaf_proofs_are_verified_against_the_parents_anchor` |
@@ -103,7 +103,7 @@ column names where the decision is made; the "node" column says where it will be
 | B1 errors only ycashd's helper finds (anchor order and use, payee table, host scripts, funded canary, scheme mix: 20 vectors) | `yugen::ConnectBlock` helper, `bad-yugen-bundle-proof`, 100 (`proofs_bound`, review P-1) | structural, `bad-yugen-bundle-encoding`, 100: same class, earlier stage. A block that also lacks its sidecar is CP on ycash6 (`-proofs-missing` first) and a verdict on kogany; after the refetch both say verdict | `bundle_vectors` |
 | `bad-yugen-bundle-transparent`, `-inline-proofs` (CP), `-weight` | `CheckLeafTransferStructure`, 100 / CP / 100 | `leaf::check_bundle`, same | `kind_from_committed_bytes`, `bundle_vectors` |
 | `bad-yugen-bundle-locktime`, `-expiry`, `-tx-shielded-parts` | `CheckLeafEnvelope`, 100 | `envelope::check`, 100 | `bundle_envelope_is_fixed`, `bundle_vectors` |
-| `bad-yugen-bundle-withdrawal-above-k`, `-record-output` | `ConnectBundleCoins` (`BundleFailure`), 100 | `bundle::failure` / `decide`, 100; node: contextual | `the_pre_scan_stops_at_a_failing_transfer` |
+| `bad-yugen-bundle-record-output` | `ConnectBundleCoins` (`BundleFailure`), 100 | `bundle::failure` / `decide`, 100; node: contextual | `the_pre_scan_stops_at_a_failing_transfer` |
 | `bad-yugen-bundle-deposit-coin`, `-deposit-balance` | `ConnectBundleCoins`, 100 | `bundle::decide`, 100; node: contextual | `deposit_coins_balance_and_have_template_scripts`, `bundle_rules_connect_vectors` |
 | S1, S2 (missing, spent, coinbase N-D13, this block's, tracked N-D12; locked: YK1), S3 | `ConnectBundleCoins`, a skip | `bundle::decide`, a skip (the K-1 lock is the `locked` hook, `false` until YK1) | `bundle_rules_connect_vectors` and the decision tests |
 | `yugen-module-unknown` | `ConnectBundleCoins`, a state error (a re-verified block takes its recorded mask) | `DecideError::ModuleUnknown`: the node stops (M5-D9, M24-18) | `an_unknown_module_answer_is_a_fault_unless_the_deposit_is_skipped` |

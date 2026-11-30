@@ -24,6 +24,8 @@ use super::{
 use crate::{config::mining, methods::types::transaction::TransactionTemplate};
 
 const ACTIVATION: u32 = 32;
+/// The pool cap of every network.
+const CAP: i64 = 100_000_000_000_000;
 
 fn network() -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
@@ -70,11 +72,7 @@ fn yv(name: &str) -> VerifiedUnminedTx {
 }
 
 fn filter(state: Option<YugenFilterState>) -> TemplateFilter {
-    TemplateFilter::new(Height(40), None, None).with_yugen(Some(YugenFilter::new(
-        Height(40),
-        Height(ACTIVATION),
-        state,
-    )))
+    TemplateFilter::new(Height(40), None, None).with_yugen(Some(YugenFilter::new(CAP, state)))
 }
 
 fn state(balance: i64, debits: &[(&VerifiedUnminedTx, i64)]) -> YugenFilterState {
@@ -111,7 +109,7 @@ fn the_template_filter_follows_ycashd() {
     assert!(!f.keep(&leaf));
 
     // A leaf deposit may not take B above cap(h).
-    let cap = kogany_yugen::caps::value_cap(40, ACTIVATION) as i64;
+    let cap = CAP;
     assert!(!filter(Some(state(cap, &[(&leaf, -1)]))).keep(&leaf));
     assert!(filter(Some(state(cap - 1, &[(&leaf, -1)]))).keep(&leaf));
 

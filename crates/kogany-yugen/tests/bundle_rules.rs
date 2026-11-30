@@ -302,6 +302,9 @@ impl PoolAtBundle for World {
     fn balance(&self) -> i64 {
         self.balance
     }
+    fn running_debit(&self) -> i64 {
+        0
+    }
 }
 
 impl DepositCoins for World {
@@ -400,7 +403,7 @@ fn of(records: Vec<Record>) -> Bundle {
 
 const H: u32 = 5000;
 const K: u64 = 125_000_000_000;
-const CAP: u64 = 1_000_000_000_000;
+const CAP: i64 = 1_000_000_000_000;
 
 fn no_module_outputs(_: &[u8]) -> bool {
     false
@@ -592,11 +595,9 @@ fn deposit_coins_balance_and_have_template_scripts() {
     assert_eq!(reason(&w, &balanced), "bad-yugen-bundle-deposit-coin");
 }
 
-/// `bundle_rules.json` `connect` (spec 0.4 §15.6): the applied mask, the fees and the coins
-/// moved, for every vector without B0's pause, freeze and bundle halt (not on this rule set,
-/// as on ycash6). A coin `spendable_from` after the block is modelled as created in the
-/// block (an S2 skip either way; the queue lock of `deposit-input-locked-in-the-queue` is
-/// YK1's). The turnstile and `none-applied` are the pool transition's (checked here as it
+/// `bundle_rules.json` `connect` (spec 0.6.0 §15.6): the applied mask, the fees and the coins
+/// moved. A coin `spendable_from` after the block is modelled as created in the block (an S2
+/// skip either way). The turnstile and `none-applied` are the pool transition's (checked here as it
 /// applies them), the deposit signature check comes after the decisions.
 #[test]
 fn bundle_rules_connect_vectors() {
@@ -676,7 +677,7 @@ fn bundle_rules_connect_vectors() {
             })
             .collect();
         let b = of(records);
-        let cap = num(&x["env"]["cap"]);
+        let cap = i64::try_from(num(&x["env"]["cap"])).expect("cap");
         let got = bundle::decide(&b, h, cap, &w, &w, &no_module_outputs, &unlocked, |a| {
             ModuleAnswer::Known(vec![false; a.len()])
         })
@@ -690,7 +691,7 @@ fn bundle_rules_connect_vectors() {
                 }
                 balance -= bundle::transparent_delta(&r.transfer).expect("in range");
                 if balance < 0 {
-                    return Err(format!("PoolNegative({i})"));
+                    return Err(format!("Turnstile({i})"));
                 }
             }
             if d.none_applied() {
@@ -707,7 +708,7 @@ fn bundle_rules_connect_vectors() {
         if let Some(invalid) = r["invalid"].as_str() {
             let err = got.expect_err(name);
             let same = match invalid {
-                "NoneApplied" | "PoolNegative(1)" | "Signature(1)" => err == invalid,
+                "NoneApplied" | "Turnstile(1)" | "Signature(1)" => err == invalid,
                 "DepositBalance(0)" => err.contains("bad-yugen-bundle-deposit-balance"),
                 other => panic!("{name}: an unexpected refusal {other}"),
             };
@@ -756,7 +757,7 @@ fn bundle_rules_connect_vectors() {
         }
         replayed += 1;
     }
-    assert_eq!((replayed, b0), (21, 3));
+    assert_eq!((replayed, b0), (22, 0));
 }
 
 /// `bundle_rules.json` `weight` (spec §16.2): the bounds this package adds, in ycashd's order

@@ -149,6 +149,8 @@ pub trait PoolAtBundle {
     fn nullifier_spent(&self, nf: &Nullifier) -> bool;
     /// `B` as the block's earlier transfers left it.
     fn balance(&self) -> i64;
+    /// `D`, the block's running debit as its earlier transfers left it (SPEC-228).
+    fn running_debit(&self) -> i64;
 }
 
 /// A bundle's S1 – S3 decisions and coin movements (ycash6 `ConnectBundleCoins`).
@@ -209,7 +211,9 @@ fn prevouts(r: &Record) -> impl Iterator<Item = Outpoint> + '_ {
 /// - per transfer: [`failure`] (a verdict); S1 (a nullifier spent on chain, earlier in the
 ///   block or earlier in the bundle); S2 (a deposit coin missing or spent, a coinbase's (N-D13),
 ///   created in this block, or tracked by the module); S3 (a deposit that would take `B` above
-///   `cap`); an applied deposit's coins are P2PKH or `TX_PQPKH` (`bad-yugen-bundle-deposit-coin`)
+///   `cap`, the pool cap in force at `height`, §13.3.6); SPEC-228 (an applied transfer takes
+///   the block's running debit out of `[-MAX_MONEY, MAX_MONEY]`, `bad-yugen-turnstile`: a
+///   bundle's withdrawals are applied here before any turnstile); an applied deposit's coins are P2PKH or `TX_PQPKH` (`bad-yugen-bundle-deposit-coin`)
 ///   and balance exactly (`bad-yugen-bundle-deposit-balance`), and are spent.
 ///
 /// K-1 (package YK1, ycash6 `fix/k1-withdrawal-class` WP-1): a deposit coin locked at `height`
@@ -219,7 +223,7 @@ fn prevouts(r: &Record) -> impl Iterator<Item = Outpoint> + '_ {
 pub fn decide(
     bundle: &Bundle,
     height: u32,
-    cap: u64,
+    cap: i64,
     pool: &impl PoolAtBundle,
     coins: &impl DepositCoins,
     reads_output: &dyn Fn(&[u8]) -> bool,
@@ -260,6 +264,7 @@ pub fn decide(
     let mut bundle_nfs: BTreeSet<Nullifier> = BTreeSet::new();
     let mut spent_here: BTreeSet<Outpoint> = BTreeSet::new();
     let mut debited: i64 = 0;
+    let mut running = pool.running_debit();
     let deposit_coin = Reject::consensus("bad-yugen-bundle-deposit-coin", 100);
     let deposit_balance = Reject::consensus("bad-yugen-bundle-deposit-balance", 100);
     let turnstile = Reject::consensus("bad-yugen-turnstile", 100);
@@ -312,7 +317,7 @@ pub fn decide(
                 .checked_sub(debited)
                 .and_then(|b| b.checked_sub(delta))
                 .ok_or(turnstile)?;
-            if after > 0 && after.unsigned_abs() > cap {
+            if after > cap {
                 skip = true;
             }
         }
@@ -321,6 +326,10 @@ pub fn decide(
         if skip {
             d.skipped_fees = d.skipped_fees.saturating_add(t.fee());
             continue;
+        }
+        // SPEC-228: the block's running debit in range (ycash6 `AddDebit`).
+        if !crate::caps::add_debit(&mut running, delta) {
+            return Err(turnstile.into());
         }
         debited = debited.checked_add(delta).ok_or(turnstile)?;
         bundle_nfs.extend(t.nf.iter().copied());

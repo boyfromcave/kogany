@@ -198,10 +198,9 @@ fn connect_bundle(
     txid: transaction::Hash,
     tx_index: usize,
     height: Height,
-    activation: Height,
 ) -> Result<BundleCoins, BundleApplyError> {
     let bundle = decode_bundle(transfer)?;
-    let cap = kogany_yugen::caps::value_cap(height.0, activation.0);
+    let cap = t.cap();
     let at = AtBundle {
         coins,
         spent: spent_in_block,
@@ -338,7 +337,10 @@ pub(crate) fn transactions_transition(
     if height < activation {
         return Ok(BlockTransition::default());
     }
-    let mut t = Transition::begin(parent, height.0, hash.0, activation.0)
+    // §13.3.6: the pool cap of the block's own height, from the network's schedule (ycash6
+    // `PoolCap(vYugenPoolCap, h)`).
+    let cap = network.yugen_pool_cap(height);
+    let mut t = Transition::begin(parent, height.0, hash.0, activation.0, cap)
         .map_err(|e| TransitionError::State(format!("{e:?}")))?;
     let mut out = BlockTransition::default();
     let mut spent_in_block: HashSet<transparent::OutPoint> = HashSet::new();
@@ -365,7 +367,6 @@ pub(crate) fn transactions_transition(
                 *txid,
                 tx_index,
                 height,
-                activation,
             ) {
                 Ok(bundle) => {
                     for (outpoint, _, _) in &bundle.spent {
