@@ -1084,10 +1084,12 @@ impl Service<Request> for Mempool {
                     );
                 }
                 for tx in transactions {
-                    let _result = tx_downloads.retry_after_tip_reset(
-                        Gossip::Tx(zakura_chain::transaction::UnminedTx::from(tx)),
-                        None,
-                    );
+                    let tx = zakura_chain::transaction::UnminedTx::from(tx);
+                    // KY-36 (review M-1): a peer copy's missing-proofs refusal, kept since the
+                    // reset, does not keep out a returned bundle whose proofs are now stored.
+                    #[cfg(feature = "yugen")]
+                    storage.forget_local_resubmission_rejection(&tx.id());
+                    let _result = tx_downloads.retry_after_tip_reset(Gossip::Tx(tx), None);
                 }
             }
 
@@ -1693,6 +1695,10 @@ impl Service<Request> for Mempool {
                                     MempoolError,
                                 > {
                                     let (rsp_tx, rsp_rx) = oneshot::channel();
+                                    // kogany (Y13 review M-1, KY-25): a local submission is not
+                                    // answered by a peer copy's missing-proofs refusal.
+                                    #[cfg(feature = "yugen")]
+                                    storage.forget_local_resubmission_rejection(&gossiped_tx.id());
                                     match storage.should_download_or_verify(gossiped_tx.id()) {
                                         Ok(()) => {}
                                         Err(

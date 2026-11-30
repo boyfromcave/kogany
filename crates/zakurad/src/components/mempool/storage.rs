@@ -1145,6 +1145,28 @@ impl Storage {
         }
     }
 
+    /// kogany (Y13 review M-1, KY-25): the node's own submission (`sendrawtransaction`,
+    /// `yugen_submitbundle`) of a bundle a peer's copy got refused
+    /// `bad-yugen-bundle-proofs-missing`: that refusal is about this node's proof store, which
+    /// `yugen_submitbundle` has just filled, so it is forgotten and the transaction judged again,
+    /// as ycashd's `sendrawtransaction` judges it without `recentRejects`. Any other kept refusal
+    /// stands.
+    #[cfg(feature = "yugen")]
+    pub fn forget_local_resubmission_rejection(&mut self, txid: &UnminedTxId) {
+        if matches!(
+            self.tip_rejected_exact.get(txid),
+            Some(ExactTipRejectionError::FailedVerification(
+                zakura_consensus::error::TransactionError::YugenRejected {
+                    reason: "bad-yugen-bundle-proofs-missing",
+                    ..
+                }
+            ))
+        ) {
+            self.tip_rejected_exact.remove(txid);
+            self.update_rejected_metrics();
+        }
+    }
+
     /// Returns the set of [`UnminedTxId`]s matching `tx_ids` in the rejected list.
     ///
     /// This matches transactions based on each rejection list's matching rule.
@@ -1206,17 +1228,22 @@ impl Storage {
                 },
                 ..
             } => {}
-            // kogany (Y13, KY-25): a bundle refused because this node holds no proofs for it (a
-            // peer relayed it) is refused for the node's proof store, not for its bytes:
-            // `submitbundle` fills the store and must have the transaction judged again. ycashd's
-            // `sendrawtransaction` never reads `recentRejects`, so its `submitbundle` accepts it.
+            // kogany (Yugen M5, review L-a): a node-local fault (the Yugen state or the mempool
+            // could not answer) says nothing about the transaction and is not kept; ycashd's
+            // `yugen-state-unavailable` is not a verdict either.
             TransactionDownloadVerifyError::Invalid {
                 error: zakura_consensus::error::TransactionError::YugenRejected {
-                    reason: "bad-yugen-bundle-proofs-missing",
+                    reason: "yugen-state-unavailable",
                     ..
                 },
                 ..
             } => {}
+            // kogany (Y13 review M-1): a bundle refused `bad-yugen-bundle-proofs-missing` (a
+            // peer relayed it, this node holds no proofs for it) is kept until the next tip like
+            // any refusal, as ycashd's `recentRejects` keeps it (ycash6 `src/main.cpp:9125`), so a
+            // peer's re-announcement is not verified again. The node's own submission does not
+            // read it (ycashd's `sendrawtransaction` never reads `recentRejects`): see
+            // [`Self::forget_local_resubmission_rejection`] (KY-25).
             TransactionDownloadVerifyError::Invalid { error, .. }  => {
                 self.reject(tx_id, ExactTipRejectionError::FailedVerification(error).into())
             }
