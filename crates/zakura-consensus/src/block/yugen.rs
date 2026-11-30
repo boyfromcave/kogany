@@ -63,9 +63,12 @@ pub fn check_weight(
 /// `src/main.cpp:6206-6210`, `src/yugen/state.cpp:591-596` at `b5/free-movement`). Zakura
 /// refuses every repeated txid here, before the state sees the block, so the state's B1b test
 /// never meets the same-block case. So the adaptation is ycashd's reason at this place: from
-/// Yugen's activation, when the first repeated transaction is a bundle (a mutated tree never
-/// comes here: `merkle_root_validity` refuses it first, as a body). The verdict is Zakura's own
-/// either way. Rung: no new rule, a reject reason.
+/// Yugen's activation, when the first repeated transaction ycashd's coins pass stops at is a
+/// bundle (a mutated tree never comes here: `merkle_root_validity` refuses it first, as a
+/// body). A repeated leaf without transparent inputs passes that pass (its nullifiers are
+/// only collected there), so a bundle repeated after it is still the reason, as in
+/// `[c, L, T, L, T]`; any other repeated transaction stops it first (its inputs are spent).
+/// The verdict is Zakura's own either way. Rung: no new rule, a reject reason.
 pub fn duplicate_reason(
     network: &Network,
     height: zakura_chain::block::Height,
@@ -76,8 +79,11 @@ pub fn duplicate_reason(
     if !matches!(stock, BlockError::DuplicateTransaction) || !network.is_yugen_active(height) {
         return stock;
     }
-    let repeated = (0..hashes.len()).find(|&i| hashes[..i].contains(&hashes[i]));
-    match repeated.and_then(|i| block.transactions.get(i)) {
+    let stops_ycashd = (0..hashes.len())
+        .filter(|&i| hashes[..i].contains(&hashes[i]))
+        .filter_map(|i| block.transactions.get(i))
+        .find(|tx| !(tx.is_yugen() && !tx.is_yugen_bundle() && tx.inputs().is_empty()));
+    match stops_ycashd {
         Some(tx) if tx.is_yugen_bundle() => {
             BlockError::Transaction(TransactionError::YugenRejected {
                 reason: "bad-yugen-bundle-duplicate",
@@ -864,6 +870,39 @@ mod tests {
         // The first repeated transaction is a leaf.
         assert_eq!(
             reason(vec![coinbase.clone(), leaf.clone(), leaf.clone()], 40),
+            "stock"
+        );
+        // `[c, L, T, L, T]`: ycashd's coins pass does not stop at a repeated leaf without
+        // transparent inputs, and refuses the bundle's copy; a repeated leaf that spends
+        // coins stops it first (`bad-txns-inputs-missingorspent` there, Zakura's reason here).
+        let mut bare = (*leaf).clone();
+        if let Transaction::V4 { inputs, .. } = &mut bare {
+            inputs.clear();
+        }
+        let bare = std::sync::Arc::new(bare);
+        let interleaved = |l: &std::sync::Arc<Transaction>| {
+            vec![
+                coinbase.clone(),
+                l.clone(),
+                bundle.clone(),
+                l.clone(),
+                bundle.clone(),
+            ]
+        };
+        assert_eq!(reason(interleaved(&bare), 40), "bad-yugen-bundle-duplicate");
+        let mut spending = (*bare).clone();
+        if let Transaction::V4 { inputs, .. } = &mut spending {
+            inputs.push(zakura_chain::transparent::Input::PrevOut {
+                outpoint: zakura_chain::transparent::OutPoint {
+                    hash: zakura_chain::transaction::Hash([9; 32]),
+                    index: 0,
+                },
+                unlock_script: zakura_chain::transparent::Script::new(&[]),
+                sequence: u32::MAX,
+            });
+        }
+        assert_eq!(
+            reason(interleaved(&std::sync::Arc::new(spending)), 40),
             "stock"
         );
         // Another error is never rewritten.
