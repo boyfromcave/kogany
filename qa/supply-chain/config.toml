@@ -165,6 +165,16 @@ version = "0.4.0"
 criteria = "safe-to-run"
 notes = "Benchmark-only dependency added by Criterion 0.8.2 for stack-layout variation; pending audit."
 
+[[exemptions.array-util]]
+version = "1.0.2"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.auto_impl]]
+version = "1.4.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
 [[exemptions.aws-lc-rs]]
 version = "1.18.1"
 criteria = "safe-to-deploy"
@@ -180,10 +190,25 @@ version = "0.6.0"
 criteria = "safe-to-deploy"
 notes = "Common v3.0.0 dependency upgrade; exact-version audit backlog entry pending dedicated package review. This exemption is not an audit certification."
 
+[[exemptions.blake3]]
+version = "1.8.8"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
 [[exemptions.block-buffer]]
 version = "0.12.1"
 criteria = "safe-to-deploy"
 notes = "Common v3.0.0 dependency upgrade; exact-version audit backlog entry pending dedicated package review. This exemption is not an audit certification."
+
+[[exemptions.bytemuck]]
+version = "1.25.2"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.bytemuck_derive]]
+version = "1.12.1"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
 
 [[exemptions.canonical-path]]
 version = "2.0.2"
@@ -208,6 +233,16 @@ notes = "Common v3.0.0 dependency upgrade; exact-version audit backlog entry pen
 [[exemptions.console]]
 version = "0.15.11"
 criteria = "safe-to-deploy"
+
+[[exemptions.const-oid]]
+version = "0.10.3"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.constant_time_eq]]
+version = "0.6.2"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
 
 [[exemptions.criterion]]
 version = "0.8.2"
@@ -244,6 +279,16 @@ version = "0.5.7"
 criteria = "safe-to-deploy"
 notes = "Audit hold: the safe grow_and_insert(usize::MAX) path adds one without checked arithmetic. In release builds the length wraps to zero, grow does not allocate, and the method then performs an unchecked out-of-bounds write through get_unchecked_mut. Retain the exemption pending checked overflow handling before the raw write."
 
+[[exemptions.fn-dsa-comm]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.fn-dsa-vrfy]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
 [[exemptions.group]]
 version = "0.14.0"
 criteria = "safe-to-deploy"
@@ -258,6 +303,11 @@ notes = "Patched release for RUSTSEC-2026-0258; retain this exact-version exempt
 version = "0.2.1"
 criteria = "safe-to-deploy"
 notes = "Audit held: the safe default constructor for the public Murmur3 hasher creates its [u8; 4] buffer with deprecated mem::uninitialized, which is undefined behavior because integer bytes must be initialized even when the current index prevents an immediate read. Retain the exemption pending replacement with initialized storage or MaybeUninit with a proven initialization boundary."
+
+[[exemptions.hex-literal]]
+version = "1.1.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
 
 [[exemptions.hmac]]
 version = "0.13.0"
@@ -283,6 +333,16 @@ notes = "Audit held: the generated data package embeds 249 unsafe unchecked zero
 version = "0.17.11"
 criteria = "safe-to-deploy"
 
+[[exemptions.keccak]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.kem]]
+version = "0.3.0-pre.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
 [[exemptions.libm]]
 version = "0.2.16"
 criteria = "safe-to-deploy"
@@ -293,10 +353,25 @@ version = "0.1.18"
 criteria = "safe-to-deploy"
 notes = "Audit hold: Fd::new is a safe public ownership constructor for an arbitrary raw descriptor, while Drop always closes it. Safe code can construct duplicate owners for one descriptor and, after descriptor reuse, close an unrelated resource. Retain the exemption until raw ownership construction is unsafe or uses a borrowing or duplication model."
 
+[[exemptions.ml-kem]]
+version = "0.2.3"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
 [[exemptions.nanorand]]
 version = "0.7.0"
 criteria = "safe-to-deploy"
 notes = "Audit held: without the optional getrandom dependency, constructors ignore the success result from direct system-entropy calls; Linux also treats a short getrandom read as success, and Windows reports RtlGenRandom success as false. The public rdseed helper additionally writes full eight-byte chunks into arbitrary output lengths and can panic on a non-multiple-of-eight slice. Zakura currently enables the getrandom feature, but retain the version-wide exemption pending upstream fixes."
+
+[[exemptions.num-bigint]]
+version = "0.5.1"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.num-integer]]
+version = "0.1.47"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
 
 [[exemptions.object]]
 version = "0.36.0"
@@ -377,10 +452,40 @@ version = "0.14.1"
 criteria = "safe-to-deploy"
 notes = "Common v3.0.0 dependency upgrade; exact-version audit backlog entry pending dedicated package review. This exemption is not an audit certification."
 
+[[exemptions.seq-macro]]
+version = "0.3.6"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
 [[exemptions.sha2]]
 version = "0.11.1"
 criteria = "safe-to-deploy"
 notes = "Common v3.0.0 dependency upgrade; exact-version audit backlog entry pending dedicated package review. This exemption is not an audit certification."
+
+[[exemptions.sha2]]
+version = "0.11.2"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.sha3]]
+version = "0.10.9"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.sha3]]
+version = "0.12.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.shake]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
+
+[[exemptions.sponge-cursor]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+notes = "Yugen beta; audit before mainnet. This exemption is not an audit certification."
 
 [[exemptions.tar]]
 version = "0.4.45"
