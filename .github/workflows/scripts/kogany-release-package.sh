@@ -32,14 +32,17 @@ commit=$(git rev-parse HEAD)
 pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/crates/zakurad/Cargo.toml" | head -n 1)
 [ -n "$pkgver" ] || { echo "no package version in crates/zakurad/Cargo.toml" >&2; exit 1; }
 # The state database format this build writes: the major and patch versions, and the minor
-# version of the ycash build (crates/zakura-state/src/constants.rs).
+# version of the yugen build, or of the ycash build where the tree has no yugen one
+# (crates/zakura-state/src/constants.rs).
 constants="$root/crates/zakura-state/src/constants.rs"
 format=$(awk '
   /^const DATABASE_FORMAT_VERSION: u64 = [0-9]+;/ { major = $NF }
   /^const DATABASE_FORMAT_PATCH_VERSION: u64 = [0-9]+;/ { patch = $NF }
-  ycash && /^const DATABASE_FORMAT_MINOR_VERSION: u64 = [0-9]+;/ { minor = $NF }
-  { ycash = ($0 == "#[cfg(feature = \"ycash\")]") }
-  END { gsub(";", "", major); gsub(";", "", minor); gsub(";", "", patch)
+  ycash && /^const DATABASE_FORMAT_MINOR_VERSION: u64 = [0-9]+;/ { yminor = $NF }
+  yugen && /^const DATABASE_FORMAT_MINOR_VERSION: u64 = [0-9]+;/ { gminor = $NF }
+  { ycash = ($0 == "#[cfg(feature = \"ycash\")]"); yugen = ($0 == "#[cfg(feature = \"yugen\")]") }
+  END { minor = (gminor != "") ? gminor : yminor
+        gsub(";", "", major); gsub(";", "", minor); gsub(";", "", patch)
         if (major != "" && minor != "" && patch != "") print major "." minor "." patch }
 ' "$constants")
 [ -n "$format" ] || { echo "no state database format version in $constants" >&2; exit 1; }
@@ -48,9 +51,9 @@ koganyd ${tag} (${platform})
 =================================
 
 koganyd is Kogany, a Ycash full node in Rust: the Ycash developers' fork of Zakura (a Zcash
-full node, Zebra lineage), built with the \`ycash\` feature. It follows Ycash mainnet, the
-Ycash testnets (fast, slow and legacy profiles) and Ycash regtest, and enforces the vault network upgrade and the
-Ycash Yellowback (YED) rule module. Source: https://github.com/boyfromcave/kogany at ${commit}.
+full node, Zebra lineage), built with the \`ycash\` and \`yugen\` features. It follows Ycash mainnet, the
+Ycash testnets (fast, slow and legacy profiles) and Ycash regtest, and enforces the vault network upgrade, the
+Ycash Yellowback (YED) rule module and the Yugen shielded pool. Source: https://github.com/boyfromcave/kogany at ${commit}.
 
 PRE-RELEASE. This is a beta for the Ycash testnets. kogany is not yet a qualified Ycash node
 line (kogany plan K-19): do not run it for funds on mainnet, and expect breaking changes and
