@@ -841,16 +841,16 @@ impl Codec {
         let mut transaction: zakura_chain::transaction::UnminedTx = result?.into();
 
         // kogany (Yugen, ycash6 N-D19): a bundle's root proofs may follow it. Bytes that do not
-        // read as two proofs refuse the message (ycashd scores the peer 20 and drops it).
+        // read as two proofs are ignored, as ycashd ignores them (and a block's sidecar).
         #[cfg(feature = "yugen")]
         if transaction
             .transaction()
             .yugen()
             .is_some_and(|f| f.is_bundle())
         {
-            if let Some(proofs) = zakura_chain::block::yugen::read_relay_proofs(reader) {
+            if let Some(Ok(proofs)) = zakura_chain::block::yugen::read_relay_proofs(reader) {
                 transaction =
-                    transaction.with_yugen_bundle_proofs(Some(std::sync::Arc::new(proofs?)));
+                    transaction.with_yugen_bundle_proofs(Some(std::sync::Arc::new(proofs)));
             }
         }
 

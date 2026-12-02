@@ -124,7 +124,7 @@ fn frame_tx(body: &[u8]) -> BytesMut {
 /// ycash6 doc/yugen-node.md N-D19: a `tx` message of a Yugen bundle carries its two root proofs
 /// after the transaction (`CompactSize(2)`, then each proof CompactSize-prefixed), written and read
 /// as ycashd writes and reads them; a leaf's or the bytes' absence leave the transaction alone,
-/// and bytes that do not read as two proofs refuse the message.
+/// and bytes that do not read as two proofs are ignored.
 #[cfg(feature = "yugen")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tx_messages_carry_a_bundles_proofs_as_ycashd() {
@@ -187,8 +187,11 @@ async fn tx_messages_carry_a_bundles_proofs_as_ycashd() {
         assert_eq!(&out[24..], leaf_bytes.as_slice());
     }
 
-    // One proof only: the message is refused.
+    // One proof only: ignored, the transaction alone (as ycashd).
     let mut bad = tx_bytes.clone();
     write_relay_proofs(&proofs[..1], &mut bad).expect("writes");
-    assert!(codec.decode(&mut frame_tx(&bad)).is_err());
+    let Some(Message::Tx(ignored)) = codec.decode(&mut frame_tx(&bad)).expect("decodes") else {
+        panic!("a tx message");
+    };
+    assert!(ignored.yugen_bundle_proofs().is_none());
 }
