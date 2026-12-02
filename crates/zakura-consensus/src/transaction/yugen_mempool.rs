@@ -119,6 +119,42 @@ pub fn proofs(txid: &transaction::Hash) -> Option<Vec<Vec<u8>>> {
     with_policy(|p| p.proofs.get(txid).cloned())
 }
 
+/// A candidate bundle's proofs (ycashd `CandidateProofsScope`, N-D19): the ones it was relayed with,
+/// else the store's. A peer's proofs are judged with the candidate and kept only if it passes.
+fn candidate_proofs(tx: &UnminedTx) -> Option<Vec<Vec<u8>>> {
+    match tx.yugen_bundle_proofs() {
+        Some(p) => Some(p.as_ref().clone()),
+        None => proofs(&tx.id().mined_id()),
+    }
+}
+
+/// The room a template keeps free for the coinbase beside W5's bound (ycash6
+/// `yugen::TEMPLATE_COINBASE_RESERVE`, N-D20): the template, the mempool, `submitbundle` and the
+/// bundler use the same budget.
+pub const TEMPLATE_COINBASE_RESERVE: u64 = 50_000;
+
+/// A bundle of `size` transaction bytes, `proof_bytes` proof bytes and a record run of at most
+/// `run` bytes fits a template on its own (ycash6 `yugen::FitsTemplateBudget`, N-D20).
+pub fn fits_template_budget(size: u64, proof_bytes: u64, run: u64) -> bool {
+    use kogany_yugen::params::{
+        BLOCK_BYTES_MAX, BLOCK_WEIGHT_MAX, LEAF_BYTES_RESERVE, LEAF_RESERVE,
+    };
+    size + proof_bytes + run + TEMPLATE_COINBASE_RESERVE
+        <= BLOCK_WEIGHT_MAX as u64 - LEAF_RESERVE as u64
+        && size + run <= BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64
+}
+
+/// ycashd `TxRunBytesMax` of a bundle (0 for anything else, or a field that does not decode,
+/// which the rules refuse on their own).
+fn run_bytes_max(tx: &UnminedTx) -> u64 {
+    match tx.transaction().yugen() {
+        Some(field) if field.is_bundle() => kogany_yugen::bundle::decode(&field.transfer)
+            .map(|b| kogany_yugen::bundle::run_bytes_max(&b))
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// The active tip moved: the refusal cache is emptied (ycashd `TipChanged`). A check also
 /// empties it when it finds another tip than the cache's.
 pub fn tip_changed(tip: block::Hash) {
@@ -154,7 +190,7 @@ pub fn known_refused(tip: &block::Hash, tx: &UnminedTx) -> Option<&'static str> 
     if !tx.transaction().is_yugen() {
         return None;
     }
-    let bundle = proofs(&tx.id().mined_id()).unwrap_or_default();
+    let bundle = candidate_proofs(tx).unwrap_or_default();
     let key = refusal_key(tip, tx, &bundle);
     with_policy(|p| {
         (p.refused.tip == Some(*tip))
@@ -236,15 +272,21 @@ where
     };
     let is_bundle = tx.transaction().yugen().is_some_and(|f| f.is_bundle());
     let bundle_proofs = if is_bundle {
-        match proofs(&tx.id().mined_id()) {
-            Some(p) => Some(p),
-            None => {
-                return Err(Refusal::new(
-                    "bad-yugen-bundle-proofs-missing",
-                    false,
-                    false,
-                ))
+        match candidate_proofs(tx) {
+            Some(p) => {
+                // N-D20: a bundle no template would select is refused, loudly.
+                let pb = p.iter().map(|x| x.len() as u64).sum::<u64>();
+                if !fits_template_budget(tx.size() as u64, pb, run_bytes_max(tx)) {
+                    return Err(Refusal::new(
+                        "yugen-bundle-over-template-budget",
+                        false,
+                        false,
+                    ));
+                }
+                Some(p)
             }
+            // N-D19: a copy without its proofs must not keep out the copy that brings them.
+            None => return Err(Refusal::new("bad-yugen-bundle-proofs-missing", true, false)),
         }
     } else {
         None
@@ -288,6 +330,10 @@ where
         }
     };
     let Err((end, reason)) = ended else {
+        // N-D19: a relayed bundle's proofs are kept once they verified with it.
+        if let Some(p) = tx.yugen_bundle_proofs() {
+            put_proofs(tx.id().mined_id(), p.as_ref().clone());
+        }
         return Ok(());
     };
     let judgement = judge(&end, peer.is_some());
@@ -651,5 +697,35 @@ mod tests {
             .await
             .unwrap_err();
         assert!(!own.deferred);
+    }
+}
+
+#[cfg(test)]
+mod relay_budget_tests {
+    use super::*;
+
+    /// N-D19: the relayed-proof bound zakura-chain checks is yugen-ref's `PROOF_BYTES_MAX`.
+    #[test]
+    fn yugen_relay_proof_bound_is_proof_bytes_max() {
+        assert_eq!(
+            zakura_chain::block::yugen::RELAY_PROOF_BYTES_MAX as u64,
+            kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX as u64
+        );
+    }
+
+    /// N-D20: the template budget is W5 less the coinbase reserve, and W5's byte bound.
+    #[test]
+    fn yugen_template_budget_is_w5_less_the_reserve() {
+        use kogany_yugen::params::{
+            BLOCK_BYTES_MAX, BLOCK_WEIGHT_MAX, LEAF_BYTES_RESERVE, LEAF_RESERVE,
+        };
+        let w5 = BLOCK_WEIGHT_MAX as u64 - LEAF_RESERVE as u64;
+        let room = w5 - TEMPLATE_COINBASE_RESERVE;
+        assert!(fits_template_budget(10_000, room - 10_000 - 500, 500));
+        assert!(!fits_template_budget(10_000, room - 10_000 - 500 + 1, 500));
+        // Within W5 but not the reserve: refused.
+        assert!(!fits_template_budget(10_000, w5 - 10_000 - 500, 500));
+        let bytes = BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64;
+        assert!(!fits_template_budget(bytes, 0, 1));
     }
 }

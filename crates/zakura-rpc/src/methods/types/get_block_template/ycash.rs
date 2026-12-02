@@ -738,7 +738,11 @@ impl YugenFilter {
         let Some(field) = field else {
             // W3 for a candidate that is not Yugen's, once the template holds proofs.
             if self.proof_bytes > 0
-                && self.block_size + size + self.proof_bytes + self.run_bytes + 50_000
+                && self.block_size
+                    + size
+                    + self.proof_bytes
+                    + self.run_bytes
+                    + zakura_consensus::transaction::yugen_mempool::TEMPLATE_COINBASE_RESERVE
                     > BLOCK_WEIGHT_MAX
             {
                 return None;
@@ -760,13 +764,24 @@ impl YugenFilter {
         } else {
             0
         };
-        if self.block_size + size + self.proof_bytes + pb + self.run_bytes + run + 50_000
+        if self.block_size
+            + size
+            + self.proof_bytes
+            + pb
+            + self.run_bytes
+            + run
+            + zakura_consensus::transaction::yugen_mempool::TEMPLATE_COINBASE_RESERVE
             > BLOCK_WEIGHT_MAX
         {
             return None;
         }
         if bundle
-            && self.w5 + size + pb + self.run_bytes + run + 50_000
+            && self.w5
+                + size
+                + pb
+                + self.run_bytes
+                + run
+                + zakura_consensus::transaction::yugen_mempool::TEMPLATE_COINBASE_RESERVE
                 > BLOCK_WEIGHT_MAX - LEAF_RESERVE as u64
         {
             return None;

@@ -803,7 +803,7 @@ impl Service<zn::Request> for Inbound {
                         total_size += tx.size();
 
                         within_limit
-                    }).map(|tx| Available((tx, None)));
+                    }).map(|tx| Available((attach_yugen_relay_proofs(tx), None)));
 
                     // The network layer handles splitting this response into multiple `tx`
                     // messages, and a `notfound` message if needed.
@@ -902,4 +902,36 @@ impl Service<zn::Request> for Inbound {
         }
         .boxed()
     }
+}
+
+/// kogany (Yugen, ycash6 doc/yugen-node.md N-D19): a bundle goes out with its two root proofs from
+/// the proof store, when the store holds them and the `tx` message stays within the protocol
+/// limit (ycashd `PushYugenTx`); otherwise it goes alone.
+#[cfg(feature = "yugen")]
+fn attach_yugen_relay_proofs(
+    tx: zakura_chain::transaction::UnminedTx,
+) -> zakura_chain::transaction::UnminedTx {
+    use zakura_chain::block::yugen::{relay_proofs_len, relay_proofs_well_formed};
+    if tx.yugen_bundle_proofs().is_some()
+        || !tx.transaction().yugen().is_some_and(|f| f.is_bundle())
+    {
+        return tx;
+    }
+    match zakura_consensus::transaction::yugen_mempool::proofs(&tx.id().mined_id()) {
+        Some(proofs)
+            if relay_proofs_well_formed(&proofs)
+                && tx.size() + relay_proofs_len(&proofs)
+                    <= zakura_chain::serialization::MAX_YCASH_PROTOCOL_MESSAGE_LEN =>
+        {
+            tx.with_yugen_bundle_proofs(Some(std::sync::Arc::new(proofs)))
+        }
+        _ => tx,
+    }
+}
+
+#[cfg(not(feature = "yugen"))]
+fn attach_yugen_relay_proofs(
+    tx: zakura_chain::transaction::UnminedTx,
+) -> zakura_chain::transaction::UnminedTx {
+    tx
 }

@@ -238,7 +238,24 @@ pub struct UnminedTx {
     ///
     /// [ZIP-317]: https://zips.z.cash/zip-0317#fee-calculation
     conventional_fee: Amount<NonNegative>,
+
+    /// kogany (Yugen, N-D19): a Yugen bundle's two root proofs, as a `tx` message carries them
+    /// after the transaction. Not part of the transaction: equality ignores them.
+    yugen_bundle_proofs: YugenRelayProofs,
 }
+
+/// A bundle's relayed root proofs (proof A, proof B), if any. Always equal to another value, so
+/// an [`UnminedTx`] compares by its transaction alone.
+#[derive(Clone, Debug, Default)]
+pub struct YugenRelayProofs(pub Option<Arc<Vec<Vec<u8>>>>);
+
+impl PartialEq for YugenRelayProofs {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for YugenRelayProofs {}
 
 impl fmt::Debug for UnminedTx {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -282,6 +299,18 @@ impl UnminedTx {
     pub fn conventional_fee(&self) -> Amount<NonNegative> {
         self.conventional_fee
     }
+
+    /// kogany (Yugen, N-D19): the bundle's relayed root proofs, if it came with them or they
+    /// were attached to send it.
+    pub fn yugen_bundle_proofs(&self) -> Option<&Arc<Vec<Vec<u8>>>> {
+        self.yugen_bundle_proofs.0.as_ref()
+    }
+
+    /// kogany (Yugen, N-D19): this transaction with `proofs` as its relayed root proofs.
+    pub fn with_yugen_bundle_proofs(mut self, proofs: Option<Arc<Vec<Vec<u8>>>>) -> Self {
+        self.yugen_bundle_proofs = YugenRelayProofs(proofs);
+        self
+    }
 }
 
 // Each of these conversions is implemented slightly differently,
@@ -298,6 +327,7 @@ impl From<Transaction> for UnminedTx {
             id: (&transaction).into(),
             size,
             conventional_fee,
+            yugen_bundle_proofs: YugenRelayProofs::default(),
             transaction: Arc::new(transaction),
         }
     }
@@ -312,6 +342,7 @@ impl From<&Transaction> for UnminedTx {
             id: transaction.into(),
             size,
             conventional_fee,
+            yugen_bundle_proofs: YugenRelayProofs::default(),
             transaction: Arc::new(transaction.clone()),
         }
     }
@@ -326,6 +357,7 @@ impl From<Arc<Transaction>> for UnminedTx {
             id: transaction.as_ref().into(),
             size,
             conventional_fee,
+            yugen_bundle_proofs: YugenRelayProofs::default(),
             transaction,
         }
     }
@@ -340,6 +372,7 @@ impl From<&Arc<Transaction>> for UnminedTx {
             id: transaction.as_ref().into(),
             size,
             conventional_fee,
+            yugen_bundle_proofs: YugenRelayProofs::default(),
             transaction: transaction.clone(),
         }
     }
