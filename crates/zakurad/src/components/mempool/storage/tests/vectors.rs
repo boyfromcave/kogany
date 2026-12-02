@@ -792,6 +792,14 @@ fn a_bundle_refused_for_missing_proofs_is_not_kept() {
     );
     assert!(!storage.contains_rejected(&bundle));
     assert!(storage.should_download_or_verify(bundle).is_ok());
+    // ycash6 PR #172 review 2: nor is a copy padded over the template budget (its proofs are
+    // outside the txid), so the honest copy from another peer is still fetched.
+    storage.reject_if_needed(
+        bundle,
+        refused_with("yugen-bundle-over-template-budget", true),
+    );
+    assert!(!storage.contains_rejected(&bundle));
+    assert!(storage.should_download_or_verify(bundle).is_ok());
 
     // A kept refusal: the local path (`Queue`: `sendrawtransaction`, `yugen_submitbundle`)
     // forgets it first.

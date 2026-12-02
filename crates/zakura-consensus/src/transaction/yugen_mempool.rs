@@ -279,7 +279,7 @@ where
                 if !fits_template_budget(tx.size() as u64, pb, run_bytes_max(tx)) {
                     return Err(Refusal::new(
                         "yugen-bundle-over-template-budget",
-                        false,
+                        true,
                         false,
                     ));
                 }
@@ -650,6 +650,67 @@ mod tests {
         // The tip moves: the cache is emptied.
         tip_changed(block::Hash([0x22; 32]));
         assert_eq!(known_refused(&block::Hash([2; 32]), &leaf()), None);
+    }
+
+    /// A bundle from ycash6's shared block vectors.
+    fn bundle() -> UnminedTx {
+        use zakura_chain::serialization::ZcashDeserialize;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/blocks.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let v = doc["blocks"]
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .find(|v| v["name"] == "block-leaves-and-bundles")
+            .expect("the vector exists")
+            .clone();
+        let bytes = hex::decode(v["network_encoding"].as_str().expect("hex")).expect("hex");
+        // The sidecar after the transactions is left unread.
+        let block = Block::zcash_deserialize(&bytes[..]).expect("the vector parses");
+        let tx = block
+            .transactions
+            .iter()
+            .find(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+            .expect("a bundle")
+            .clone();
+        UnminedTx::from(tx)
+    }
+
+    /// ycash6 PR #172 review 2: the proofs are outside the txid and wtxid, so a peer's copy of an
+    /// honest bundle with proofs padded over the template budget is refused as corruption
+    /// possible (not kept on the rejected list, not remembered, not judged), and the same
+    /// transaction with fitting proofs from another peer is still checked (here it reaches the
+    /// trial outcome, a node fault, instead of a cached refusal).
+    #[tokio::test]
+    async fn a_padded_over_budget_copy_keeps_no_honest_copy_out() {
+        let _serial = serial().await;
+        let outcome = YugenTrialOutcome::NodeFault(String::new());
+        let padded = bundle().with_yugen_bundle_proofs(Some(Arc::new(vec![
+            vec![1u8; 1_800_000],
+            vec![2u8; 630_000],
+        ])));
+        let refusal = check(state(6, outcome.clone(), calls()), &padded, peer(6), 0)
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&refusal), "yugen-bundle-over-template-budget");
+        assert!(!refusal.judged && !refusal.deferred);
+        assert!(matches!(
+            refusal.error,
+            TransactionError::YugenRejected {
+                score: 0,
+                corruption_possible: true,
+                ..
+            }
+        ));
+        let valid = bundle()
+            .with_yugen_bundle_proofs(Some(Arc::new(vec![vec![1u8; 1500], vec![2u8; 900_000]])));
+        assert_eq!(known_refused(&block::Hash([6; 32]), &valid), None);
+        let checked = check(state(6, outcome, calls()), &valid, peer(7), 0)
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&checked), "yugen-state-unavailable");
     }
 
     /// ycash6 `Yugen.MempoolModuleFaultIsNotJudged`: a node-local fault is neither remembered
