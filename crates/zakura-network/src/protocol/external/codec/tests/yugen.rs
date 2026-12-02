@@ -110,6 +110,7 @@ async fn a_w3_sized_block_message_fits_the_ycash_limit() {
 }
 
 /// Frames `body` as a regtest `tx` message.
+#[cfg(feature = "yugen")]
 fn frame_tx(body: &[u8]) -> BytesMut {
     let network = Network::new_regtest(Default::default());
     let mut bytes = BytesMut::new();
