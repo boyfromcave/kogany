@@ -336,6 +336,9 @@ pub(crate) fn refusal_code(reason: &str) -> &'static str {
         "bad-yugen-bundle-deposit-coin" => "deposit-coin",
         "bad-yugen-bundle-deposit-script" => "deposit-script",
         "bad-yugen-bundle-deposit-balance" | "bad-yugen-leaf-deposit-balance" => "deposit-balance",
+        // Lead architect's ruling 2 (2026-12-02): the pool's value cap and a full note tree are
+        // temporary capacity refusals (the wallet waits and retries), not malformed.
+        "bad-yugen-value-cap" | "bad-yugen-tree-full" => "capacity",
         _ => "malformed",
     }
 }
@@ -1066,6 +1069,8 @@ mod tests {
                 -26,
                 "deposit-script: bad-yugen-bundle-deposit-script",
             ),
+            ("bad-yugen-value-cap", -26, "capacity: bad-yugen-value-cap"),
+            ("bad-yugen-tree-full", -26, "capacity: bad-yugen-tree-full"),
             ("bad-yugen-turnstile", -26, "malformed: bad-yugen-turnstile"),
         ] {
             let e = refusal(reason);
