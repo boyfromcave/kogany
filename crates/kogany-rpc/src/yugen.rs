@@ -310,10 +310,60 @@ fn invalid(message: &str) -> ErrorObject {
     rpc_error(LegacyCode::InvalidParameter, message)
 }
 
-/// `sendrawtransaction`'s refusal: `-26 "<code>: <reason>"` (ycashd `REJECT_INVALID` 16,
-/// `REJECT_DUPLICATE` 18 for a conflict with the mempool).
-fn rejected(code: u8, reason: &str) -> ErrorObject {
-    rpc_error(LegacyCode::VerifyRejected, format!("{code}: {reason}"))
+/// `yugen_checktransfer`'s refusal code for one of kogany's internal reasons: the closed set the
+/// bundler matches exactly (ycash6 #173, yugen-bundler #2). Any reason not listed is `malformed`.
+pub(crate) fn refusal_code(reason: &str) -> &'static str {
+    match reason {
+        "bad-yugen-tx-before-activation" => "not-active",
+        "yugen-state-unavailable"
+        | "yugen-verifier-failed"
+        | "yugen-verifier-gave-up"
+        | "yugen-verify-deferred"
+        | "yugen-verify-root"
+        | "yugen-stale-in-pool" => "node-fault",
+        "bad-yugen-leaf-without-leaffee" | "not-a-deposit" => "wrong-route",
+        "bad-yugen-transfer-fee-class" | "bad-yugen-bundle-transfer-fee-class" => "fee-too-low",
+        "bad-yugen-anchor"
+        | "bad-yugen-leaf-expiry"
+        | "bad-yugen-bundle-anchor"
+        | "bad-yugen-bundle-anchor-root"
+        | "bad-yugen-bundle-expiry" => "anchor-window",
+        "bad-yugen-nullifier-spent" | "bad-yugen-bundle-deposit-missing" => "spent",
+        "bad-yugen-nullifier-in-mempool" | "bad-yugen-bundle-deposit-in-mempool" => "conflict",
+        "txn-already-in-mempool" => "duplicate",
+        "bad-yugen-proof" | "bad-yugen-bundle-proof" => "bad-proof",
+        "bad-yugen-bundle-deposit-unconfirmed" => "deposit-unconfirmed",
+        "bad-yugen-bundle-deposit-coin" => "deposit-coin",
+        "bad-yugen-bundle-deposit-script" => "deposit-script",
+        "bad-yugen-bundle-deposit-balance" | "bad-yugen-leaf-deposit-balance" => "deposit-balance",
+        _ => "malformed",
+    }
+}
+
+/// A `yugen_checktransfer` refusal: `<code>: <reason>`, `-25` busy, `-27` duplicate, else `-26`.
+fn refusal(reason: &str) -> ErrorObject {
+    let code = refusal_code(reason);
+    let number = match code {
+        "busy" => LegacyCode::Verify,
+        "duplicate" => LegacyCode::VerifyAlreadyInChain,
+        _ => LegacyCode::VerifyRejected,
+    };
+    rpc_error(number, format!("{code}: {reason}"))
+}
+
+/// The coin a deposit input spends (item 4, as ycash6): unspent in the confirmed UTXO set and
+/// not coinbase. `utxo` is the best chain's (`Some((from_coinbase, output))`); `in_mempool` says a
+/// mempool transaction creates it.
+pub(crate) fn deposit_coin(
+    utxo: Option<(bool, zakura_chain::transparent::Output)>,
+    in_mempool: bool,
+) -> Result<zakura_chain::transparent::Output, &'static str> {
+    match utxo {
+        Some((false, output)) => Ok(output),
+        Some((true, _)) => Err("bad-yugen-bundle-deposit-coin"),
+        None if in_mempool => Err("bad-yugen-bundle-deposit-unconfirmed"),
+        None => Err("bad-yugen-bundle-deposit-missing"),
+    }
 }
 
 /// The nullifiers of every Yugen transfer `tx` carries (a leaf's two, each record's of a bundle).
@@ -618,41 +668,45 @@ where
                 "JSON value is not a string as expected",
             ));
         };
-        let tx = decode_tx(tx_hex)
-            .ok_or_else(|| rpc_error(LegacyCode::Deserialization, "TX decode failed"))?;
+        let tx = decode_tx(tx_hex).ok_or_else(|| refusal("TX decode failed"))?;
         let Some(nfs) = leaf_nullifiers(&tx) else {
-            return Err(invalid("not a Yugen leaf transaction"));
+            return Err(refusal("not a Yugen leaf transaction"));
         };
         let field = tx.yugen().expect("a leaf has a Yugen field");
-        let transfer = kogany_yugen::leaf::decode_transfer(&field.transfer)
-            .map_err(|r| rejected(16, r.reason))?;
+        let transfer =
+            kogany_yugen::leaf::decode_transfer(&field.transfer).map_err(|r| refusal(r.reason))?;
         let has_inputs = !tx.inputs().is_empty();
         if deposit && (transfer.value_balance >= 0 || !has_inputs) {
-            return Err(invalid("not a deposit"));
+            return Err(refusal("not-a-deposit"));
         }
         let tx = Arc::new(tx);
         // ycashd `PreCheckMempoolTx`: the anchor, the chain's nullifiers.
         let trial = match self
             .read(ReadRequest::YugenMempoolTrial(tx.clone()))
-            .await?
+            .await
+            .map_err(|_| refusal("yugen-state-unavailable"))?
         {
             ReadResponse::YugenMempoolTrial(trial) => trial,
-            _ => return Err(rejected(16, "yugen-state-unavailable")),
+            _ => return Err(refusal("yugen-state-unavailable")),
         };
         let leaf_anchor = match &trial.outcome {
-            YugenTrialOutcome::NotYugen => return Err(invalid("Yugen is not active")),
-            YugenTrialOutcome::PreCheck(reason) => return Err(rejected(16, reason)),
+            YugenTrialOutcome::NotYugen => return Err(refusal("bad-yugen-tx-before-activation")),
+            YugenTrialOutcome::PreCheck(reason) => return Err(refusal(reason)),
             YugenTrialOutcome::Pass { leaf_anchor, .. } => *leaf_anchor,
             _ => None,
         };
         // The mempool's nullifiers.
         let pool = crate::mempool::transactions().await;
+        let txid = tx.hash();
+        if pool.iter().any(|t| t.transaction.id().mined_id() == txid) {
+            return Err(refusal("txn-already-in-mempool"));
+        }
         if pool.iter().any(|t| {
             all_nullifiers(t.transaction.transaction())
                 .iter()
                 .any(|nf| nfs.contains(nf))
         }) {
-            return Err(rejected(18, "bad-yugen-nullifier-in-mempool"));
+            return Err(refusal("bad-yugen-nullifier-in-mempool"));
         }
         if deposit {
             let (Some((tip_height, _)), Some((anchor_height, anchor))) = (trial.tip, leaf_anchor)
@@ -662,7 +716,7 @@ where
             };
             let height = tip_height
                 .next()
-                .map_err(|_| rejected(16, "yugen-state-unavailable"))?;
+                .map_err(|_| refusal("yugen-state-unavailable"))?;
             let mut inputs = Vec::new();
             for input in tx.inputs() {
                 let zakura_chain::transparent::Input::PrevOut {
@@ -671,22 +725,23 @@ where
                     ..
                 } = input
                 else {
-                    return Err(rejected(16, "bad-yugen-bundle-deposit-coin"));
+                    return Err(refusal("bad-yugen-bundle-deposit-coin"));
                 };
                 if crate::mempool::spender_in(&pool, outpoint).is_some() {
-                    return Err(rejected(18, "bad-yugen-bundle-deposit-in-mempool"));
+                    return Err(refusal("bad-yugen-bundle-deposit-in-mempool"));
                 }
-                let output = match self
+                let utxo = match self
                     .read(ReadRequest::UnspentBestChainUtxo(*outpoint))
-                    .await?
+                    .await
+                    .map_err(|_| refusal("yugen-state-unavailable"))?
                 {
-                    ReadResponse::UnspentBestChainUtxo(Some(utxo)) if !utxo.from_coinbase => {
-                        Some(utxo.output)
+                    ReadResponse::UnspentBestChainUtxo(Some(utxo)) => {
+                        Some((utxo.from_coinbase, utxo.output))
                     }
-                    ReadResponse::UnspentBestChainUtxo(Some(_)) => None,
-                    _ => crate::mempool::output_in(&pool, outpoint),
+                    _ => None,
                 };
-                let output = output.ok_or_else(|| rejected(16, "bad-yugen-bundle-deposit-coin"))?;
+                let in_mempool = crate::mempool::output_in(&pool, outpoint).is_some();
+                let output = deposit_coin(utxo, in_mempool).map_err(refusal)?;
                 inputs.push(DepositInput {
                     prevout: kogany_yugen::yugen_ref::bundle::Outpoint {
                         txid: outpoint.hash.0,
@@ -731,7 +786,7 @@ where
                 &outputs,
                 transfer.value_balance,
             )
-            .map_err(|reason| rejected(16, reason))?;
+            .map_err(refusal)?;
         }
         self.full_check(&tx, nfs).await
     }
@@ -759,11 +814,11 @@ where
             0,
         )
         .await
-        .map_err(|refusal| match refusal.error {
+        .map_err(|r| match r.error {
             zakura_consensus::error::TransactionError::YugenRejected { reason, .. } => {
-                rejected(16, reason)
+                refusal(reason)
             }
-            other => rejected(16, &other.to_string()),
+            other => refusal(&other.to_string()),
         })?;
         Ok(json!({"ok": true, "nf1": raw_hex(&nfs[0])}))
     }
@@ -952,9 +1007,92 @@ mod tests {
             .yugen_checktransfer(json!({"tx": "00", "route": "deposit"}))
             .await
             .expect_err("decode");
-        assert_eq!((e.code(), e.message()), (-22, "TX decode failed"));
+        assert_eq!(
+            (e.code(), e.message()),
+            (-26, "malformed: TX decode failed")
+        );
         let e = rpc.yugen_checktransfer(json!([])).await.expect_err("shape");
         assert_eq!(e.code(), -1);
+    }
+
+    /// The refusal codes are the closed set, with their error numbers.
+    #[test]
+    fn refusal_codes() {
+        for (reason, number, message) in [
+            ("bad-yugen-anchor", -26, "anchor-window: bad-yugen-anchor"),
+            (
+                "bad-yugen-nullifier-spent",
+                -26,
+                "spent: bad-yugen-nullifier-spent",
+            ),
+            (
+                "bad-yugen-nullifier-in-mempool",
+                -26,
+                "conflict: bad-yugen-nullifier-in-mempool",
+            ),
+            (
+                "txn-already-in-mempool",
+                -27,
+                "duplicate: txn-already-in-mempool",
+            ),
+            ("bad-yugen-proof", -26, "bad-proof: bad-yugen-proof"),
+            (
+                "bad-yugen-tx-before-activation",
+                -26,
+                "not-active: bad-yugen-tx-before-activation",
+            ),
+            (
+                "yugen-verifier-failed",
+                -26,
+                "node-fault: yugen-verifier-failed",
+            ),
+            (
+                "bad-yugen-leaf-without-leaffee",
+                -26,
+                "wrong-route: bad-yugen-leaf-without-leaffee",
+            ),
+            (
+                "bad-yugen-transfer-fee-class",
+                -26,
+                "fee-too-low: bad-yugen-transfer-fee-class",
+            ),
+            (
+                "bad-yugen-bundle-deposit-unconfirmed",
+                -26,
+                "deposit-unconfirmed: bad-yugen-bundle-deposit-unconfirmed",
+            ),
+            (
+                "bad-yugen-bundle-deposit-script",
+                -26,
+                "deposit-script: bad-yugen-bundle-deposit-script",
+            ),
+            ("bad-yugen-turnstile", -26, "malformed: bad-yugen-turnstile"),
+        ] {
+            let e = refusal(reason);
+            assert_eq!((e.code(), e.message()), (number, message));
+        }
+    }
+
+    /// Item 4: a deposit input must be a confirmed, non-coinbase coin; a mempool-only coin is
+    /// `deposit-unconfirmed`, a missing one `spent`.
+    #[test]
+    fn deposit_coin_must_be_confirmed() {
+        let out = zakura_chain::transparent::Output {
+            value: zakura_chain::amount::Amount::try_from(5).expect("amount"),
+            lock_script: zakura_chain::transparent::Script::new(&[0x51]),
+        };
+        assert_eq!(
+            deposit_coin(Some((false, out.clone())), false),
+            Ok(out.clone())
+        );
+        assert_eq!(
+            deposit_coin(Some((false, out.clone())), true),
+            Ok(out.clone())
+        );
+        let code = |r: Result<_, &str>| refusal_code(r.expect_err("refused"));
+        assert_eq!(code(deposit_coin(Some((true, out)), false)), "deposit-coin");
+        assert_eq!(code(deposit_coin(None, true)), "deposit-unconfirmed");
+        assert_eq!(code(deposit_coin(None, false)), "spent");
     }
 
     /// Bundler-first: a deposit input signing `dep_sighash` is accepted; a signature over
