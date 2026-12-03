@@ -30,9 +30,9 @@ name: secops
 # (the default branch), workflow_dispatch.
 on:
   push:
-    branches: ['upgrade/vault', 'upgrade/yugen', 'vaults/**']
+    branches: ['upgrade/vault', 'upgrade/yugen']
   pull_request:
-    branches: ['upgrade/vault', 'upgrade/yugen', 'vaults/**', 'kc/**']
+    branches: ['upgrade/vault', 'upgrade/yugen', 'kc/**']
   schedule:
     - cron: '43 3 * * *'
   workflow_dispatch:

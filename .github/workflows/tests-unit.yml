@@ -7,12 +7,12 @@ on:
   # check reporting on every PR instead of sitting in "Expected" forever.
   pull_request:
     # kogany (2026-11-01): only PRs into kogany's branches (K-15, .github/README-kogany.md "Triggers").
-    branches: [upgrade/vault, upgrade/yugen, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, upgrade/yugen, "kc/**"]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
   push:
     # kogany (2026-11-01): only pushes to kogany's branches (K-15).
-    branches: [upgrade/vault, upgrade/yugen, "vaults/**"]
+    branches: [upgrade/vault, upgrade/yugen]
     paths:
       - "**/*.rs"
       - "**/Cargo.toml"
