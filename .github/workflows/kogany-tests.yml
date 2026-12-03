@@ -17,9 +17,20 @@ name: kogany-tests
 #   kogany-regtest            nextest profile kogany-regtest (W4-e), report-only until the W4 gate
 on:
   push:
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault]
+    # Docs-only changes skip this workflow (CI efficiency, 2026-12-02): every path except Markdown,
+    # docs/ (docs/specs/ stays in: conformance reads it) and licences. Code under crates/ always runs.
+    paths: &code-paths
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/specs/**'
+      - '!LICENSE-*'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!.github/workflows-off/**'
   pull_request:
-    branches: [upgrade/vault, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, "kc/**"]
+    paths: *code-paths
   workflow_dispatch:
 
 permissions: {}

@@ -22,11 +22,24 @@ name: semgrep
 # run on them. GITHUB_TOKEN also needs "Allow GitHub Actions to create and approve pull requests".
 on:
   push:
-    branches: ['upgrade/vault', 'vaults/**']
+    branches: ['upgrade/vault']
+    # Docs-only changes skip this workflow (CI efficiency, 2026-12-02): every path except Markdown,
+    # docs/ (docs/specs/ stays in: conformance reads it) and licences. Code under crates/ always runs.
+    paths: &code-paths
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/specs/**'
+      - '!LICENSE-*'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!.github/workflows-off/**'
   pull_request:
-    branches: ['upgrade/vault', 'vaults/**', 'kc/**']
+    branches: ['upgrade/vault', 'kc/**']
+    paths: *code-paths
   schedule:
-    - cron: '17 2 * * *'
+    # Weekly (2026-12-02): every push and PR to the integration branches is already scanned; the
+    # schedule only picks up rule-set updates.
+    - cron: '17 2 * * 1'
   workflow_dispatch:
     inputs:
       sync:

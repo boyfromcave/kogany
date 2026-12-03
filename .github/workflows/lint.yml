@@ -3,7 +3,7 @@ name: Lint
 on:
   pull_request:
     # kogany (2026-11-01): only PRs into kogany's branches (K-15, .github/README-kogany.md "Triggers").
-    branches: [upgrade/vault, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, "kc/**"]
     paths:
       - "**/*.rs"
       - "**/Cargo.toml"
@@ -31,7 +31,7 @@ on:
 
   push:
     # kogany (2026-11-01): only pushes to kogany's branches (K-15).
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault]
     paths:
       - "**/*.rs"
       - "**/Cargo.toml"
