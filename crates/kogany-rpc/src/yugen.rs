@@ -99,7 +99,9 @@ crate::kogany_rpc_trait! {
 
         /// The mempool admission checks of a Yugen transfer, without the mempool
         /// (`yugen_checktransfer {"tx", "route": "leaf"|"deposit"}`, bundler-first, beta6).
-        #[method(name = "yugen_checktransfer", access = Unauthenticated)]
+        /// Authenticated listeners only (ycash6: every RPC needs the RPC credentials), one check
+        /// at a time (a second concurrent call answers `-25` `busy`).
+        #[method(name = "yugen_checktransfer", access = Admin)]
         async fn yugen_checktransfer(&self, request: Value) -> RpcResult<Value>;
     }
     dispatch = YugenRpcDispatch;
@@ -321,15 +323,23 @@ pub(crate) fn refusal_code(reason: &str) -> &'static str {
         | "yugen-verify-deferred"
         | "yugen-verify-root"
         | "yugen-stale-in-pool" => "node-fault",
-        "bad-yugen-leaf-without-leaffee" | "not-a-deposit" => "wrong-route",
+        "bad-yugen-leaf-without-leaffee" | "not-a-deposit" | "bad-yugen-not-a-deposit" => {
+            "wrong-route"
+        }
         "bad-yugen-transfer-fee-class" | "bad-yugen-bundle-transfer-fee-class" => "fee-too-low",
         "bad-yugen-anchor"
         | "bad-yugen-leaf-expiry"
         | "bad-yugen-bundle-anchor"
         | "bad-yugen-bundle-anchor-root"
-        | "bad-yugen-bundle-expiry" => "anchor-window",
-        "bad-yugen-nullifier-spent" | "bad-yugen-bundle-deposit-missing" => "spent",
-        "bad-yugen-nullifier-in-mempool" | "bad-yugen-bundle-deposit-in-mempool" => "conflict",
+        | "bad-yugen-bundle-expiry"
+        | "tx-expiring-soon" => "anchor-window",
+        "bad-yugen-nullifier-spent"
+        | "bad-yugen-bundle-deposit-missing"
+        | "bad-txns-inputs-missingorspent"
+        | "bad-txns-inputs-spent" => "spent",
+        "bad-yugen-nullifier-in-mempool"
+        | "bad-yugen-bundle-deposit-in-mempool"
+        | "txn-mempool-conflict" => "conflict",
         "txn-already-in-mempool" => "duplicate",
         "bad-yugen-proof" | "bad-yugen-bundle-proof" => "bad-proof",
         "bad-yugen-bundle-deposit-unconfirmed" => "deposit-unconfirmed",
@@ -345,13 +355,59 @@ pub(crate) fn refusal_code(reason: &str) -> &'static str {
 
 /// A `yugen_checktransfer` refusal: `<code>: <reason>`, `-25` busy, `-27` duplicate, else `-26`.
 fn refusal(reason: &str) -> ErrorObject {
+    refusal_with(reason, "")
+}
+
+/// [`refusal`] with ycash6's ` (<detail>)` suffix when `detail` is not empty.
+fn refusal_with(reason: &str, detail: &str) -> ErrorObject {
     let code = refusal_code(reason);
+    let reason = if detail.is_empty() {
+        reason.to_owned()
+    } else {
+        format!("{reason} ({detail})")
+    };
     let number = match code {
         "busy" => LegacyCode::Verify,
         "duplicate" => LegacyCode::VerifyAlreadyInChain,
         _ => LegacyCode::VerifyRejected,
     };
     rpc_error(number, format!("{code}: {reason}"))
+}
+
+/// ycashd's `TX_EXPIRING_SOON_THRESHOLD`.
+const TX_EXPIRING_SOON_THRESHOLD: u32 = 3;
+
+/// ycashd `IsExpiringSoonTx`: `expiry` is set and `next + threshold > expiry`.
+pub(crate) fn expiring_soon(expiry: Option<Height>, next: Height) -> bool {
+    expiry.is_some_and(|e| e.0 != 0 && next.0.saturating_add(TX_EXPIRING_SOON_THRESHOLD) > e.0)
+}
+
+/// The one-check-at-a-time slot of `yugen_checktransfer` (ycash6 `g_checkTransferMutex`).
+static CHECK_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The held slot; released on drop.
+pub(crate) struct CheckSlot(());
+
+impl CheckSlot {
+    /// The slot, or `None` while another check holds it.
+    pub(crate) fn try_take() -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        CHECK_BUSY
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| CheckSlot(()))
+    }
+}
+
+impl Drop for CheckSlot {
+    fn drop(&mut self) {
+        CHECK_BUSY.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// The `-25` `busy` answer.
+fn busy() -> ErrorObject {
+    rpc_error(LegacyCode::Verify, "busy")
 }
 
 /// The coin a deposit input spends (item 4, as ycash6): unspent in the confirmed UTXO set and
@@ -650,26 +706,14 @@ where
                 "yugen_checktransfer {\"tx\": hex, \"route\": \"leaf\"|\"deposit\"}",
             ));
         };
-        let route = match req.get("route") {
-            None => "leaf",
-            Some(Value::String(route)) => route.as_str(),
-            Some(_) => {
-                return Err(rpc_error(
-                    LegacyCode::Type,
-                    "JSON value is not a string as expected",
-                ))
-            }
-        };
-        let deposit = match route {
-            "leaf" => false,
-            "deposit" => true,
-            _ => return Err(invalid("route: \"leaf\" or \"deposit\"")),
-        };
+        // ycash6: `tx` and `route` are both required strings (-8).
         let Some(Value::String(tx_hex)) = req.get("tx") else {
-            return Err(rpc_error(
-                LegacyCode::Type,
-                "JSON value is not a string as expected",
-            ));
+            return Err(invalid("tx: hex"));
+        };
+        let deposit = match req.get("route") {
+            Some(Value::String(route)) if route == "leaf" => false,
+            Some(Value::String(route)) if route == "deposit" => true,
+            _ => return Err(invalid("route: \"leaf\" or \"deposit\"")),
         };
         let tx = decode_tx(tx_hex).ok_or_else(|| refusal("TX decode failed"))?;
         let Some(nfs) = leaf_nullifiers(&tx) else {
@@ -682,6 +726,9 @@ where
         if deposit && (transfer.value_balance >= 0 || !has_inputs) {
             return Err(refusal("not-a-deposit"));
         }
+        let Some(_slot) = CheckSlot::try_take() else {
+            return Err(busy());
+        };
         let tx = Arc::new(tx);
         // ycashd `PreCheckMempoolTx`: the anchor, the chain's nullifiers.
         let trial = match self
@@ -710,6 +757,17 @@ where
                 .any(|nf| nfs.contains(nf))
         }) {
             return Err(refusal("bad-yugen-nullifier-in-mempool"));
+        }
+        if let Some((tip_height, _)) = trial.tip {
+            let next = tip_height
+                .next()
+                .map_err(|_| refusal("yugen-state-unavailable"))?;
+            if expiring_soon(tx.expiry_height(), next) {
+                return Err(refusal("tx-expiring-soon"));
+            }
+            if !deposit {
+                self.check_leaf_inputs(&tx, &pool, next).await?;
+            }
         }
         if deposit {
             let (Some((tip_height, _)), Some((anchor_height, anchor))) = (trial.tip, leaf_anchor)
@@ -808,6 +866,60 @@ where
     /// The mempool check (anchor, the chain's nullifiers, the pool rules, both wallet proofs
     /// through the leaf verifier), as the node's own candidate: no cache, no budget, nothing
     /// pooled or relayed.
+    /// Route `leaf`'s transparent inputs, as ycash6 checks them: no input spent by the mempool
+    /// (`txn-mempool-conflict`), each coin in the chain-plus-mempool view
+    /// (`bad-txns-inputs-missingorspent`), and each script under the standard and vault flags at
+    /// `next` (ZIP-243).
+    async fn check_leaf_inputs(
+        &self,
+        tx: &Arc<Transaction>,
+        pool: &[zakura_chain::transaction::VerifiedUnminedTx],
+        next: Height,
+    ) -> RpcResult<()> {
+        if tx.inputs().is_empty() {
+            return Ok(());
+        }
+        let mut spent = Vec::new();
+        for input in tx.inputs() {
+            let Some(outpoint) = input.outpoint() else {
+                return Err(refusal("bad-txns-inputs-missingorspent"));
+            };
+            if crate::mempool::spender_in(pool, &outpoint).is_some() {
+                return Err(refusal("txn-mempool-conflict"));
+            }
+            let output = match self
+                .read(ReadRequest::UnspentBestChainUtxo(outpoint))
+                .await
+                .map_err(|_| refusal("yugen-state-unavailable"))?
+            {
+                ReadResponse::UnspentBestChainUtxo(Some(utxo)) => Some(utxo.output),
+                _ => crate::mempool::output_in(pool, &outpoint),
+            };
+            spent.push(output.ok_or_else(|| refusal("bad-txns-inputs-missingorspent"))?);
+        }
+        let vault_state: Option<zakura_script::VaultStateSnapshot> =
+            match self.read(ReadRequest::BestChainVaultSnapshot).await {
+                Ok(ReadResponse::VaultSnapshot(Some(v))) => Some(v.state),
+                _ => None,
+            };
+        let nu = NetworkUpgrade::current(&self.network, next);
+        let cached = zakura_script::CachedFfiTransaction::new_on(
+            &self.network,
+            tx.clone(),
+            Arc::new(spent),
+            nu,
+        )
+        .map_err(|e| refusal_with("mandatory-script-verify-flag-failed", &e.to_string()))?;
+        let context = zakura_script::ScriptContext::new(self.network.clone(), next, vault_state)
+            .with_standard_policy();
+        for i in 0..cached.inputs().len() {
+            cached
+                .is_valid_in(i, &context)
+                .map_err(|e| refusal_with("mandatory-script-verify-flag-failed", &e.to_string()))?;
+        }
+        Ok(())
+    }
+
     async fn full_check(&self, tx: &Arc<Transaction>, nfs: [[u8; 32]; 2]) -> RpcResult<Value> {
         let unmined = zakura_chain::transaction::UnminedTx::from(tx.clone());
         zakura_consensus::transaction::yugen_mempool::check(
@@ -821,7 +933,8 @@ where
             zakura_consensus::error::TransactionError::YugenRejected { reason, .. } => {
                 refusal(reason)
             }
-            other => refusal(&other.to_string()),
+            // Not a verdict on the transfer: the node failed (ycash6 maps these to node-fault).
+            other => refusal_with("yugen-verifier-failed", &other.to_string()),
         })?;
         Ok(json!({"ok": true, "nf1": raw_hex(&nfs[0])}))
     }
@@ -1005,7 +1118,15 @@ mod tests {
             .yugen_checktransfer(json!({"route": "leaf"}))
             .await
             .expect_err("tx");
-        assert_eq!(e.code(), -3);
+        assert_eq!((e.code(), e.message()), (-8, "tx: hex"));
+        // A missing or non-string route is -8 (ycash6), never a default.
+        for req in [json!({"tx": "00"}), json!({"tx": "00", "route": 1})] {
+            let e = rpc.yugen_checktransfer(req).await.expect_err("route");
+            assert_eq!(
+                (e.code(), e.message()),
+                (-8, "route: \"leaf\" or \"deposit\"")
+            );
+        }
         let e = rpc
             .yugen_checktransfer(json!({"tx": "00", "route": "deposit"}))
             .await
@@ -1016,6 +1137,47 @@ mod tests {
         );
         let e = rpc.yugen_checktransfer(json!([])).await.expect_err("shape");
         assert_eq!(e.code(), -1);
+    }
+
+    /// ycash6's refusal table entries kogany now produces, and internal errors as node-fault.
+    #[test]
+    fn refusal_table_parity() {
+        for (reason, code) in [
+            ("tx-expiring-soon", "anchor-window"),
+            ("bad-txns-inputs-missingorspent", "spent"),
+            ("bad-txns-inputs-spent", "spent"),
+            ("txn-mempool-conflict", "conflict"),
+            ("bad-yugen-not-a-deposit", "wrong-route"),
+            ("yugen-verifier-failed", "node-fault"),
+            ("mandatory-script-verify-flag-failed", "malformed"),
+        ] {
+            assert_eq!(refusal_code(reason), code, "{reason}");
+        }
+        let e = refusal_with("yugen-verifier-failed", "io");
+        assert_eq!(
+            (e.code(), e.message()),
+            (-26, "node-fault: yugen-verifier-failed (io)")
+        );
+    }
+
+    /// ycashd `IsExpiringSoonTx` (threshold 3).
+    #[test]
+    fn expiring_soon_threshold() {
+        assert!(!expiring_soon(None, Height(100)));
+        assert!(!expiring_soon(Some(Height(0)), Height(100)));
+        assert!(expiring_soon(Some(Height(102)), Height(100)));
+        assert!(!expiring_soon(Some(Height(103)), Height(100)));
+    }
+
+    /// One check at a time: a second caller is `-25` `busy` until the first releases the slot.
+    #[test]
+    fn one_check_at_a_time() {
+        let first = CheckSlot::try_take().expect("free");
+        assert!(CheckSlot::try_take().is_none());
+        let e = busy();
+        assert_eq!((e.code(), e.message()), (-25, "busy"));
+        drop(first);
+        drop(CheckSlot::try_take().expect("free again"));
     }
 
     /// The refusal codes are the closed set, with their error numbers.
