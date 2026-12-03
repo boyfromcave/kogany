@@ -23,9 +23,9 @@ name: kogany-audit
 # Each leg's report is its own artifact (kogany-audit-<leg>) and the step summary.
 on:
   push:
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault]
   pull_request:
-    branches: [upgrade/vault, "vaults/**", "kc/**"]
+    branches: [upgrade/vault, "kc/**"]
   workflow_dispatch:
 
 permissions: {}

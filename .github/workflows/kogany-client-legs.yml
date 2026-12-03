@@ -12,9 +12,22 @@ name: kogany-client-legs
 # continue-on-error and add `--strict` (lightwalletd-dd, chain-viz) then.
 on:
   push:
-    branches: [upgrade/vault, "vaults/**"]
+    branches: [upgrade/vault]
+    # Docs-only changes skip this workflow (CI efficiency, 2026-12-02): every path except Markdown,
+    # docs/ (docs/specs/ stays in: conformance reads it) and licences. Code under crates/ always runs.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/specs/**'
+      - '!LICENSE-*'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!.github/workflows-off/**'
   schedule:
-    - cron: '7 6 * * 0'
+    # Daily (CI efficiency, 2026-12-02): the `due` job dispatches this workflow on upgrade/yugen
+    # every night and runs it here, on the default branch upgrade/vault, on Sundays only; either
+    # is skipped when the branch tip already has a successful run of this workflow.
+    - cron: '7 6 * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -31,7 +44,39 @@ env:
   MINER_ADDRESS: smD3WkZZgTMcQJSER9RsPkrDoKguaqPTbQt
 
 jobs:
+  # Scheduled runs only: an API check at job start, never a wait.
+  due:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != schedule ]; then echo run=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          green() {  # the branch tip already has a successful run of this workflow
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$1" -q .sha) || return 1
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kogany-client-legs.yml/runs?head_sha=$sha&status=success&per_page=1" -q .total_count)
+            [ "$n" -gt 0 ]
+          }
+          if green upgrade/yugen; then echo "upgrade/yugen tip already green"; else
+            gh workflow run kogany-client-legs.yml --repo "$GITHUB_REPOSITORY" --ref upgrade/yugen \
+              || echo "::warning::could not dispatch on upgrade/yugen"
+          fi
+          run=false
+          if [ "$(date -u +%u)" = 7 ] && ! green "$REF"; then run=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   koganyd:
+    needs: due
+    if: needs.due.outputs.run == 'true'
     uses: ./.github/workflows/kogany-bin.yml
     permissions:
       contents: read
