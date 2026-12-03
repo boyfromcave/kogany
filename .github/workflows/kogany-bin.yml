@@ -12,7 +12,7 @@ name: kogany-bin
 # It publishes nothing anywhere else.
 on:
   push:
-    branches: [upgrade/vault, upgrade/yugen, "vaults/**"]
+    branches: [upgrade/vault, upgrade/yugen]
   # Weekly, so the default branch always has an unexpired koganyd-bin (retention 30 days).
   schedule:
     - cron: '37 5 * * 6'
