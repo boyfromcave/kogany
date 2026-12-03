@@ -306,9 +306,9 @@ behaviours follow ycashd's there, each against Zakura's own:
   `crates/zakura-rpc/src/methods/types/ycash_yugen.rs`. The shared vector
   `testdata/yugen/rpc/yugen_rpc_decode.json` is byte-identical to ycash6's
   `src/test/data/yugen_rpc_decode.json` (test `yugen_rpc_decode_vector`). Differences: kogany has no
-  `decoderawtransaction` (upstream Zakura has none); a transaction read with an explicit side-chain
-  block hash keeps the bytes-only object (no anchor height); and the `reason` of a field that does
-  not decode is kogany's own text.
+  `decoderawtransaction` (upstream Zakura has none); the `reason` of a field that does not decode is
+  kogany's own text; and the keys may come in another order than ycashd's (clients read them by
+  name).
 
 ## Where a `koganyd` answers differently from ycashd
 
