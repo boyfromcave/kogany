@@ -996,6 +996,14 @@ pub struct TransactionObject {
     #[serde(rename = "blocktime", skip_serializing_if = "Option::is_none")]
     #[getset(get_copy = "pub")]
     pub(crate) block_time: Option<i64>,
+
+    /// kogany (Yugen, beta6): the read-only `yugen` object of a Yugen transaction, as ycashd
+    /// writes it (`super::ycash_yugen`); absent for any other transaction.
+    #[cfg(feature = "yugen")]
+    #[serde(rename = "yugen", skip_serializing_if = "Option::is_none", default)]
+    #[new(default)]
+    #[getset(get = "pub")]
+    pub(crate) yugen: Option<serde_json::Value>,
 }
 
 /// The transparent input of a transaction.
@@ -1557,6 +1565,8 @@ impl Default for TransactionObject {
             expiry_height: None,
             block_hash: None,
             block_time: None,
+            #[cfg(feature = "yugen")]
+            yugen: None,
         }
     }
 }
@@ -1577,6 +1587,12 @@ impl TransactionObject {
         txid: transaction::Hash,
     ) -> Self {
         let block_time = block_time.map(|bt| bt.timestamp());
+        #[cfg(feature = "yugen")]
+        let yugen = super::ycash_yugen::yugen_object(
+            &tx,
+            network,
+            &super::ycash_yugen::YugenContext::default(),
+        );
         Self {
             hex: tx.clone().into(),
             height: if in_active_chain.unwrap_or_default() {
@@ -1805,6 +1821,9 @@ impl TransactionObject {
             },
             block_hash,
             block_time,
+            // The bytes-only reading; the RPCs add what the node knows (`ycash_yugen_enrich`).
+            #[cfg(feature = "yugen")]
+            yugen,
         }
     }
 }

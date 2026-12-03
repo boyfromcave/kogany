@@ -39,6 +39,8 @@ pub fn test_transaction_serialization() {
         expiry_height: None,
         block_hash: None,
         block_time: None,
+        #[cfg(feature = "yugen")]
+        yugen: None,
     }));
 
     assert_eq!(
@@ -75,6 +77,8 @@ pub fn test_transaction_serialization() {
         expiry_height: None,
         block_hash: None,
         block_time: None,
+        #[cfg(feature = "yugen")]
+        yugen: None,
     }));
 
     assert_eq!(

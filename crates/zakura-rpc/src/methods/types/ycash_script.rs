@@ -62,6 +62,15 @@ pub(crate) fn script_pub_key_fields(
     }
 }
 
+/// ycashd's address of a script with one destination (`ExtractDestinations`, `EncodeDestination`),
+/// for the Yugen records (`super::ycash_yugen`); `None` for any other script.
+#[cfg(feature = "yugen")]
+pub(crate) fn script_address(script: &transparent::Script, network: &Network) -> Option<String> {
+    script
+        .destination()
+        .and_then(|d| encode_destination(d, network))
+}
+
 /// `CScript::IsUnspendable` (`ycash6 src/script/script.h`): an `OP_RETURN` script or one above
 /// `MAX_SCRIPT_SIZE` (10,000 bytes). ycashd's coins view never holds such an output
 /// (`CCoins::ClearUnspendable`), so `gettxout` answers null for it.

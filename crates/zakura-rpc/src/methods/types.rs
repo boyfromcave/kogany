@@ -26,5 +26,7 @@ pub mod ycash_inputs;
 pub mod ycash_reject;
 #[cfg(feature = "ycash")]
 pub(crate) mod ycash_script;
+#[cfg(feature = "yugen")]
+pub mod ycash_yugen;
 pub mod z_validate_address;
 pub mod zec;
