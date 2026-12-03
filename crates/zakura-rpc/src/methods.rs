@@ -1541,6 +1541,127 @@ where
         }
     }
 
+    /// kogany (Yugen, beta6): the `yugen` object of `tx` with what the node knows
+    /// ([`types::ycash_yugen::YugenContext`]), as ycashd's `YugenTxToJSON`: anchors resolve at
+    /// `height` (the block's) or, for a pooled transaction (`None`), at the next block's; a bundle
+    /// at `height` on the best chain (`best`) gets its applied mask and statement; the proofs come
+    /// from `block`'s sidecar or the mempool's store; a bundled deposit's coins from the chain.
+    #[cfg(feature = "yugen")]
+    async fn ycash_yugen_object(
+        &self,
+        tx: &Transaction,
+        height: Option<Height>,
+        best: bool,
+        block: Option<&block::Block>,
+    ) -> Option<serde_json::Value> {
+        use types::ycash_yugen::{yugen_object, YugenContext};
+        let field = tx.yugen()?;
+        let network = &self.network;
+        let mut ctx = YugenContext::default();
+        let activation = network.yugen_activation_height().map(|h| h.0);
+        let at = match height {
+            Some(h) => Some(h.0),
+            None => self.latest_chain_tip.best_tip_height().map(|h| h.0 + 1),
+        };
+        if let (Some(act), Some(at)) = (activation, at) {
+            ctx.anchors = Some((act, at));
+        }
+        if !field.is_bundle() {
+            return yugen_object(tx, network, &ctx);
+        }
+        let Ok(bundle) = kogany_yugen::bundle::decode(&field.transfer) else {
+            return yugen_object(tx, network, &ctx);
+        };
+        let txid = tx.hash();
+        if let (Some(h), true) = (height, best) {
+            if let Ok(zakura_state::ReadResponse::YugenBlockRecord(Some(record))) = self
+                .read_state
+                .clone()
+                .oneshot(zakura_state::ReadRequest::YugenBlockRecord(h))
+                .await
+            {
+                ctx.mask = record
+                    .masks
+                    .iter()
+                    .find(|(id, _)| *id == txid.0)
+                    .map(|(_, m)| m.clone());
+            }
+            // As yugen_getblockdata reads it (kogany-rpc `block_data`).
+            let branch_id = NetworkUpgrade::current(network, h)
+                .branch_id_on(network)
+                .map(u32::from)
+                .unwrap_or_default();
+            let network_byte = match network.kind() {
+                zakura_chain::parameters::NetworkKind::Mainnet => 0,
+                zakura_chain::parameters::NetworkKind::Regtest => 2,
+                zakura_chain::parameters::NetworkKind::Testnet => 1,
+            };
+            ctx.statement = kogany_yugen::verify::bundle::bundle_views(
+                &bundle,
+                branch_id,
+                network_byte,
+                h.0,
+                activation.unwrap_or(0),
+                0,
+            )
+            .ok()
+            .map(|(_, stmt)| hex::encode(stmt));
+        }
+        let read_block = match (block, height, best) {
+            (None, Some(h), true) => match self
+                .read_state
+                .clone()
+                .oneshot(zakura_state::ReadRequest::Block(h.into()))
+                .await
+            {
+                Ok(zakura_state::ReadResponse::Block(b)) => b,
+                _ => None,
+            },
+            _ => None,
+        };
+        let block = block.or(read_block.as_deref());
+        ctx.proofs = block
+            .and_then(|b| {
+                b.yugen_proofs
+                    .entries
+                    .iter()
+                    .find(|e| e.txid == txid)
+                    .map(|e| e.proofs.clone())
+            })
+            .or_else(|| zakura_consensus::transaction::yugen_mempool::proofs(&txid))
+            .filter(|p| p.len() == 2)
+            .map(|p| (p[0].len(), p[1].len()));
+        let wanted: HashSet<transaction::Hash> = bundle
+            .records
+            .iter()
+            .flat_map(|r| r.vin.iter().map(|i| transaction::Hash(i.prevout.txid)))
+            .collect();
+        if !wanted.is_empty() {
+            let parents = types::ycash_inputs::read_parents(self.read_state.clone(), wanted).await;
+            for r in &bundle.records {
+                for i in &r.vin {
+                    let parent = parents
+                        .get(&transaction::Hash(i.prevout.txid))
+                        .cloned()
+                        .flatten();
+                    if let Some(out) = parent
+                        .as_deref()
+                        .and_then(|p| types::ycash_inputs::spent_output(p, i.prevout.index))
+                    {
+                        ctx.coins.insert(
+                            (i.prevout.txid, i.prevout.index),
+                            (
+                                types::ycash_inputs::spent_output_address(network, out),
+                                u64::from(out.value),
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        yugen_object(tx, network, &ctx)
+    }
+
     /// A verbose `getrawtransaction` answer; under `ycash`, with ycashd's insight input fields
     /// where this node names them ([`Self::ycash_name_inputs`]).
     async fn raw_transaction_object(&self, object: TransactionObject) -> GetRawTransactionResponse {
@@ -1553,6 +1674,23 @@ where
                 .any(|input| matches!(input, types::transaction::Input::NonCoinbase { .. }));
             if has_spends && self.ycash_inputs_named().await {
                 self.ycash_name_inputs(vec![&mut object]).await;
+            }
+            object
+        };
+        // kogany (Yugen, beta6): the `yugen` object with what the node knows.
+        #[cfg(feature = "yugen")]
+        let object = {
+            let mut object = object;
+            if object.yugen.is_some() {
+                use zakura_chain::serialization::ZcashDeserialize;
+                if let Ok(tx) = Transaction::zcash_deserialize(object.hex.as_ref()) {
+                    let best = object.in_active_chain != Some(false)
+                        && object.height.is_some_and(|h| h >= 0);
+                    let height = object.height.filter(|h| *h >= 0).map(|h| Height(h as u32));
+                    if object.block_hash.is_none() || best {
+                        object.yugen = self.ycash_yugen_object(&tx, height, best, None).await;
+                    }
+                }
             }
             object
         };
@@ -3087,6 +3225,24 @@ where
                         })
                         .collect();
                     self.ycash_name_inputs(objects).await;
+                }
+                tx
+            };
+
+            // kogany (Yugen, beta6): each Yugen transaction's `yugen` object, with what the node knows.
+            #[cfg(feature = "yugen")]
+            let tx = {
+                let mut tx = tx;
+                if let Some(block) = &ycash_block {
+                    for (object, t) in tx.iter_mut().zip(block.transactions.iter()) {
+                        if let GetBlockTransaction::Object(object) = object {
+                            if t.is_yugen() {
+                                object.yugen = self
+                                    .ycash_yugen_object(t, Some(height), true, Some(block))
+                                    .await;
+                            }
+                        }
+                    }
                 }
                 tx
             };
