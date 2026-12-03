@@ -20,6 +20,7 @@ use zakura_chain::{
     transparent::Script,
 };
 
+use kogany_yugen::yugen_ref::bundle::Bundle;
 use kogany_yugen::yugen_ref::transfer::{
     Transfer, FLAG_CANARY_ANY, FLAG_PKG1, FLAG_PKG1_MEMO, FLAG_PKG2, FLAG_PKG2_MEMO, FLAG_SCHEME2,
 };
@@ -122,10 +123,33 @@ pub fn yugen_object(tx: &Transaction, network: &Network, ctx: &YugenContext) -> 
         return Some(Value::Object(o));
     }
 
-    let bundle = match kogany_yugen::bundle::decode(b) {
-        Ok(bundle) => bundle,
-        Err(e) => return Some(invalid(&format!("{e:?}"), b.len())),
+    match kogany_yugen::bundle::decode(b) {
+        Ok(bundle) => bundle_object(tx, network, &bundle, ctx),
+        Err(e) => Some(invalid(&format!("{e:?}"), b.len())),
+    }
+}
+
+/// The `yugen` object of a bundle transaction `tx` whose field decodes to `bundle` (the RPCs pass
+/// the bundle they decoded for the context, so it is decoded once).
+pub fn bundle_object(
+    tx: &Transaction,
+    network: &Network,
+    bundle: &Bundle,
+    ctx: &YugenContext,
+) -> Option<Value> {
+    let field = tx.yugen()?;
+    let b = &field.transfer;
+    let tx_bytes = tx.zcash_serialized_size();
+    let n = b.len();
+    let po = 2 + 129 * bundle.anchors.len();
+    let (Some(payees), Some(ha_start), Some(hb_start)) = (
+        b.get(po..po + 2).map(|p| u16::from_le_bytes([p[0], p[1]])),
+        n.checked_sub(64),
+        n.checked_sub(32),
+    ) else {
+        return Some(invalid("bundle-encoding", n));
     };
+    let mut o = Map::new();
     let mask = ctx
         .mask
         .as_ref()
@@ -134,10 +158,6 @@ pub fn yugen_object(tx: &Transaction, network: &Network, ctx: &YugenContext) -> 
     o.insert("field_bytes".into(), json!(b.len()));
     o.insert("statement".into(), json!(mask.and(ctx.statement.clone())));
     o.insert("anchors".into(), json!(bundle.anchors.len()));
-    let po = 2 + 129 * bundle.anchors.len();
-    let payees = b
-        .get(po..po + 2)
-        .map_or(0, |p| u16::from_le_bytes([p[0], p[1]]));
     o.insert("payees".into(), json!(payees));
     o.insert("transfers".into(), json!(bundle.records.len()));
     let (mut fee, mut skipped, mut applied_n) = (0u64, 0u64, 0usize);
@@ -189,14 +209,13 @@ pub fn yugen_object(tx: &Transaction, network: &Network, ctx: &YugenContext) -> 
     o.insert("applied".into(), json!(mask.map(|_| applied_n)));
     o.insert("fee_zat".into(), json!(fee));
     o.insert("skipped_fee_zat".into(), json!(mask.map(|_| skipped)));
-    let n = b.len();
     o.insert(
         "proof_hash_a".into(),
-        json!(hex::encode(b.get(n - 64..n - 32).unwrap_or_default())),
+        json!(hex::encode(b.get(ha_start..hb_start).unwrap_or_default())),
     );
     o.insert(
         "proof_hash_b".into(),
-        json!(hex::encode(b.get(n - 32..).unwrap_or_default())),
+        json!(hex::encode(b.get(hb_start..).unwrap_or_default())),
     );
     o.insert("proof_a_bytes".into(), json!(ctx.proofs.map(|p| p.0)));
     o.insert("proof_b_bytes".into(), json!(ctx.proofs.map(|p| p.1)));
@@ -214,73 +233,99 @@ mod tests {
     use super::*;
     use zakura_chain::serialization::ZcashDeserialize;
 
-    /// The shared vector (ycash6 `src/test/data/yugen_rpc_decode.json`, byte-identical): the
-    /// bytes-only `yugen` object of each transaction, as `decoderawtransaction` writes it on
-    /// ycashd and as the explorer's decoder reads it.
-    #[test]
-    fn yugen_rpc_decode_vector() {
+    /// The Yugen branch id the yv vectors sign for.
+    const BRANCH_ID: u32 = 1_497_845_296;
+
+    fn cases() -> Vec<Value> {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../testdata/yugen/rpc/yugen_rpc_decode.json");
-        let text = std::fs::read_to_string(path).expect("vector file");
-        let cases: Vec<Value> = serde_json::from_str(&text).expect("vector json");
-        assert!(cases.len() >= 6);
+        serde_json::from_str(&std::fs::read_to_string(path).expect("vector file")).expect("json")
+    }
+
+    fn context(c: &Value) -> YugenContext {
+        let mut ctx = YugenContext::default();
+        let Some(x) = c.get("context") else {
+            return ctx;
+        };
+        let n = |v: &Value| u32::try_from(v.as_u64().expect("number")).expect("u32");
+        ctx.anchors = Some((n(&x["activation"]), n(&x["at"])));
+        ctx.mask = x["mask"]
+            .as_array()
+            .map(|m| m.iter().map(|b| b.as_bool().expect("bool")).collect());
+        ctx.statement = x["statement"].as_str().map(str::to_owned);
+        ctx.proofs = x["proofs"].as_array().map(|p| {
+            (
+                p[0].as_u64().expect("size") as usize,
+                p[1].as_u64().expect("size") as usize,
+            )
+        });
+        for coin in x["coins"].as_array().into_iter().flatten() {
+            let mut txid: [u8; 32] = hex::decode(coin["txid"].as_str().expect("txid"))
+                .expect("hex")
+                .try_into()
+                .expect("32 bytes");
+            txid.reverse();
+            ctx.coins.insert(
+                (txid, n(&coin["vout"])),
+                (
+                    coin["address"].as_str().map(str::to_owned),
+                    coin["value_zat"].as_u64().expect("value"),
+                ),
+            );
+        }
+        ctx
+    }
+
+    /// The shared vector (ycash6 `src/test/data/yugen_rpc_decode.json`, byte-identical): each
+    /// transaction's object from its bytes and, where a case has one, a context (a mined bundle with
+    /// a partial applied mask, its statement, proofs and a deposited coin; a mined leaf), as
+    /// ycashd's `YugenTxToJSONCore` writes it and as the explorer's decoder reads it. An invalid
+    /// field's `reason` is each node's own text, so only its kind and size are compared.
+    #[test]
+    fn yugen_rpc_decode_vector() {
+        let cases = cases();
+        assert!(cases.len() >= 9);
+        let network = Network::new_regtest(Default::default());
         for case in cases {
             let name = case["name"].as_str().expect("name");
             assert_eq!(case["network"], "regtest");
             let bytes = hex::decode(case["hex"].as_str().expect("hex")).expect("hex");
             let tx = Transaction::zcash_deserialize(&*bytes).expect("transaction");
-            let got = yugen_object(
-                &tx,
-                &Network::new_regtest(Default::default()),
-                &YugenContext::default(),
-            )
-            .expect("a Yugen transaction");
+            let got = yugen_object(&tx, &network, &context(&case)).expect("a Yugen transaction");
+            if case["yugen"]["kind"] == "invalid" {
+                assert_eq!(got["kind"], "invalid", "{name}");
+                assert_eq!(got["field_bytes"], case["yugen"]["field_bytes"], "{name}");
+                continue;
+            }
             assert_eq!(got, case["yugen"], "{name}");
         }
     }
 
-    /// What the node adds: anchors resolve at the given height; a bundle's mask, statement,
-    /// proofs and coins appear only with them.
+    /// The mined bundle's statement in the vector is the one this node computes for it at the
+    /// context's height (bundle_views, mode 0, as yugen_getblockdata): the mask does not enter it.
     #[test]
-    fn yugen_rpc_context_fields() {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../testdata/yugen/rpc/yugen_rpc_decode.json");
-        let cases: Vec<Value> =
-            serde_json::from_str(&std::fs::read_to_string(path).expect("vector file"))
-                .expect("json");
-        let case = cases
-            .iter()
-            .find(|c| c["name"] == "bundle-records")
-            .expect("bundle-records");
+    fn yugen_rpc_vector_statement() {
+        let case = cases()
+            .into_iter()
+            .find(|c| c["name"] == "bundle-records-mined-partial")
+            .expect("case");
         let bytes = hex::decode(case["hex"].as_str().expect("hex")).expect("hex");
         let tx = Transaction::zcash_deserialize(&*bytes).expect("transaction");
-        let field = tx.yugen().expect("yugen");
-        let bundle = kogany_yugen::bundle::decode(&field.transfer).expect("bundle");
-        let input = &bundle.records[0].vin[0];
-        let mut ctx = YugenContext {
-            anchors: Some((32, 40)),
-            mask: Some(vec![true, false, true]),
-            statement: Some("ab".repeat(32)),
-            proofs: Some((10, 20)),
-            ..Default::default()
-        };
-        ctx.coins.insert(
-            (input.prevout.txid, input.prevout.index),
-            (Some("smEFyZoVtj2ZGQSNjStpdCPMbWC25HKtnCH".into()), 7),
-        );
-        let got =
-            yugen_object(&tx, &Network::new_regtest(Default::default()), &ctx).expect("yugen");
-        assert_eq!(got["applied"], 2);
-        assert_eq!(got["skipped_fee_zat"], 100000);
-        assert_eq!(got["fee_zat"], 200000);
-        assert_eq!(got["statement"], "ab".repeat(32));
-        assert_eq!(got["weight"], bytes.len() + 30);
-        assert_eq!(got["records"][1]["applied"], false);
-        assert_eq!(got["records"][0]["inputs"][0]["value_zat"], 7);
-        let slot = got["records"][0]["anchor_slot"].as_u64().expect("slot") as u8;
+        let bundle =
+            kogany_yugen::bundle::decode(&tx.yugen().expect("yugen").transfer).expect("bundle");
+        let x = &case["context"];
+        let (_, stmt) = kogany_yugen::verify::bundle::bundle_views(
+            &bundle,
+            BRANCH_ID,
+            2,
+            x["at"].as_u64().expect("at") as u32,
+            x["activation"].as_u64().expect("act") as u32,
+            0,
+        )
+        .expect("views");
         assert_eq!(
-            got["records"][0]["anchor_height"],
-            json!(kogany_yugen::envelope::resolve_anchor(slot, 40, 32))
+            hex::encode(stmt),
+            x["statement"].as_str().expect("statement")
         );
     }
 }

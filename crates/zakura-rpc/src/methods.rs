@@ -1586,7 +1586,9 @@ where
                     .find(|(id, _)| *id == txid.0)
                     .map(|(_, m)| m.clone());
             }
-            // As yugen_getblockdata reads it (kogany-rpc `block_data`).
+            // As yugen_getblockdata reads it (kogany-rpc `block_data`). The statement does not depend
+            // on the applied mask: the verifier computes bstmt (mode 0, as ycashd's helper) before it
+            // applies the mask, which only decides the pay (verify::bundle::check).
             let branch_id = NetworkUpgrade::current(network, h)
                 .branch_id_on(network)
                 .map(u32::from)
@@ -1607,6 +1609,8 @@ where
             .ok()
             .map(|(_, stmt)| hex::encode(stmt));
         }
+        // The proofs' sizes: a mined bundle's from its block's sidecar (read once, only when the
+        // caller has no block), a pooled one's from the mempool's store; never copied.
         let read_block = match (block, height, best) {
             (None, Some(h), true) => match self
                 .read_state
@@ -1626,11 +1630,12 @@ where
                     .entries
                     .iter()
                     .find(|e| e.txid == txid)
-                    .map(|e| e.proofs.clone())
+                    .and_then(|e| match e.proofs.as_slice() {
+                        [a, p] => Some((a.len(), p.len())),
+                        _ => None,
+                    })
             })
-            .or_else(|| zakura_consensus::transaction::yugen_mempool::proofs(&txid))
-            .filter(|p| p.len() == 2)
-            .map(|p| (p[0].len(), p[1].len()));
+            .or_else(|| zakura_consensus::transaction::yugen_mempool::proof_sizes(&txid));
         let wanted: HashSet<transaction::Hash> = bundle
             .records
             .iter()
@@ -1659,7 +1664,7 @@ where
                 }
             }
         }
-        yugen_object(tx, network, &ctx)
+        types::ycash_yugen::bundle_object(tx, network, &bundle, &ctx)
     }
 
     /// A verbose `getrawtransaction` answer; under `ycash`, with ycashd's insight input fields
@@ -1686,9 +1691,16 @@ where
                 if let Ok(tx) = Transaction::zcash_deserialize(object.hex.as_ref()) {
                     let best = object.in_active_chain != Some(false)
                         && object.height.is_some_and(|h| h >= 0);
-                    let height = object.height.filter(|h| *h >= 0).map(|h| Height(h as u32));
-                    if object.block_hash.is_none() || best {
+                    if best || object.block_hash.is_none() {
+                        let height = object.height.filter(|h| *h >= 0).map(|h| Height(h as u32));
                         object.yugen = self.ycash_yugen_object(&tx, height, best, None).await;
+                    } else if let Some(hash) = object.block_hash {
+                        // A side-chain block: anchors at its height, its sidecar; no mask.
+                        if let Some((block, h)) = self.ycash_off_chain_block(hash).await {
+                            object.yugen = self
+                                .ycash_yugen_object(&tx, Some(h), false, Some(&block))
+                                .await;
+                        }
                     }
                 }
             }
@@ -2992,6 +3004,22 @@ where
                             }
                         })
                         .collect();
+                    // kogany (Yugen, beta6): a side-chain block's Yugen transactions, anchors at its
+                    // height and its sidecar, no applied mask.
+                    #[cfg(feature = "yugen")]
+                    let tx = {
+                        let mut tx = tx;
+                        for (object, t) in tx.iter_mut().zip(block.transactions.iter()) {
+                            if let GetBlockTransaction::Object(object) = object {
+                                if t.is_yugen() {
+                                    object.yugen = self
+                                        .ycash_yugen_object(t, Some(height), false, Some(&block))
+                                        .await;
+                                }
+                            }
+                        }
+                        tx
+                    };
                     return Ok(GetBlockResponse::Object(Box::new(BlockObject {
                         hash,
                         confirmations,
@@ -3238,7 +3266,12 @@ where
                         if let GetBlockTransaction::Object(object) = object {
                             if t.is_yugen() {
                                 object.yugen = self
-                                    .ycash_yugen_object(t, Some(height), true, Some(block))
+                                    .ycash_yugen_object(
+                                        t,
+                                        Some(height),
+                                        confirmations >= 0,
+                                        Some(block),
+                                    )
                                     .await;
                             }
                         }

@@ -114,6 +114,15 @@ pub fn put_proofs(txid: transaction::Hash, proofs: Vec<Vec<u8>>) {
     with_policy(|p| p.proofs.put(txid, proofs));
 }
 
+/// The sizes of a bundle's two proofs the mempool holds, without copying them (ycashd
+/// `GetProofSizes`; the RPCs' `yugen` object).
+pub fn proof_sizes(txid: &transaction::Hash) -> Option<(usize, usize)> {
+    with_policy(|p| match p.proofs.get(txid).map(Vec::as_slice) {
+        Some([a, b]) => Some((a.len(), b.len())),
+        _ => None,
+    })
+}
+
 /// A bundle's proofs the mempool holds (ycashd `GetProofs`).
 pub fn proofs(txid: &transaction::Hash) -> Option<Vec<Vec<u8>>> {
     with_policy(|p| p.proofs.get(txid).cloned())
