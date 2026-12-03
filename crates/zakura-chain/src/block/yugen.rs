@@ -145,3 +145,104 @@ impl ZcashSerialize for YugenSidecar {
         Ok(())
     }
 }
+
+/// kogany (Yugen, ycash6 doc/yugen-node.md N-D19): the most bytes of one bundle proof (spec
+/// §16.2 W1, yugen-ref `PROOF_BYTES_MAX`; zakura-consensus tests that the two agree).
+pub const RELAY_PROOF_BYTES_MAX: usize = 1_835_008;
+
+/// Are these a bundle's relayed root proofs as a `tx` message may carry them: two proofs of 1 to
+/// [`RELAY_PROOF_BYTES_MAX`] bytes (ycashd `yugen::RelayProofsWellFormed`)?
+pub fn relay_proofs_well_formed(proofs: &[Vec<u8>]) -> bool {
+    proofs.len() == 2
+        && proofs
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= RELAY_PROOF_BYTES_MAX)
+}
+
+/// Reads a bundle's relayed root proofs from the bytes left after the transaction of a `tx`
+/// message: `CompactSize(n)`, then `n` CompactSize-prefixed byte strings (ycashd's
+/// `std::vector<std::vector<unsigned char>>`). `None` if no bytes are left; `Some(Err)` if they do
+/// not read as two well-formed proofs.
+pub fn read_relay_proofs(rest: &mut &[u8]) -> Option<Result<Vec<Vec<u8>>, SerializationError>> {
+    if rest.is_empty() {
+        return None;
+    }
+    let mut reader = ZcashReader::from_slice(rest);
+    let read = (|| {
+        let n = read_bounded_count(&mut reader, 1)?;
+        let mut proofs = Vec::with_capacity(n);
+        for _ in 0..n {
+            let len = read_bounded_count(&mut reader, 1)?;
+            let mut proof = vec![0u8; len];
+            reader.read_exact(&mut proof)?;
+            proofs.push(proof);
+        }
+        Ok(proofs)
+    })();
+    Some(read.and_then(|proofs| {
+        if relay_proofs_well_formed(&proofs) {
+            Ok(proofs)
+        } else {
+            Err(SerializationError::Parse(
+                "relayed Yugen bundle proofs are not two proofs of 1 to PROOF_BYTES_MAX bytes",
+            ))
+        }
+    }))
+}
+
+/// Writes a bundle's relayed root proofs after its transaction (the inverse of
+/// [`read_relay_proofs`]).
+pub fn write_relay_proofs<W: io::Write + ?Sized>(
+    proofs: &[Vec<u8>],
+    writer: &mut W,
+) -> Result<(), io::Error> {
+    CompactSize64::from(u64::try_from(proofs.len()).unwrap_or(u64::MAX)).zcash_serialize(writer)?;
+    for proof in proofs {
+        CompactSize64::from(u64::try_from(proof.len()).unwrap_or(u64::MAX))
+            .zcash_serialize(writer)?;
+        writer.write_all(proof)?;
+    }
+    Ok(())
+}
+
+/// The bytes [`write_relay_proofs`] writes.
+pub fn relay_proofs_len(proofs: &[Vec<u8>]) -> usize {
+    fn compact(n: usize) -> usize {
+        match n {
+            0..=0xfc => 1,
+            0xfd..=0xffff => 3,
+            0x10000..=0xffff_ffff => 5,
+            _ => 9,
+        }
+    }
+    compact(proofs.len())
+        + proofs
+            .iter()
+            .map(|p| compact(p.len()) + p.len())
+            .sum::<usize>()
+}
+
+#[cfg(test)]
+mod relay_proofs_tests {
+    use super::*;
+
+    #[test]
+    fn relay_proofs_round_trip_and_refusals() {
+        let proofs = vec![vec![1u8; 300], vec![2u8; 70_000]];
+        let mut bytes = Vec::new();
+        write_relay_proofs(&proofs, &mut bytes).unwrap();
+        assert_eq!(bytes.len(), relay_proofs_len(&proofs));
+        let mut rest = bytes.as_slice();
+        assert_eq!(read_relay_proofs(&mut rest).unwrap().unwrap(), proofs);
+        assert!(read_relay_proofs(&mut &[][..]).is_none());
+        // One proof, an empty proof, a truncated proof: refused.
+        for bad in [vec![vec![1u8]], vec![vec![1u8], vec![]]] {
+            let mut b = Vec::new();
+            write_relay_proofs(&bad, &mut b).unwrap();
+            assert!(read_relay_proofs(&mut b.as_slice()).unwrap().is_err());
+        }
+        assert!(read_relay_proofs(&mut &bytes[..bytes.len() - 1])
+            .unwrap()
+            .is_err());
+    }
+}

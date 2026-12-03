@@ -108,3 +108,91 @@ async fn a_w3_sized_block_message_fits_the_ycash_limit() {
     assert_eq!(*back, big);
     assert_eq!(back.hash(), block.hash(), "the sidecar is not in the hash");
 }
+
+/// Frames `body` as a regtest `tx` message.
+#[cfg(feature = "yugen")]
+fn frame_tx(body: &[u8]) -> BytesMut {
+    let network = Network::new_regtest(Default::default());
+    let mut bytes = BytesMut::new();
+    bytes.extend_from_slice(&network.magic().0);
+    bytes.extend_from_slice(b"tx\0\0\0\0\0\0\0\0\0\0");
+    bytes.extend_from_slice(&u32::try_from(body.len()).expect("small").to_le_bytes());
+    bytes.extend_from_slice(&sha256d::Checksum::from(body).0);
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+/// ycash6 doc/yugen-node.md N-D19: a `tx` message of a Yugen bundle carries its two root proofs
+/// after the transaction (`CompactSize(2)`, then each proof CompactSize-prefixed), written and read
+/// as ycashd writes and reads them; a leaf's or the bytes' absence leave the transaction alone,
+/// and bytes that do not read as two proofs are ignored.
+#[cfg(feature = "yugen")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tx_messages_carry_a_bundles_proofs_as_ycashd() {
+    use zakura_chain::{block::yugen::write_relay_proofs, transaction::UnminedTx};
+    let _init_guard = zakura_test::init();
+    let (_, body) = vector_blocks()
+        .into_iter()
+        .find(|(name, _)| name == "block-leaves-and-bundles")
+        .expect("the vector with bundles");
+    let mut codec = full_codec();
+    let Some(Message::Block(block)) = codec.decode(&mut frame(&body)).expect("decodes") else {
+        panic!("a block message");
+    };
+    let bundle = block
+        .transactions
+        .iter()
+        .find(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+        .expect("a bundle")
+        .clone();
+    let tx_bytes = bundle.zcash_serialize_to_vec().expect("serializes");
+    let proofs = vec![vec![7u8; 1500], vec![9u8; 900_000]];
+    let mut with = tx_bytes.clone();
+    write_relay_proofs(&proofs, &mut with).expect("writes");
+
+    // Read: the proofs come with the transaction.
+    let Some(Message::Tx(read)) = codec.decode(&mut frame_tx(&with)).expect("decodes") else {
+        panic!("a tx message");
+    };
+    assert_eq!(read.transaction().as_ref(), bundle.as_ref());
+    assert_eq!(
+        read.yugen_bundle_proofs().map(|p| p.as_ref().clone()),
+        Some(proofs.clone())
+    );
+
+    // Written: byte for byte what ycashd's PushYugenTx writes.
+    let mut out = BytesMut::new();
+    codec.encode(Message::Tx(read), &mut out).expect("encodes");
+    assert_eq!(&out[24..], with.as_slice());
+
+    // No trailing bytes: the transaction alone, written alone.
+    let Some(Message::Tx(alone)) = codec.decode(&mut frame_tx(&tx_bytes)).expect("decodes") else {
+        panic!("a tx message");
+    };
+    assert!(alone.yugen_bundle_proofs().is_none());
+    let mut out = BytesMut::new();
+    codec.encode(Message::Tx(alone), &mut out).expect("encodes");
+    assert_eq!(&out[24..], tx_bytes.as_slice());
+
+    // A leaf never writes proofs it was given.
+    if let Some(leaf) = block
+        .transactions
+        .iter()
+        .find(|tx| tx.yugen().is_some_and(|f| !f.is_bundle()))
+    {
+        let leaf_bytes = leaf.zcash_serialize_to_vec().expect("serializes");
+        let tx =
+            UnminedTx::from(leaf.clone()).with_yugen_bundle_proofs(Some(Arc::new(proofs.clone())));
+        let mut out = BytesMut::new();
+        codec.encode(Message::Tx(tx), &mut out).expect("encodes");
+        assert_eq!(&out[24..], leaf_bytes.as_slice());
+    }
+
+    // One proof only: ignored, the transaction alone (as ycashd).
+    let mut bad = tx_bytes.clone();
+    write_relay_proofs(&proofs[..1], &mut bad).expect("writes");
+    let Some(Message::Tx(ignored)) = codec.decode(&mut frame_tx(&bad)).expect("decodes") else {
+        panic!("a tx message");
+    };
+    assert!(ignored.yugen_bundle_proofs().is_none());
+}

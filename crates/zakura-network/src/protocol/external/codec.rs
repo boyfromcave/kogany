@@ -350,7 +350,20 @@ impl Codec {
             Message::GetData(hashes) => hashes.zcash_serialize(writer)?,
             #[cfg(not(feature = "ycash"))]
             Message::NotFound(hashes) => hashes.zcash_serialize(writer)?,
-            Message::Tx(transaction) => transaction.transaction().zcash_serialize(writer)?,
+            Message::Tx(transaction) => {
+                transaction.transaction().zcash_serialize(writer)?;
+                // kogany (Yugen, ycash6 N-D19): a bundle's root proofs follow it.
+                #[cfg(feature = "yugen")]
+                if let Some(proofs) = transaction.yugen_bundle_proofs() {
+                    if transaction
+                        .transaction()
+                        .yugen()
+                        .is_some_and(|f| f.is_bundle())
+                    {
+                        zakura_chain::block::yugen::write_relay_proofs(proofs, writer)?;
+                    }
+                }
+            }
             Message::Mempool => { /* Empty payload -- no-op */ }
         }
         Ok(())
@@ -824,7 +837,22 @@ impl Codec {
 
     fn read_tx(&self, reader: &mut &[u8]) -> Result<Message, Error> {
         let result = self.deserialize_transaction_spawning(reader);
-        let transaction = result?.into();
+        #[allow(unused_mut)]
+        let mut transaction: zakura_chain::transaction::UnminedTx = result?.into();
+
+        // kogany (Yugen, ycash6 N-D19): a bundle's root proofs may follow it. Bytes that do not
+        // read as two proofs are ignored, as ycashd ignores them (and a block's sidecar).
+        #[cfg(feature = "yugen")]
+        if transaction
+            .transaction()
+            .yugen()
+            .is_some_and(|f| f.is_bundle())
+        {
+            if let Some(Ok(proofs)) = zakura_chain::block::yugen::read_relay_proofs(reader) {
+                transaction =
+                    transaction.with_yugen_bundle_proofs(Some(std::sync::Arc::new(proofs)));
+            }
+        }
 
         #[cfg(test)]
         self.panic_at_body_decode_point(BodyDecodePanic::AfterTransactionConversion);
