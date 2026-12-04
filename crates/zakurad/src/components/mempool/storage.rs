@@ -282,6 +282,11 @@ pub struct Storage {
     /// The Ycash policy that depends on the configuration and the network (kogany W1-Y9).
     #[cfg(feature = "ycash")]
     ycash: ycash_policy::Policy,
+
+    /// kogany (Yugen, mempool policy): the leaf byte cap (`yugen.leaf_pool_bytes`, ycashd
+    /// `-yugenleafpoolbytes`; 0: no cap).
+    #[cfg(feature = "yugen")]
+    yugen_leaf_pool_bytes: u64,
 }
 
 impl Drop for Storage {
@@ -319,6 +324,8 @@ impl Storage {
                 .unwrap_or(config::DEFAULT_MAX_DATACARRIER_BYTES),
             #[cfg(feature = "ycash")]
             ycash: ycash_policy::Policy::new(config, None),
+            #[cfg(feature = "yugen")]
+            yugen_leaf_pool_bytes: zakura_consensus::yugen_leaf_pool_bytes(),
             verified: Default::default(),
             pending_outputs: Default::default(),
             tip_rejected_exact: Default::default(),
@@ -592,6 +599,26 @@ impl Storage {
         // Check that the transaction is standard.
         if let Err(error) = self.reject_if_non_standard_tx(&tx) {
             return (Err(error), HashSet::new());
+        }
+
+        // kogany (Yugen, mempool policy, lead architect 2026-12-04): the pooled leaves' bytes are
+        // capped (ycashd `CheckLeafPoolCap`); bundles are not counted. A capacity refusal is not
+        // cached, so the leaf is taken when sent again once there is room.
+        #[cfg(feature = "yugen")]
+        if verified_set::is_yugen_leaf(&tx)
+            && kogany_yugen::relay::leaf_pool_full(
+                self.verified.yugen_leaf_bytes(),
+                tx.transaction.size() as u64,
+                self.yugen_leaf_pool_bytes,
+            )
+        {
+            tracing::debug!(
+                ?tx_id,
+                leaf_bytes = self.verified.yugen_leaf_bytes(),
+                cap = self.yugen_leaf_pool_bytes,
+                "Yugen leaf refused: leaf pool full",
+            );
+            return (Err(MempoolError::YugenLeafPoolFull), HashSet::new());
         }
 
         // kogany (Yugen M5, Y9): the Yugen conflicts, and the pooled leaves a bundle supersedes.
@@ -966,6 +993,19 @@ impl Storage {
     /// and adds extra fields from the transaction verifier result.
     pub fn transactions(&self) -> &HashMap<transaction::Hash, VerifiedUnminedTx> {
         self.verified.transactions()
+    }
+
+    /// kogany (Yugen, mempool policy): the serialized size of the pooled Yugen leaves.
+    #[cfg(feature = "yugen")]
+    pub fn yugen_leaf_bytes(&self) -> u64 {
+        self.verified.yugen_leaf_bytes()
+    }
+
+    /// kogany (Yugen, mempool policy): a handle on [`Self::yugen_leaf_bytes`] for the download
+    /// task's early check, valid for this storage's life.
+    #[cfg(feature = "yugen")]
+    pub fn yugen_leaf_bytes_handle(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.verified.yugen_leaf_bytes_handle()
     }
 
     /// kogany (Yugen M5, Y9): ycashd's `YugenRelayDepth` of a verified transaction.

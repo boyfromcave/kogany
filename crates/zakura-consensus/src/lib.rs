@@ -57,7 +57,8 @@ pub use checkpoint::CheckpointVerifier;
 /// kogany (Yugen M5, plan §2.12): the node's `[yugen]` configuration section.
 #[cfg(feature = "yugen")]
 pub use block::yugen::{
-    configure as configure_yugen, peer_verify_rate as yugen_peer_verify_rate, YugenConfig,
+    configure as configure_yugen, leaf_pool_bytes as yugen_leaf_pool_bytes,
+    peer_verify_rate as yugen_peer_verify_rate, YugenConfig,
 };
 pub use block::{
     subsidy::funding_stream_address, PreparedCandidateSource, Request, VerifyBlockError,

@@ -112,6 +112,9 @@ pub struct YugenConfig {
     /// Yugen transactions from peers judged per minute at most, shared fairly between peers
     /// (`-yugenpeerverifyrate`; 0: no limit).
     pub peer_verify_rate: i64,
+    /// Bytes of leaf transactions (transfers and deposits; bundles are not counted) the mempool
+    /// holds at most (`-yugenleafpoolbytes`; 0: no cap). Mempool policy.
+    pub leaf_pool_bytes: u64,
     /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
     pub test_stub_proofs: bool,
     /// Regtest only, for tests: the next this many blocks at or above Yugen's activation find
@@ -127,6 +130,7 @@ impl Default for YugenConfig {
             verify_timeout: kogany_yugen::verify::DEFAULT_VERIFY_TIMEOUT.as_secs(),
             mempool_verify_timeout: kogany_yugen::verify::DEFAULT_MEMPOOL_VERIFY_TIMEOUT.as_secs(),
             peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
+            leaf_pool_bytes: kogany_yugen::relay::DEFAULT_LEAF_POOL_BYTES,
             test_stub_proofs: false,
             test_connect_faults: 0,
         }
@@ -146,6 +150,7 @@ pub(crate) struct NodeYugen {
     pub(crate) verifiers: Config,
     pub(crate) stub_proofs: bool,
     pub(crate) peer_verify_rate: i64,
+    pub(crate) leaf_pool_bytes: u64,
 }
 
 static CONFIG: OnceLock<NodeYugen> = OnceLock::new();
@@ -173,6 +178,7 @@ pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxErr
             verifiers,
             stub_proofs: config.test_stub_proofs,
             peer_verify_rate: config.peer_verify_rate,
+            leaf_pool_bytes: config.leaf_pool_bytes,
         })
         .is_ok())
 }
@@ -188,6 +194,7 @@ pub(crate) fn node_config() -> &'static NodeYugen {
             verifiers: Config::new(root),
             stub_proofs: false,
             peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
+            leaf_pool_bytes: kogany_yugen::relay::DEFAULT_LEAF_POOL_BYTES,
         }
     })
 }
@@ -200,6 +207,11 @@ pub(crate) fn stub_proofs() -> bool {
 /// The configured `yugen.peer_verify_rate`.
 pub fn peer_verify_rate() -> i64 {
     node_config().peer_verify_rate
+}
+
+/// The configured `yugen.leaf_pool_bytes` (ycashd `-yugenleafpoolbytes`).
+pub fn leaf_pool_bytes() -> u64 {
+    node_config().leaf_pool_bytes
 }
 
 /// The node's leaf and bundle verifiers and their verified-proof cache (Y5), shared by every

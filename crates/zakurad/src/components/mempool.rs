@@ -833,7 +833,13 @@ impl Mempool {
 
         info!(?tip_height, reason, "activating mempool");
 
-        let tx_downloads = Box::pin(TxDownloads::new(
+        #[cfg(not(feature = "ycash"))]
+        let storage = storage::Storage::new(&self.config);
+        // Ycash: the network selects the standardness policy (kogany W1-Y9).
+        #[cfg(feature = "ycash")]
+        let storage =
+            storage::Storage::new_for_network(&self.config, self.chain_tip_change.network());
+        let tx_downloads = TxDownloads::new(
             Timeout::new(self.outbound.clone(), TRANSACTION_DOWNLOAD_TIMEOUT),
             Timeout::new(self.tx_verifier.clone(), TRANSACTION_VERIFY_TIMEOUT),
             self.read_state.clone(),
@@ -841,16 +847,13 @@ impl Mempool {
             self.config.max_transaction_bytes,
             self.peer_cooldowns.clone(),
             self.verification_finished.clone(),
-        ));
+        );
+        // kogany (Yugen, mempool policy): the early leaf cap check reads this storage's leaf bytes.
+        #[cfg(feature = "yugen")]
+        let tx_downloads = tx_downloads.with_yugen_leaf_bytes(storage.yugen_leaf_bytes_handle());
+        let tx_downloads = Box::pin(tx_downloads);
         self.active_state = ActiveState::Enabled {
-            #[cfg(not(feature = "ycash"))]
-            storage: storage::Storage::new(&self.config),
-            // Ycash: the network selects the standardness policy (kogany W1-Y9).
-            #[cfg(feature = "ycash")]
-            storage: storage::Storage::new_for_network(
-                &self.config,
-                self.chain_tip_change.network(),
-            ),
+            storage,
             tx_downloads,
             pending_gossip_tx_ids: HashSet::new(),
             last_seen_tip_hash,

@@ -79,4 +79,11 @@ pub enum MempoolError {
     /// The transaction is non-standard.
     #[error("transaction is non-standard")]
     NonStandardTransaction(#[from] NonStandardTransactionError),
+
+    /// kogany (Yugen, mempool policy): a Yugen leaf over the leaf byte cap
+    /// (`yugen.leaf_pool_bytes`, ycashd `-yugenleafpoolbytes`). Capacity, not a verdict: the
+    /// mempool does not cache it, so the leaf is taken when sent again once there is room.
+    #[cfg(feature = "yugen")]
+    #[error("yugen-leaf-pool-full")]
+    YugenLeafPoolFull,
 }
