@@ -2368,3 +2368,44 @@ fn the_sweep_after_a_block_reads_the_state_after_it() {
         "the spent nullifiers and the filled cap"
     );
 }
+
+/// kogany (beta6.1): the finalized write path keeps every Yugen block's proof sidecar in
+/// `yugen_proofs`, keyed by block hash, and serves it back with the block, so a node re-reads a
+/// finalized Yugen block's proofs from its own database (a rollback into the non-finalized
+/// window, a block served to a peer). A block without a sidecar stores nothing.
+#[test]
+fn the_finalized_write_path_keeps_each_block_proof_sidecar() {
+    use zakura_chain::block::{YugenProofEntry, YugenSidecar};
+
+    let _init_guard = zakura_test::init();
+    let network = network();
+    let fin_dir = TempDir::new().unwrap();
+    let fin = open_db(&network, &fin_dir);
+    let mut stored = 0;
+    for (height, hash, block) in corpus(ACTIVATION - 3, ACTIVATION + 12, 1) {
+        let sidecar = YugenSidecar {
+            entries: block
+                .transactions
+                .iter()
+                .map(|tx| YugenProofEntry {
+                    txid: tx.hash(),
+                    proofs: vec![vec![0xa0 ^ height.0 as u8; 40], vec![0xb0; 41]],
+                })
+                .collect(),
+        };
+        let mut with_proofs = (*block).clone();
+        with_proofs.yugen_proofs = sidecar.clone();
+        write(&fin, &network, &(height, hash, Arc::new(with_proofs)));
+        if height.0 < ACTIVATION || sidecar.is_empty() {
+            assert!(fin.yugen_sidecar(hash).is_empty(), "nothing at {height:?}");
+        } else {
+            assert_eq!(
+                fin.yugen_sidecar(hash),
+                sidecar,
+                "the sidecar at {height:?}"
+            );
+            stored += 1;
+        }
+    }
+    assert!(stored > 0, "the corpus has blocks with sidecars");
+}

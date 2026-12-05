@@ -521,10 +521,17 @@ impl ZakuraDb {
     }
 
     /// The proof sidecar stored with the finalized block `hash` (empty when it has none).
+    ///
+    /// kogany (beta6.1): read as a slice. The sidecar's decoder bounds its counts by the bytes
+    /// left, which a stream reader does not know, so `zcash_deserialize` refused every stored
+    /// sidecar and this returned an empty one: a finalized Yugen block was served, rolled back
+    /// and resurrected without its proofs.
     pub fn yugen_sidecar(&self, hash: block::Hash) -> YugenSidecar {
         self.yugen_cf(YUGEN_PROOFS)
             .zs_get(&raw(hash.0.to_vec()))
-            .and_then(|bytes| YugenSidecar::zcash_deserialize(bytes.raw_bytes().as_slice()).ok())
+            .and_then(|bytes| {
+                YugenSidecar::zcash_deserialize_from_slice(&mut bytes.raw_bytes().as_slice()).ok()
+            })
             .unwrap_or_default()
     }
 
