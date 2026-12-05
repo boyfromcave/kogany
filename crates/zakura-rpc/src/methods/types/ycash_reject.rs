@@ -578,6 +578,13 @@ pub const STORAGE_TEXTS: &[(&str, u16, &str)] = &[
         REJECT_DUPLICATE,
         "bad-yugen-bundle-deposit-in-mempool",
     ),
+    // kogany (Yugen, mempool policy) MempoolError::YugenLeafPoolFull: ycash6 `CheckLeafPoolCap`
+    // (src/yugen/state.cpp), DoS 0.
+    (
+        "yugen-leaf-pool-full",
+        REJECT_INVALID,
+        "yugen-leaf-pool-full",
+    ),
     // MissingOutput: an unconfirmed parent that is not there.
     ("spends missing outputs from", 0, ""),
     // Too many ancestors or a too large package: main.cpp:2178.

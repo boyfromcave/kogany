@@ -101,6 +101,14 @@ fn peer_source_from_queue_source(source: &QueueSource) -> Option<zn::PeerSource>
     }
 }
 
+/// The reject reason of a Yugen leaf over the leaf byte cap.
+fn kogany_yugen_leaf_pool_full() -> &'static str {
+    #[cfg(feature = "yugen")]
+    return kogany_yugen::relay::LEAF_POOL_FULL;
+    #[cfg(not(feature = "yugen"))]
+    "yugen-leaf-pool-full"
+}
+
 /// The reject reason of a Yugen candidate deferred by its peer's back-off or the budget.
 fn kogany_yugen_deferred() -> &'static str {
     #[cfg(feature = "yugen")]
@@ -337,6 +345,12 @@ where
     /// `nYugenRefusedUntil`), shared by the download tasks.
     #[cfg(feature = "yugen")]
     yugen_backoff: Arc<std::sync::Mutex<kogany_yugen::relay::BackoffTable<std::net::IpAddr>>>,
+
+    /// kogany (Yugen, mempool policy): the storage's pooled leaf bytes, read before a leaf is
+    /// verified, so a full leaf pool costs no proof verification (ycashd checks the cap before
+    /// the inputs and proofs). The storage checks again when it inserts.
+    #[cfg(feature = "yugen")]
+    yugen_leaf_bytes: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl<ZN, ZV, ZS> Stream for Downloads<ZN, ZV, ZS>
@@ -491,7 +505,17 @@ where
             deferred: Default::default(),
             #[cfg(feature = "yugen")]
             yugen_backoff: Default::default(),
+            #[cfg(feature = "yugen")]
+            yugen_leaf_bytes: Default::default(),
         }
+    }
+
+    /// kogany (Yugen, mempool policy): reads the pooled leaf bytes from `handle` (the storage's,
+    /// [`super::storage::Storage::yugen_leaf_bytes_handle`]) for the early leaf cap check.
+    #[cfg(feature = "yugen")]
+    pub fn with_yugen_leaf_bytes(mut self, handle: Arc<std::sync::atomic::AtomicU64>) -> Self {
+        self.yugen_leaf_bytes = handle;
+        self
     }
 
     /// Queue a transaction for download (if needed) and verification.
@@ -600,6 +624,8 @@ where
         let peer_cooldowns = self.peer_cooldowns.clone();
         #[cfg(feature = "yugen")]
         let (yugen_state, yugen_backoff) = (self.state.clone(), self.yugen_backoff.clone());
+        #[cfg(feature = "yugen")]
+        let yugen_leaf_bytes = self.yugen_leaf_bytes.clone();
 
         let gossiped_tx_req = gossiped_tx.clone();
         #[cfg(feature = "ycash")]
@@ -729,7 +755,29 @@ where
             });
             #[cfg(not(feature = "yugen"))]
             let yugen_deferred = false;
-            let verified = if yugen_deferred {
+            // kogany (Yugen, mempool policy): a leaf over the leaf byte cap is refused before its
+            // proofs are verified (ycashd `CheckLeafPoolCap` in AcceptToMemoryPool): capacity,
+            // never cached (corruption possible) and no back-off, so it is taken when sent again.
+            #[cfg(feature = "yugen")]
+            let yugen_leaf_full = {
+                let t = tx.transaction();
+                t.is_yugen()
+                    && !t.is_yugen_bundle()
+                    && kogany_yugen::relay::leaf_pool_full(
+                        yugen_leaf_bytes.load(std::sync::atomic::Ordering::Relaxed),
+                        tx.size() as u64,
+                        zakura_consensus::yugen_leaf_pool_bytes(),
+                    )
+            };
+            #[cfg(not(feature = "yugen"))]
+            let yugen_leaf_full = false;
+            let verified = if yugen_leaf_full {
+                Err(BoxError::from(zakura_consensus::error::TransactionError::YugenRejected {
+                    reason: kogany_yugen_leaf_pool_full(),
+                    score: 0,
+                    corruption_possible: true,
+                }))
+            } else if yugen_deferred {
                 Err(BoxError::from(zakura_consensus::error::TransactionError::YugenRejected {
                     reason: kogany_yugen_deferred(),
                     score: 0,

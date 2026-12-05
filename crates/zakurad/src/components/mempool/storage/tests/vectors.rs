@@ -821,3 +821,122 @@ fn a_bundle_refused_for_missing_proofs_is_not_kept() {
         "a local fault is not kept"
     );
 }
+
+/// kogany (Yugen, mempool policy, lead architect 2026-12-04): ycashd's `-yugenleafpoolbytes`
+/// (`yugen.leaf_pool_bytes`). The pooled leaves' bytes are capped; a leaf over the cap is refused
+/// `yugen-leaf-pool-full` and not cached, so it is taken once there is room; bundles are never
+/// counted or refused; the count follows insertions and removals (ycash6
+/// `Yugen.LeafPoolCapCountsLeavesOnly`).
+#[test]
+#[cfg(feature = "yugen")]
+fn the_leaf_pool_cap_counts_leaves_only_and_is_not_cached() {
+    use std::sync::Arc;
+    use zakura_chain::{
+        amount::Amount,
+        serialization::ZcashDeserializeInto,
+        transaction::{Transaction, UnminedTx, VerifiedUnminedTx},
+    };
+
+    let _init_guard = zakura_test::init();
+    let vector = |name: &str| -> Transaction {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let v = doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == name)
+            .expect("the vector exists")
+            .clone();
+        hex::decode(v["encoding"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses")
+    };
+    // Leaves with distinct nullifiers (distinct txids, no pool conflict).
+    let leaf = |k: u8| -> VerifiedUnminedTx {
+        let mut tx = vector("leaf-plain");
+        if let Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut tx
+        {
+            // Both nullifiers (bytes 4..68, §7.1), so neither is shared with another leaf.
+            for b in &mut field.transfer[4..68] {
+                *b ^= k;
+            }
+        }
+        assert!(tx.is_yugen() && !tx.is_yugen_bundle());
+        VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            Amount::try_from(100_000).expect("fee"),
+            0,
+            0,
+            Arc::new(Vec::new()),
+        )
+        .expect("the fee is enough")
+    };
+    let (l1, l2, l3) = (leaf(1), leaf(2), leaf(3));
+    let size = l1.transaction.size() as u64;
+    let bundle_tx = vector("bundle-plain");
+    assert!(bundle_tx.is_yugen_bundle());
+    let bundle = VerifiedUnminedTx::new(
+        UnminedTx::from(bundle_tx),
+        Amount::try_from(100_000).expect("fee"),
+        0,
+        0,
+        Arc::new(Vec::new()),
+    )
+    .expect("the fee is enough");
+
+    let mut storage = Storage::new(&config::Config {
+        tx_cost_limit: u64::MAX,
+        eviction_memory_time: EVICTION_MEMORY_TIME,
+        ..Default::default()
+    });
+    assert_eq!(
+        storage.yugen_leaf_pool_bytes,
+        kogany_yugen::relay::DEFAULT_LEAF_POOL_BYTES
+    );
+    storage.yugen_leaf_pool_bytes = 2 * size;
+    let handle = storage.yugen_leaf_bytes_handle();
+    let id1 = l1.transaction.id();
+    let id3 = l3.transaction.id();
+
+    storage
+        .insert(l1, Vec::new(), None)
+        .expect("the first leaf fits");
+    storage
+        .insert(bundle, Vec::new(), None)
+        .expect("a bundle is not counted");
+    assert_eq!(storage.yugen_leaf_bytes(), size);
+    storage
+        .insert(l2, Vec::new(), None)
+        .expect("the second leaf fits, exactly at the cap");
+    assert_eq!(storage.yugen_leaf_bytes(), 2 * size);
+    assert_eq!(
+        handle.load(std::sync::atomic::Ordering::Relaxed),
+        2 * size,
+        "the download task's handle follows the storage"
+    );
+
+    assert_eq!(
+        storage.insert(l3.clone(), Vec::new(), None),
+        Err(MempoolError::YugenLeafPoolFull)
+    );
+    assert!(!storage.contains_rejected(&id3), "capacity is not cached");
+    assert!(storage.should_download_or_verify(id3).is_ok());
+
+    // Room again once a leaf leaves the pool.
+    assert_eq!(storage.remove_exact(&iter::once(id1).collect()), 1);
+    assert_eq!(storage.yugen_leaf_bytes(), size);
+    storage
+        .insert(l3, Vec::new(), None)
+        .expect("the refused leaf is taken once there is room");
+    assert_eq!(storage.yugen_leaf_bytes(), 2 * size);
+
+    storage.clear();
+    assert_eq!(storage.yugen_leaf_bytes(), 0);
+    assert_eq!(handle.load(std::sync::atomic::Ordering::Relaxed), 0);
+}

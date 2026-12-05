@@ -23,6 +23,22 @@ pub const DEFAULT_PEER_VERIFY_RATE: i64 = 6;
 /// (ycashd `VERIFY_DEFERRED`).
 pub const VERIFY_DEFERRED: &str = "yugen-verify-deferred";
 
+/// ycashd `DEFAULT_LEAF_POOL_BYTES`: the bytes of leaf transactions (transfers and deposits,
+/// never bundles) the mempool holds at most (`-yugenleafpoolbytes`, `0`: no cap). Mempool
+/// policy (lead architect, 2026-12-04): about 11 leaves of about 1.41 MB, a fifth of the 80 MB
+/// mempool cost limit, so leaves cannot fill the pool.
+pub const DEFAULT_LEAF_POOL_BYTES: u64 = 16_000_000;
+
+/// The reject reason of a leaf refused at the leaf byte cap (ycashd `LEAF_POOL_FULL`): capacity,
+/// not a verdict, so it is never remembered as a rejection and starts no back-off.
+pub const LEAF_POOL_FULL: &str = "yugen-leaf-pool-full";
+
+/// ycashd `CheckLeafPoolCap`: whether a leaf of `size` bytes is over the cap `cap` (`0`: none)
+/// while the pool holds `held` leaf bytes. Exactly at the cap still fits.
+pub fn leaf_pool_full(held: u64, size: u64, cap: u64) -> bool {
+    cap > 0 && held.saturating_add(size) > cap
+}
+
 /// ycashd's in-pool ancestor bound of the relay order (`YugenRelayDepth`).
 pub const RELAY_DEPTH_MAX: u64 = 100;
 
@@ -408,5 +424,16 @@ mod tests {
             batch.iter().map(|t| t.0).collect::<Vec<_>>(),
             ["plain", "parent", "child"]
         );
+    }
+
+    #[test]
+    fn leaf_pool_cap_as_ycashd() {
+        assert_eq!(DEFAULT_LEAF_POOL_BYTES, 16_000_000);
+        assert!(!leaf_pool_full(0, 1_410_000, DEFAULT_LEAF_POOL_BYTES));
+        assert!(!leaf_pool_full(10, 10, 20)); // exactly at the cap
+        assert!(leaf_pool_full(11, 10, 20));
+        assert!(leaf_pool_full(0, 2, 1)); // below one leaf: bundles only
+        assert!(!leaf_pool_full(u64::MAX, u64::MAX, 0)); // 0: no cap
+        assert!(leaf_pool_full(u64::MAX, 1, u64::MAX - 1));
     }
 }

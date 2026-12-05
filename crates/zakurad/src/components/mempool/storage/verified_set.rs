@@ -82,6 +82,12 @@ pub struct VerifiedSet {
     /// The total cost of the verified transactions in the set.
     total_cost: u64,
 
+    /// kogany (Yugen, mempool policy): the serialized size of the Yugen leaves (transfers and
+    /// deposits, never bundles) in the set, ycashd's `CTxMemPool::yugenLeafBytes`, shared with
+    /// the download task's early check (`-yugenleafpoolbytes`).
+    #[cfg(feature = "yugen")]
+    yugen_leaf_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
+
     /// The metric totals for verified transactions in the set.
     metrics: MempoolMetrics,
 
@@ -99,6 +105,14 @@ pub struct VerifiedSet {
 
     /// The set of revealed Ironwood nullifiers.
     ironwood_nullifiers: HashSet<ironwood::Nullifier>,
+}
+
+/// kogany (Yugen, mempool policy): a Yugen transaction that is not a bundle (a leaf transfer or
+/// deposit), counted against `-yugenleafpoolbytes`.
+#[cfg(feature = "yugen")]
+pub(crate) fn is_yugen_leaf(tx: &VerifiedUnminedTx) -> bool {
+    let tx = tx.transaction.transaction();
+    tx.is_yugen() && !tx.is_yugen_bundle()
 }
 
 impl Drop for VerifiedSet {
@@ -170,6 +184,20 @@ impl VerifiedSet {
         self.total_cost
     }
 
+    /// kogany (Yugen, mempool policy): the serialized size of the Yugen leaves in the set.
+    #[cfg(feature = "yugen")]
+    pub fn yugen_leaf_bytes(&self) -> u64 {
+        self.yugen_leaf_bytes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// kogany (Yugen, mempool policy): a handle on [`Self::yugen_leaf_bytes`] for the download
+    /// task, which reads it before verifying a leaf.
+    #[cfg(feature = "yugen")]
+    pub fn yugen_leaf_bytes_handle(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.yugen_leaf_bytes.clone()
+    }
+
     /// Returns the total serialized size of the verified transactions in the set.
     ///
     /// This can be less than the total cost, because the minimum transaction cost
@@ -199,6 +227,9 @@ impl VerifiedSet {
         self.created_outputs.clear();
         self.transactions_serialized_size = 0;
         self.total_cost = 0;
+        #[cfg(feature = "yugen")]
+        self.yugen_leaf_bytes
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         self.metrics = MempoolMetrics::default();
         self.report_metrics();
     }
@@ -282,6 +313,13 @@ impl VerifiedSet {
 
         self.transactions_serialized_size += transaction.transaction.size();
         self.total_cost += transaction.cost();
+        #[cfg(feature = "yugen")]
+        if is_yugen_leaf(&transaction) {
+            self.yugen_leaf_bytes.fetch_add(
+                transaction.transaction.size() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         transaction.time = Some(chrono::Utc::now());
         transaction.height = height;
         self.metrics.add_transaction(&transaction);
@@ -626,6 +664,13 @@ impl VerifiedSet {
 
                 self.transactions_serialized_size -= removed_tx.transaction.size();
                 self.total_cost -= removed_tx.cost();
+                #[cfg(feature = "yugen")]
+                if is_yugen_leaf(&removed_tx) {
+                    self.yugen_leaf_bytes.fetch_sub(
+                        removed_tx.transaction.size() as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
                 self.metrics.remove_transaction(&removed_tx);
                 self.remove_outputs(&removed_tx.transaction);
 
