@@ -49,7 +49,7 @@ PROVISIONAL_FAST_YDF_MANDATE_END_HEIGHT = 600000
 # The first beta R9 binds (ycash6's R9_BETA_FROM is 6.22.0-beta3, the same cut): (X, Y, Z, N) of
 # vX.Y.Z-ycash.betaN.
 R9_BETA_FROM = (1, 8, 0, 3)
-BETA_TAG = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)-ycash\.beta([1-9][0-9]*)\Z")
+BETA_TAG = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)-ycash\.beta([1-9][0-9]*)(?:\.[0-9]+)?\Z")
 
 # R10 (ycash6's rule of the same name; the beta3 cut): the notes the release publishes
 # (doc/release-notes/<tag>.md, which kogany-release.yml passes to `gh release create`) exist and hold
@@ -59,8 +59,9 @@ NOTES_PLACEHOLDERS = ("set at the release candidate", "<HEIGHT", "<YEW COMMIT", 
                       "placeholder", "TBD")
 
 STAGES = ("beta", "rc", "final")
-# kogany's release tags (.github/README-kogany.md, "Cutting a pre-release").
-TAG_PATTERN = re.compile(r"^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-ycash\.(?:(beta|rc)[0-9]{1,5}|[0-9]{1,5})$")
+# kogany's release tags (.github/README-kogany.md, "Cutting a pre-release"); a pre-release may carry a
+# point release's `.<m>` (v1.8.0-ycash.beta6.1).
+TAG_PATTERN = re.compile(r"^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-ycash\.(?:(beta|rc)[0-9]{1,5}(?:\.[0-9]{1,5})?|[0-9]{1,5})$")
 
 
 def flatten(doc, prefix=""):
