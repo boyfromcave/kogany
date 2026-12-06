@@ -2440,3 +2440,56 @@ fn restored_best_chain_is_the_one_the_node_was_on() -> Result<()> {
 
     Ok(())
 }
+
+/// kogany (beta6.1): a restart restores the non-finalized blocks from the node's own backup
+/// with their Yugen proof sidecars, so the contextual bundle check, which reads the proofs from
+/// the sidecar, finds them without a peer. beta6 dropped the sidecar on the read and refused the
+/// first bundle block above the finalized tip on every restart
+/// (`bad-yugen-bundle-proofs-missing`, testnet-yb-fast 513,815).
+#[test]
+fn backup_restore_keeps_each_block_yugen_proof_sidecar() {
+    use zakura_chain::block::{YugenProofEntry, YugenSidecar};
+
+    let _init_guard = zakura_test::init();
+    let network = Network::Mainnet;
+    let with_sidecar = |block: Arc<Block>, seed: u8| -> Arc<Block> {
+        let mut block = (*block).clone();
+        block.yugen_proofs = YugenSidecar {
+            entries: vec![YugenProofEntry {
+                txid: block.transactions[0].hash(),
+                proofs: vec![vec![seed; 40], vec![seed ^ 0xff; 41]],
+            }],
+        };
+        Arc::new(block)
+    };
+    let root = Arc::new(network.test_block(653599, 583999).unwrap());
+    let child = with_sidecar(root.make_fake_child().set_work(10), 1);
+    let tip = with_sidecar(child.make_fake_child().set_work(10), 2);
+
+    let (mut state, finalized) = new_invalidate_test_state(&network);
+    state
+        .commit_new_chain(root.clone().prepare(), &finalized.db)
+        .unwrap();
+    for block in [&child, &tip] {
+        state
+            .commit_block(block.clone().prepare(), &finalized.db)
+            .unwrap();
+    }
+    let backup = tempfile::tempdir().unwrap();
+    state.write_to_backup(backup.path());
+
+    let restored = super::super::backup::restore_backup(
+        NonFinalizedState::new(&network),
+        backup.path(),
+        &finalized.db,
+    );
+    assert_eq!(restored.best_tip().unwrap().1, tip.hash());
+    let chain = restored.best_chain().unwrap();
+    for block in [&root, &child, &tip] {
+        let height = chain.height_by_hash(block.hash()).unwrap();
+        let stored = &chain.blocks[&height].block;
+        assert_eq!(stored.yugen_proofs, block.yugen_proofs);
+        assert_eq!(**stored, **block);
+    }
+    assert!(!tip.yugen_proofs.is_empty());
+}

@@ -11,7 +11,7 @@ use hex::ToHex;
 use zakura_chain::{
     amount::{Amount, DeferredPoolBalanceChange},
     block::{self, Block, Height},
-    serialization::{ZcashDeserialize, ZcashSerialize},
+    serialization::ZcashSerialize,
 };
 
 use crate::{
@@ -207,7 +207,8 @@ impl From<&ContextuallyVerifiedBlock> for NonFinalizedBlockBackup {
 }
 
 impl NonFinalizedBlockBackup {
-    /// Encodes a [`NonFinalizedBlockBackup`] as a vector of bytes.
+    /// Encodes a [`NonFinalizedBlockBackup`] as a vector of bytes: the deferred pool balance
+    /// change, then the block's network form (kogany: with its Yugen proof sidecar, if any).
     fn as_bytes(&self) -> Vec<u8> {
         let block_bytes = self
             .block
@@ -230,9 +231,14 @@ impl NonFinalizedBlockBackup {
                 "input is too short",
             ))?;
 
+        // kogany (beta6.1): `as_bytes` writes the block's network form, which carries the
+        // Yugen proof sidecar after the transactions; read it back with the block. A block read
+        // without it is refused `bad-yugen-bundle-proofs-missing` by the contextual check, so
+        // every restart dropped the non-finalized Yugen blocks from the first bundle block on.
+        // A file without a sidecar (every pre-Yugen block) reads as before.
         Ok(Self {
             block: Arc::new(
-                Block::zcash_deserialize_from_slice(&mut &block_bytes[..])
+                Block::zcash_deserialize_with_sidecar(&mut &block_bytes[..])
                     .map_err(|err| io::Error::new(ErrorKind::InvalidData, err))?,
             ),
             deferred_pool_balance_change: Amount::from_bytes(
@@ -423,4 +429,54 @@ fn process_backup_dir_entry(entry: DirEntry) -> Option<(block::Hash, PathBuf)> {
     };
 
     Some((block_hash, entry.path()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// kogany (beta6.1): a backup file holds the block's network form, so it keeps the Yugen
+    /// proof sidecar, and reading the file gives the sidecar back. beta6 read the file without
+    /// it and every restart refused the first non-finalized bundle block
+    /// (`bad-yugen-bundle-proofs-missing`, testnet-yb-fast height 513,815). The block's
+    /// committed bytes and hash are unchanged by the round trip.
+    #[test]
+    fn a_backup_block_keeps_its_yugen_proof_sidecar() {
+        let doc: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/yugen/yv/blocks.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mut with_sidecar = 0;
+        for vector in doc["blocks"].as_array().unwrap() {
+            let network = hex::decode(vector["network_encoding"].as_str().unwrap()).unwrap();
+            let disk = hex::decode(vector["disk_encoding"].as_str().unwrap()).unwrap();
+            let block =
+                Arc::new(Block::zcash_deserialize_with_sidecar(&mut network.as_slice()).unwrap());
+            with_sidecar += usize::from(!block.yugen_proofs.is_empty());
+
+            let backup = NonFinalizedBlockBackup {
+                block: block.clone(),
+                deferred_pool_balance_change: Amount::try_from(7).unwrap(),
+            };
+            let bytes = backup.as_bytes();
+            // The network form (a vector's trailing bytes that are no sidecar are not kept).
+            assert_eq!(
+                &bytes[size_of::<Amount>()..],
+                block.zcash_serialize_to_vec().unwrap().as_slice()
+            );
+            let read = NonFinalizedBlockBackup::from_bytes(bytes).unwrap();
+            assert_eq!(read, backup, "{}", vector["name"]);
+            assert_eq!(read.block.yugen_proofs, block.yugen_proofs);
+            assert_eq!(read.block.hash(), block.hash());
+            let mut committed = Vec::new();
+            read.block
+                .zcash_serialize_without_sidecar(&mut committed)
+                .unwrap();
+            assert_eq!(committed, disk, "{}", vector["name"]);
+        }
+        assert!(with_sidecar > 0, "the vectors carry sidecars");
+    }
 }
