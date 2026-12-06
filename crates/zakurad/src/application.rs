@@ -681,6 +681,11 @@ mod kogany_version_tests {
             "v1.8.0-ycash.beta2",
             "v1.8.0-ycash.rc12",
             "v99999.99999.99999-ycash.beta99999",
+            "v1.8.0-ycash.beta6.1",
+            "v99999.99999.99999-ycash.beta99999.99999",
+            "v1.8.0-ycash.beta6.",
+            "v1.8.0-ycash.beta6.1.1",
+            "v1.8.0-ycash.beta6.123456",
             "v123456.8.0-ycash.beta1",
             "v1.8.0-ycash.rc123456",
             long.as_str(),
@@ -705,6 +710,7 @@ mod kogany_version_tests {
         for (tag, expected) in [
             ("v1.8.0-ycash.beta2", "/koganyd:1.8.0-ycash.beta2/"),
             ("v1.8.1-ycash.rc1", "/koganyd:1.8.1-ycash.rc1/"),
+            ("v1.8.0-ycash.beta6.1", "/koganyd:1.8.0-ycash.beta6.1/"),
         ] {
             assert_eq!(
                 user_agent_for_release(Some(tag), super::release_version()),

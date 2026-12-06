@@ -113,7 +113,7 @@ fn emit_kogany_release_tag() {
             assert!(
                 is_kogany_release_tag(&tag),
                 "KOGANY_RELEASE_TAG={tag:?} is not a kogany release tag \
-                 v<X.Y.Z>-ycash.<beta|rc><n> (at most {MAX_RELEASE_DIGITS} digits per number)"
+                 v<X.Y.Z>-ycash.<beta|rc><n>[.<m>] (at most {MAX_RELEASE_DIGITS} digits per number)"
             );
             Some(tag)
         }
@@ -141,8 +141,8 @@ fn emit_kogany_release_tag() {
 /// (a build script cannot use the crate; `kogany_version_tests` checks the two agree).
 pub(crate) const MAX_RELEASE_DIGITS: usize = 5;
 
-/// Is `tag` a kogany release tag, `v<X.Y.Z>-ycash.<beta|rc><n>` with 1 to
-/// [`MAX_RELEASE_DIGITS`] digits per number? The shape `zakura_network::ycash::release_name`
+/// Is `tag` a kogany release tag, `v<X.Y.Z>-ycash.<beta|rc><n>[.<m>]` (`.<m>`: a point release)
+/// with 1 to [`MAX_RELEASE_DIGITS`] digits per number? The shape `zakura_network::ycash::release_name`
 /// accepts; it also keeps anything but `[0-9a-z.-]` (a newline, a second `cargo:` directive) out
 /// of the emitted value.
 pub(crate) fn is_kogany_release_tag(tag: &str) -> bool {
@@ -161,7 +161,10 @@ pub(crate) fn is_kogany_release_tag(tag: &str) -> bool {
         && stage
             .strip_prefix("beta")
             .or_else(|| stage.strip_prefix("rc"))
-            .is_some_and(digits)
+            .is_some_and(|n| match n.split_once('.') {
+                Some((n, m)) => digits(n) && digits(m),
+                None => digits(n),
+            })
 }
 
 /// kogany's baseline tag: the commit the Ycash work was cut from (plan §4.2). `koganyd`'s build

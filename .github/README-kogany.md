@@ -254,7 +254,8 @@ Never bump it while a release is in qualification.
 ## Cutting a pre-release
 
 `kogany-release.yml` (the Yellowback lead architect, 2026-11-04) runs only on a pushed tag
-`v<X.Y.Z>-ycash.<beta|rc><n>` (or a dispatch naming one) and on no branch. Its `guard` job refuses
+`v<X.Y.Z>-ycash.<beta|rc><n>[.<m>]` (or a dispatch naming one; `.<m>` names a point release of that
+pre-release, e.g. `v1.8.0-ycash.beta6.1`) and on no branch. Its `guard` job refuses
 any other form, refuses a final `vX.Y.Z-ycash.N` (kogany is not a qualified line, plan K-19), and
 requires X.Y.Z to equal the `kogany` crate version in `crates/zakurad/Cargo.toml` (pre-release
 suffix ignored), and refuses an rc tag, and a beta tag from `v1.8.0-ycash.beta3` on, while
@@ -274,7 +275,7 @@ put beside it restores file:line in backtraces (macOS leaves the DWARF in the ob
 for the tarballs and runs `gh release create --prerelease`, with `doc/release-notes/<tag>.md` as
 the notes when it exists. The build sets `KOGANY_RELEASE_TAG` to the tag the guard checked (at most
 five digits per number; `build.rs` fails the build on any other value), so the released
-`koganyd` advertises the BIP 14 user agent `/koganyd:<X.Y.Z>-ycash.<beta|rc><n>/` (a local build
+`koganyd` advertises the BIP 14 user agent `/koganyd:<X.Y.Z>-ycash.<beta|rc><n>[.<m>]/` (a local build
 does too when its clean checkout is exactly at such a tag; otherwise `/koganyd:<crate version>/`).
 
 Prove it before tagging with a dry run, a dispatch on `upgrade/vault` naming the tag the head

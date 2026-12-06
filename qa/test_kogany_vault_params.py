@@ -88,7 +88,10 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertEqual(vault_params.stage_of("v1.8.0-ycash.beta3"), "beta")
         self.assertEqual(vault_params.stage_of("v1.8.0-ycash.rc1"), "rc")
         self.assertEqual(vault_params.stage_of("v1.8.0-ycash.1"), "final")
-        for bad in ("v1.8.0", "1.8.0-ycash.rc1", "v1.8.0-ycash.rc", "v1.8.0-ycash.alpha1", "v1.8.0-ycash.rc1 "):
+        self.assertEqual(vault_params.stage_of("v1.8.0-ycash.beta6.1"), "beta")
+        self.assertEqual(vault_params.stage_of("v1.8.0-ycash.rc2.1"), "rc")
+        for bad in ("v1.8.0", "1.8.0-ycash.rc1", "v1.8.0-ycash.rc", "v1.8.0-ycash.alpha1", "v1.8.0-ycash.rc1 ",
+                    "v1.8.0-ycash.beta6.", "v1.8.0-ycash.beta6.1.1", "v1.8.0-ycash.1.1"):
             self.assertIsNone(vault_params.stage_of(bad), bad)
 
     def test_provisional_height_refuses_rc_and_final(self):
@@ -107,7 +110,8 @@ class ReleaseGuardTest(unittest.TestCase):
             self.assertFalse(vault_params.r9_applies("beta", old), old)
             self.assertEqual(vault_params.release_problems(p, "beta", old), [], old)
             self.assertEqual(vault_params.release_problems(None, "beta", old), [], old)
-        for new in ("v1.8.0-ycash.beta3", "v1.8.0-ycash.beta10", "v1.8.1-ycash.beta1", "v2.0.0-ycash.beta1"):
+        for new in ("v1.8.0-ycash.beta3", "v1.8.0-ycash.beta10", "v1.8.1-ycash.beta1", "v2.0.0-ycash.beta1",
+                    "v1.8.0-ycash.beta6.1"):
             self.assertTrue(vault_params.r9_applies("beta", new), new)
             problems = vault_params.release_problems(p, "beta", new)
             self.assertEqual(len(problems), 1, new)

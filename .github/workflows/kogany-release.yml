@@ -5,7 +5,7 @@
 name: kogany-release
 
 # koganyd pre-release binaries (the Yellowback lead architect, 2026-11-04): a pushed tag
-# `v<X.Y.Z>-ycash.<beta|rc><n>` on upgrade/vault builds `koganyd` (--features ycash, release
+# `v<X.Y.Z>-ycash.<beta|rc><n>[.<m>]` (`.<m>`: a point release, e.g. v1.8.0-ycash.beta6.1) on upgrade/vault builds `koganyd` (--features ycash, release
 # profile) natively for linux-x86_64, linux-aarch64 and macos-aarch64, and publishes them as a
 # GitHub pre-release with SBOMs, SHA256SUMS, a cosign keyless signature and build provenance.
 # kogany is not a qualified line (kogany plan K-19): final `vX.Y.Z-ycash.N` tags are refused.
@@ -76,8 +76,9 @@ jobs:
           fi
           # At most five digits per number: the bound the user agent and build.rs apply
           # (zakura_network::ycash::MAX_RELEASE_DIGITS).
-          if [[ ! "$TAG" =~ ^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-ycash\.(beta|rc)[0-9]{1,5}$ ]]; then
-            echo "::error::the tag does not match v<X.Y.Z>-ycash.<beta|rc><n> (at most five digits per number)"
+          # An optional `.<m>` names a point release of that pre-release (v1.8.0-ycash.beta6.1).
+          if [[ ! "$TAG" =~ ^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-ycash\.(beta|rc)[0-9]{1,5}(\.[0-9]{1,5})?$ ]]; then
+            echo "::error::the tag does not match v<X.Y.Z>-ycash.<beta|rc><n>[.<m>] (at most five digits per number)"
             exit 1
           fi
           if [[ "$DRY_RUN" == true ]]; then

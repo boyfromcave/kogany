@@ -60,15 +60,16 @@ pub fn user_agent(release_version: impl std::fmt::Display) -> String {
     format!("/{USER_AGENT_NAME}:{release_version}/")
 }
 
-/// The most digits each number of a kogany release tag may have (`X`, `Y`, `Z` and `n`). A
-/// release name is then at most 33 bytes, so the user agent stays far below ycashd's
+/// The most digits each number of a kogany release tag may have (`X`, `Y`, `Z`, `n` and a point
+/// release's `m`). A release name is then at most 39 bytes, so the user agent stays far below ycashd's
 /// `MAX_SUBVERSION_LENGTH` and Zakura's `MAX_USER_AGENT_LENGTH`, both 256. `kogany-release.yml`'s
 /// guard and `zakurad`'s build script (`build/metadata.rs`) apply the same bound.
 pub const MAX_RELEASE_DIGITS: usize = 5;
 
-/// Returns the release name of a kogany release tag, `v<X.Y.Z>-ycash.<beta|rc><n>` without its
-/// leading `v`, or `None` if `tag` is not of that shape. Each number has 1 to
-/// [`MAX_RELEASE_DIGITS`] digits.
+/// Returns the release name of a kogany release tag, `v<X.Y.Z>-ycash.<beta|rc><n>[.<m>]` without
+/// its leading `v`, or `None` if `tag` is not of that shape. Each number has 1 to
+/// [`MAX_RELEASE_DIGITS`] digits; `.<m>` names a point release of that pre-release
+/// (`v1.8.0-ycash.beta6.1`).
 ///
 /// The name holds only `[0-9a-z.-]`, all of them in ycashd's `SAFE_CHARS_SUBVERSION`
 /// (`ycash6 src/util/strencodings.cpp:25`), so a ycashd peer shows it unchanged.
@@ -85,7 +86,11 @@ pub fn release_name(tag: &str) -> Option<&str> {
     let n = stage
         .strip_prefix("beta")
         .or_else(|| stage.strip_prefix("rc"))?;
-    digits(n).then_some(name)
+    let (n, point) = match n.split_once('.') {
+        Some((n, m)) => (n, Some(m)),
+        None => (n, None),
+    };
+    (digits(n) && point.is_none_or(digits)).then_some(name)
 }
 
 /// Returns kogany's BIP 14 user agent: `/koganyd:<release name>/` if `release_tag` is a kogany
@@ -423,15 +428,19 @@ mod user_agent_tests {
             user_agent_for_release(Some("v1.8.0-ycash.rc12"), "1.8.0-rc1"),
             "/koganyd:1.8.0-ycash.rc12/"
         );
+        assert_eq!(
+            user_agent_for_release(Some("v1.8.0-ycash.beta6.1"), "1.8.0-rc1"),
+            "/koganyd:1.8.0-ycash.beta6.1/"
+        );
     }
 
     /// A tag with ~240 digits would have made a user agent over 256 bytes; the bound keeps the
-    /// longest accepted name at 33 bytes.
+    /// longest accepted name at 39 bytes (a point release's `.<m>` included).
     #[test]
     fn release_name_digits_are_bounded() {
-        let longest = "v99999.99999.99999-ycash.beta99999";
+        let longest = "v99999.99999.99999-ycash.beta99999.99999";
         assert_eq!(release_name(longest), Some(&longest[1..]));
-        assert_eq!(longest.len() - 1, 33);
+        assert_eq!(longest.len() - 1, 39);
         assert!(user_agent_for_release(Some(longest), "1.8.0-rc1").len() <= 64);
 
         let long = format!("v1.8.{}-ycash.beta1", "9".repeat(240));
@@ -459,6 +468,10 @@ mod user_agent_tests {
             "kogany-ycash-baseline",
             "v123456.8.0-ycash.beta1",
             "v1.8.0-ycash.rc123456",
+            "v1.8.0-ycash.beta6.",
+            "v1.8.0-ycash.beta6.1.1",
+            "v1.8.0-ycash.beta6.123456",
+            "v1.8.0-ycash.beta6-1",
             "v1.8.0-ycash.beta1\ncargo:rustc-env=X=Y",
         ] {
             assert_eq!(release_name(tag), None, "{tag}");
