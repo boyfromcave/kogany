@@ -46,10 +46,11 @@ pub const YUGEN_RPC_VERSION: i64 = 13;
 /// The read state service the calls read.
 pub type ReadStateService = BoxCloneSyncService<ReadRequest, ReadResponse, BoxError>;
 
-/// The node's `sendrawtransaction`: the raw transaction's hex in, its txid (display hex) or the
-/// call's error out.
-pub type SendRaw =
-    Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = RpcResult<String>> + Send>> + Send + Sync>;
+/// The node's `sendrawtransaction`: the raw transaction's hex and `allowhighfees` in, its txid
+/// (display hex) or the call's error out.
+pub type SendRaw = Arc<
+    dyn Fn(String, bool) -> Pin<Box<dyn Future<Output = RpcResult<String>> + Send>> + Send + Sync,
+>;
 
 static SEND_RAW: OnceLock<SendRaw> = OnceLock::new();
 
@@ -59,9 +60,9 @@ pub fn set_send_raw(send: SendRaw) {
     let _ = SEND_RAW.set(send);
 }
 
-async fn send_raw(hex: String) -> RpcResult<String> {
+async fn send_raw(hex: String, allow_high_fees: bool) -> RpcResult<String> {
     match SEND_RAW.get() {
-        Some(send) => send(hex).await,
+        Some(send) => send(hex, allow_high_fees).await,
         None => Err(rpc_error(
             LegacyCode::Misc,
             "sendrawtransaction is not available on this node",
@@ -637,7 +638,7 @@ where
                 "JSON value is not a string as expected",
             ));
         };
-        let txid = send_raw(tx_hex.clone()).await?;
+        let txid = send_raw(tx_hex.clone(), false).await?;
         let mut o = serde_json::Map::new();
         o.insert("txid".into(), json!(txid));
         if let Some(nfs) = decode_tx(tx_hex).as_ref().and_then(leaf_nullifiers) {
@@ -690,7 +691,10 @@ where
             hash.to_string()
         } else {
             zakura_consensus::transaction::yugen_mempool::put_proofs(hash, bytes);
-            match send_raw(tx_hex.clone()).await {
+            // allowhighfees, as ycashd's submitbundle: a bundle's fee is the sum of its transfers'
+            // fees, each checked against its fee class, so -maxtxfee (a guard on one sender's own
+            // transaction) does not apply to it: 100 transfers would pass any single-transaction cap.
+            match send_raw(tx_hex.clone(), true).await {
                 Ok(txid) => txid,
                 Err(error) => return Err(self.mined_bundle_reason(&tx, error).await),
             }
@@ -1372,6 +1376,34 @@ mod tests {
         let other = rpc_error(LegacyCode::VerifyRejected, "16: bad-yugen-anchor");
         let e = rpc.mined_bundle_reason(&tx, other).await;
         assert_eq!((e.code(), e.message()), (-26, "16: bad-yugen-anchor"));
+    }
+
+    /// `submitbundle` hands the bundle to `sendrawtransaction` with `allowhighfees`: a bundle's fee
+    /// is the sum of its transfers' fees and is not held to `-maxtxfee` (ycashd's submitbundle).
+    #[tokio::test]
+    async fn submitbundle_allows_high_fees() {
+        use std::sync::Mutex;
+        static SEEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+        set_send_raw(Arc::new(|_hex: String, allow_high_fees: bool| {
+            SEEN.lock().expect("lock").push(allow_high_fees);
+            Box::pin(async { Ok("00".repeat(32)) })
+        }));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: Value = serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let hex_text = doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == "bundle-plain")
+            .and_then(|v| v["encoding"].as_str())
+            .expect("the bundle vector");
+        let r = rpc()
+            .submitbundle(json!({"tx": hex_text, "proofs": ["00", "00"]}))
+            .await
+            .expect("accepted");
+        assert_eq!(r["accepted"], json!(true));
+        assert_eq!(*SEEN.lock().expect("lock"), vec![true]);
     }
 
     #[test]
