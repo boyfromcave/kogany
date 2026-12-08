@@ -915,17 +915,19 @@ impl StartCmd {
         #[cfg(feature = "yugen")]
         {
             let send_rpc = rpc_impl.clone();
-            kogany_rpc::yugen::set_send_raw(std::sync::Arc::new(move |hex: String| {
-                let rpc = send_rpc.clone();
-                Box::pin(async move {
-                    use zakura_rpc::methods::RpcServer as _;
-                    let sent = rpc.send_raw_transaction(hex, None).await?;
-                    Ok(serde_json::to_value(sent)
-                        .ok()
-                        .and_then(|v| v.as_str().map(str::to_owned))
-                        .unwrap_or_default())
-                })
-            }));
+            kogany_rpc::yugen::set_send_raw(std::sync::Arc::new(
+                move |hex: String, allow_high_fees: bool| {
+                    let rpc = send_rpc.clone();
+                    Box::pin(async move {
+                        use zakura_rpc::methods::RpcServer as _;
+                        let sent = rpc.send_raw_transaction(hex, Some(allow_high_fees)).await?;
+                        Ok(serde_json::to_value(sent)
+                            .ok()
+                            .and_then(|v| v.as_str().map(str::to_owned))
+                            .unwrap_or_default())
+                    })
+                },
+            ));
         }
 
         let node_services = ready.as_ref().map(|_| crate::node::NodeServices {
