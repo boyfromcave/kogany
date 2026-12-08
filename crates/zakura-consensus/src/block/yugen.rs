@@ -115,6 +115,12 @@ pub struct YugenConfig {
     /// Bytes of leaf transactions (transfers and deposits; bundles are not counted) the mempool
     /// holds at most (`-yugenleafpoolbytes`; 0: no cap). Mempool policy.
     pub leaf_pool_bytes: u64,
+    /// `yugen_checktransfer` `"cheap"` calls served per minute (a token bucket, burst the same;
+    /// an empty one answers `-25` `busy`), ycashd's `-yugencheckcheaprate`. RPC policy only.
+    pub check_cheap_rate: i64,
+    /// `yugen_checktransfer` `"proofs"` calls verified at once (a bounded worker pool; full
+    /// answers `-25` `busy`; 0 disables them), ycashd's `-yugencheckworkers`. RPC policy only.
+    pub check_workers: u32,
     /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
     pub test_stub_proofs: bool,
     /// Regtest only, for tests: the next this many blocks at or above Yugen's activation find
@@ -131,6 +137,8 @@ impl Default for YugenConfig {
             mempool_verify_timeout: kogany_yugen::verify::DEFAULT_MEMPOOL_VERIFY_TIMEOUT.as_secs(),
             peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
             leaf_pool_bytes: kogany_yugen::relay::DEFAULT_LEAF_POOL_BYTES,
+            check_cheap_rate: DEFAULT_CHECK_CHEAP_RATE,
+            check_workers: DEFAULT_CHECK_WORKERS,
             test_stub_proofs: false,
             test_connect_faults: 0,
         }
@@ -151,6 +159,8 @@ pub(crate) struct NodeYugen {
     pub(crate) stub_proofs: bool,
     pub(crate) peer_verify_rate: i64,
     pub(crate) leaf_pool_bytes: u64,
+    pub(crate) check_cheap_rate: i64,
+    pub(crate) check_workers: u32,
 }
 
 static CONFIG: OnceLock<NodeYugen> = OnceLock::new();
@@ -179,6 +189,8 @@ pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxErr
             stub_proofs: config.test_stub_proofs,
             peer_verify_rate: config.peer_verify_rate,
             leaf_pool_bytes: config.leaf_pool_bytes,
+            check_cheap_rate: config.check_cheap_rate,
+            check_workers: config.check_workers,
         })
         .is_ok())
 }
@@ -195,6 +207,8 @@ pub(crate) fn node_config() -> &'static NodeYugen {
             stub_proofs: false,
             peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
             leaf_pool_bytes: kogany_yugen::relay::DEFAULT_LEAF_POOL_BYTES,
+            check_cheap_rate: DEFAULT_CHECK_CHEAP_RATE,
+            check_workers: DEFAULT_CHECK_WORKERS,
         }
     })
 }
@@ -207,6 +221,21 @@ pub(crate) fn stub_proofs() -> bool {
 /// The configured `yugen.peer_verify_rate`.
 pub fn peer_verify_rate() -> i64 {
     node_config().peer_verify_rate
+}
+
+/// ycashd's `-yugencheckcheaprate` default.
+pub const DEFAULT_CHECK_CHEAP_RATE: i64 = 6000;
+/// ycashd's `-yugencheckworkers` default.
+pub const DEFAULT_CHECK_WORKERS: u32 = 2;
+
+/// The configured `yugen.check_cheap_rate` (ycashd `-yugencheckcheaprate`).
+pub fn check_cheap_rate() -> i64 {
+    node_config().check_cheap_rate
+}
+
+/// The configured `yugen.check_workers` (ycashd `-yugencheckworkers`).
+pub fn check_workers() -> u32 {
+    node_config().check_workers
 }
 
 /// The configured `yugen.leaf_pool_bytes` (ycashd `-yugenleafpoolbytes`).

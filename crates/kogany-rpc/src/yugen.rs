@@ -98,9 +98,13 @@ crate::kogany_rpc_trait! {
         async fn submitbundle(&self, request: Value) -> RpcResult<Value>;
 
         /// The mempool admission checks of a Yugen transfer, without the mempool
-        /// (`yugen_checktransfer {"tx", "route": "leaf"|"deposit"}`, bundler-first, beta6).
-        /// Authenticated listeners only (ycash6: every RPC needs the RPC credentials), one check
-        /// at a time (a second concurrent call answers `-25` `busy`).
+        /// (`yugen_checktransfer {"tx", "route": "leaf"|"deposit", "checks": "all"|"cheap"|"proofs"}`,
+        /// bundler-first, beta6; admit-first). Authenticated listeners only (ycash6: every RPC
+        /// needs the RPC credentials). `"all"` (the default) is one check at a time (a second
+        /// concurrent call answers `-25` `busy`); `"cheap"` is every check but the two wallet
+        /// proofs, under `yugen.check_cheap_rate`; `"proofs"` is the same checks and then the
+        /// proofs on a bounded pool of `yugen.check_workers` (`-25` `busy` when full or 0). The
+        /// result echoes `checks`. Neither mode touches the mempool, a block or a verdict cache.
         #[method(name = "yugen_checktransfer", access = Admin)]
         async fn yugen_checktransfer(&self, request: Value) -> RpcResult<Value>;
     }
@@ -405,6 +409,117 @@ impl Drop for CheckSlot {
     }
 }
 
+/// ycash6 `TakeCheckToken`: `per_minute` checks a minute (at least 1), a token bucket with a
+/// burst of the same.
+pub(crate) struct CheckBucket(std::sync::Mutex<(f64, i64)>);
+
+impl CheckBucket {
+    pub(crate) const fn new() -> Self {
+        CheckBucket(std::sync::Mutex::new((-1.0, 0)))
+    }
+
+    /// Takes a token at `now` (microseconds); `false` when the bucket is empty.
+    pub(crate) fn take(&self, now: i64, per_minute: i64) -> bool {
+        let mut b = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let rate = per_minute.max(1) as f64;
+        if b.0 < 0.0 {
+            b.0 = rate;
+        }
+        b.0 = rate.min(b.0 + (now - b.1) as f64 * rate / 60e6);
+        b.1 = now;
+        if b.0 < 1.0 {
+            return false;
+        }
+        b.0 -= 1.0;
+        true
+    }
+}
+
+fn now_micros() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
+}
+
+/// The `"cheap"` budget (`yugen.check_cheap_rate`).
+static CHEAP_BUCKET: CheckBucket = CheckBucket::new();
+
+/// The `"proofs"` checks verifying now (ycash6's `-yugencheckworkers` pool).
+static PROOF_WORKERS_BUSY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A held `"proofs"` worker; released on drop.
+pub(crate) struct ProofWorker(());
+
+impl ProofWorker {
+    /// A worker of `workers`, or `None` while all are in use (always, when `workers` is 0).
+    pub(crate) fn try_take(workers: u32) -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        PROOF_WORKERS_BUSY
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < workers).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| ProofWorker(()))
+    }
+}
+
+impl Drop for ProofWorker {
+    fn drop(&mut self) {
+        PROOF_WORKERS_BUSY.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
+/// `yugen_checktransfer`'s `checks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Checks {
+    All,
+    Cheap,
+    Proofs,
+}
+
+impl Checks {
+    /// `checks` (absent: `"all"`); anything else is `-8`.
+    pub(crate) fn parse(value: Option<&Value>) -> Result<Self, ErrorObject> {
+        match value {
+            None => Ok(Checks::All),
+            Some(Value::String(s)) if s == "all" => Ok(Checks::All),
+            Some(Value::String(s)) if s == "cheap" => Ok(Checks::Cheap),
+            Some(Value::String(s)) if s == "proofs" => Ok(Checks::Proofs),
+            _ => Err(invalid("checks: \"all\", \"cheap\" or \"proofs\"")),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Checks::All => "all",
+            Checks::Cheap => "cheap",
+            Checks::Proofs => "proofs",
+        }
+    }
+}
+
+/// The pool-rule verdict of a trial, as `yugen_mempool::check` gives it before the proofs
+/// (`"cheap"` stops here).
+pub(crate) fn trial_verdict(
+    trial: &zakura_state::yugen::YugenMempoolTrial,
+) -> Result<(), ErrorObject> {
+    use zakura_state::yugen::YugenTrialOutcome;
+    if trial.tip.is_none() {
+        return Err(refusal("yugen-state-unavailable"));
+    }
+    match &trial.outcome {
+        YugenTrialOutcome::NotYugen => Err(refusal("bad-yugen-tx-before-activation")),
+        YugenTrialOutcome::PreCheck(reason) => Err(refusal(reason)),
+        YugenTrialOutcome::Refused(reject) => Err(refusal(reject.reason)),
+        YugenTrialOutcome::NodeFault(_) => Err(refusal("yugen-state-unavailable")),
+        YugenTrialOutcome::Pass {
+            leaf_anchor: Some(_),
+            ..
+        } => Ok(()),
+        YugenTrialOutcome::Pass { .. } => Err(refusal("yugen-state-unavailable")),
+    }
+}
+
 /// The `-25` `busy` answer.
 fn busy() -> ErrorObject {
     rpc_error(LegacyCode::Verify, "busy")
@@ -703,7 +818,7 @@ where
         let Value::Object(req) = request else {
             return Err(rpc_error(
                 LegacyCode::Misc,
-                "yugen_checktransfer {\"tx\": hex, \"route\": \"leaf\"|\"deposit\"}",
+                "yugen_checktransfer {\"tx\": hex, \"route\": \"leaf\"|\"deposit\", \"checks\": \"all\"|\"cheap\"|\"proofs\"}",
             ));
         };
         // ycash6: `tx` and `route` are both required strings (-8).
@@ -715,6 +830,7 @@ where
             Some(Value::String(route)) if route == "deposit" => true,
             _ => return Err(invalid("route: \"leaf\" or \"deposit\"")),
         };
+        let checks = Checks::parse(req.get("checks"))?;
         let tx = decode_tx(tx_hex).ok_or_else(|| refusal("TX decode failed"))?;
         let Some(nfs) = leaf_nullifiers(&tx) else {
             return Err(refusal("not a Yugen leaf transaction"));
@@ -726,9 +842,24 @@ where
         if deposit && (transfer.value_balance >= 0 || !has_inputs) {
             return Err(refusal("not-a-deposit"));
         }
-        let Some(_slot) = CheckSlot::try_take() else {
-            return Err(busy());
-        };
+        // Admit first: "all" holds the one slot as before; "cheap" and "proofs" run outside it.
+        let mut _slot = None;
+        let mut worker = None;
+        match checks {
+            Checks::All => _slot = Some(CheckSlot::try_take().ok_or_else(busy)?),
+            Checks::Cheap => {
+                let rate = zakura_consensus::yugen_check_cheap_rate();
+                if !CHEAP_BUCKET.take(now_micros(), rate) {
+                    return Err(busy());
+                }
+            }
+            Checks::Proofs => {
+                worker = Some(
+                    ProofWorker::try_take(zakura_consensus::yugen_check_workers())
+                        .ok_or_else(busy)?,
+                )
+            }
+        }
         let tx = Arc::new(tx);
         // ycashd `PreCheckMempoolTx`: the anchor, the chain's nullifiers.
         let trial = match self
@@ -773,7 +904,7 @@ where
             let (Some((tip_height, _)), Some((anchor_height, anchor))) = (trial.tip, leaf_anchor)
             else {
                 // The trial refused it: its reason follows from the full check below.
-                return self.full_check(&tx, nfs).await;
+                return self.finish(&tx, nfs, &trial, checks, worker).await;
             };
             let height = tip_height
                 .next()
@@ -849,7 +980,7 @@ where
             )
             .map_err(refusal)?;
         }
-        self.full_check(&tx, nfs).await
+        self.finish(&tx, nfs, &trial, checks, worker).await
     }
 }
 
@@ -918,6 +1049,27 @@ where
                 .map_err(|e| refusal_with("mandatory-script-verify-flag-failed", &e.to_string()))?;
         }
         Ok(())
+    }
+
+    /// The last step: `"cheap"` answers the trial's pool-rule verdict; `"all"` and `"proofs"`
+    /// run the full check (the proofs on a blocking thread, `"proofs"` holding its worker).
+    async fn finish(
+        &self,
+        tx: &Arc<Transaction>,
+        nfs: [[u8; 32]; 2],
+        trial: &zakura_state::yugen::YugenMempoolTrial,
+        checks: Checks,
+        worker: Option<ProofWorker>,
+    ) -> RpcResult<Value> {
+        let mut result = if checks == Checks::Cheap {
+            trial_verdict(trial)?;
+            json!({"ok": true, "nf1": raw_hex(&nfs[0])})
+        } else {
+            self.full_check(tx, nfs).await?
+        };
+        drop(worker);
+        result["checks"] = json!(checks.name());
+        Ok(result)
     }
 
     async fn full_check(&self, tx: &Arc<Transaction>, nfs: [[u8; 32]; 2]) -> RpcResult<Value> {
@@ -1139,6 +1291,171 @@ mod tests {
         assert_eq!(e.code(), -1);
     }
 
+    /// Admit first: `checks` is `"all"` (default), `"cheap"` or `"proofs"`; anything else is -8.
+    #[tokio::test]
+    async fn checktransfer_checks_parameter() {
+        let rpc = rpc();
+        for bad in [json!("bogus"), json!(1), json!(null), json!("ALL")] {
+            let e = rpc
+                .yugen_checktransfer(json!({"tx": "00", "route": "leaf", "checks": bad}))
+                .await
+                .expect_err("checks");
+            assert_eq!(
+                (e.code(), e.message()),
+                (-8, "checks: \"all\", \"cheap\" or \"proofs\"")
+            );
+        }
+        assert_eq!(Checks::parse(None).unwrap(), Checks::All);
+        for (s, c) in [
+            ("all", Checks::All),
+            ("cheap", Checks::Cheap),
+            ("proofs", Checks::Proofs),
+        ] {
+            assert_eq!(Checks::parse(Some(&json!(s))).unwrap(), c);
+            assert_eq!(c.name(), s);
+        }
+    }
+
+    /// The check slot and the worker pool are the process's: these tests take turns.
+    static SLOTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// The `"proofs"` worker pool: 0 workers is always busy; `n` at once, then busy.
+    #[test]
+    fn proof_workers_are_bounded() {
+        let _serial = SLOTS.blocking_lock();
+        assert!(ProofWorker::try_take(0).is_none());
+        let a = ProofWorker::try_take(2).expect("one");
+        let b = ProofWorker::try_take(2).expect("two");
+        assert!(ProofWorker::try_take(2).is_none());
+        drop(a);
+        let c = ProofWorker::try_take(2).expect("freed");
+        drop((b, c));
+        assert!(ProofWorker::try_take(0).is_none());
+    }
+
+    /// The `"cheap"` budget: a burst of `rate`, then empty, refilled with time.
+    #[test]
+    fn cheap_bucket_rate() {
+        let b = CheckBucket::new();
+        for _ in 0..3 {
+            assert!(b.take(0, 3));
+        }
+        assert!(!b.take(0, 3));
+        assert!(b.take(20_000_000, 3));
+        assert!(!b.take(20_000_000, 3));
+    }
+
+    /// The leaf-plain vector of ycash6's shared vectors.
+    fn leaf_hex() -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: Value = serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == "leaf-plain")
+            .expect("the vector")["encoding"]
+            .as_str()
+            .expect("hex")
+            .to_owned()
+    }
+
+    /// A read state answering every trial with `outcome` at height 40.
+    fn trial_rpc(
+        outcome: zakura_state::yugen::YugenTrialOutcome,
+    ) -> YugenRpcImpl<zakura_chain::chain_tip::NoChainTip> {
+        let network =
+            Network::new_regtest(zakura_chain::parameters::testnet::RegtestParameters::from(
+                zakura_chain::parameters::testnet::ConfiguredActivationHeights {
+                    vault: Some(16),
+                    yugen: Some(32),
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    ..Default::default()
+                },
+            ));
+        let net = network.clone();
+        let state = tower::service_fn(move |request: ReadRequest| {
+            let outcome = outcome.clone();
+            let net = net.clone();
+            async move {
+                Ok::<_, BoxError>(match request {
+                    ReadRequest::YugenMempoolTrial(_) => {
+                        ReadResponse::YugenMempoolTrial(zakura_state::yugen::YugenMempoolTrial {
+                            network: net,
+                            tip: Some((Height(40), block::Hash([9; 32]))),
+                            outcome,
+                        })
+                    }
+                    ReadRequest::UnspentBestChainUtxo(_) => {
+                        ReadResponse::UnspentBestChainUtxo(None)
+                    }
+                    ReadRequest::BestChainVaultSnapshot => ReadResponse::VaultSnapshot(None),
+                    _ => return Err("unexpected request".into()),
+                })
+            }
+        });
+        YugenRpcImpl::new(
+            network,
+            zakura_chain::chain_tip::NoChainTip,
+            BoxCloneSyncService::new(state),
+        )
+    }
+
+    /// Admit first, parity: the three modes give the same verdict on the same input wherever
+    /// the pool rules decide it (the proofs are never reached), and "proofs" with no worker is
+    /// `-25` `busy`.
+    #[tokio::test]
+    async fn checks_modes_give_the_same_verdicts() {
+        use zakura_state::yugen::YugenTrialOutcome;
+        let _serial = SLOTS.lock().await;
+        let tx = leaf_hex();
+        for outcome in [
+            YugenTrialOutcome::PreCheck("bad-yugen-anchor"),
+            YugenTrialOutcome::Refused(kogany_yugen::reject::Reject::consensus(
+                "bad-yugen-bundle-skips",
+                0,
+            )),
+            YugenTrialOutcome::NodeFault(String::new()),
+            YugenTrialOutcome::NotYugen,
+            YugenTrialOutcome::Pass {
+                leaf_anchor: None,
+                bundle: None,
+            },
+        ] {
+            let rpc = trial_rpc(outcome.clone());
+            let mut seen = Vec::new();
+            for checks in ["all", "cheap", "proofs"] {
+                let e = rpc
+                    .yugen_checktransfer(json!({"tx": tx, "route": "leaf", "checks": checks}))
+                    .await
+                    .expect_err("refused");
+                seen.push((e.code(), e.message().to_owned()));
+            }
+            assert!(seen.iter().all(|s| *s == seen[0]), "{outcome:?}: {seen:?}");
+            assert_ne!(seen[0].0, -25, "{outcome:?}");
+            // The default is "all".
+            let e = rpc
+                .yugen_checktransfer(json!({"tx": tx, "route": "leaf"}))
+                .await
+                .expect_err("refused");
+            assert_eq!((e.code(), e.message().to_owned()), seen[0]);
+        }
+        let _hold: Vec<_> = (0..zakura_consensus::yugen_check_workers())
+            .map(|_| ProofWorker::try_take(zakura_consensus::yugen_check_workers()).expect("free"))
+            .collect();
+        let rpc = trial_rpc(YugenTrialOutcome::NodeFault(String::new()));
+        let e = rpc
+            .yugen_checktransfer(json!({"tx": tx, "route": "leaf", "checks": "proofs"}))
+            .await
+            .expect_err("busy");
+        assert_eq!((e.code(), e.message()), (-25, "busy"));
+    }
+
     /// ycash6's refusal table entries kogany now produces, and internal errors as node-fault.
     #[test]
     fn refusal_table_parity() {
@@ -1172,6 +1489,7 @@ mod tests {
     /// One check at a time: a second caller is `-25` `busy` until the first releases the slot.
     #[test]
     fn one_check_at_a_time() {
+        let _serial = SLOTS.blocking_lock();
         let first = CheckSlot::try_take().expect("free");
         assert!(CheckSlot::try_take().is_none());
         let e = busy();
