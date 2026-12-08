@@ -119,7 +119,8 @@ pub struct YugenConfig {
     /// an empty one answers `-25` `busy`), ycashd's `-yugencheckcheaprate`. RPC policy only.
     pub check_cheap_rate: i64,
     /// `yugen_checktransfer` `"proofs"` calls verified at once (a bounded worker pool; full
-    /// answers `-25` `busy`; 0 disables them), ycashd's `-yugencheckworkers`. RPC policy only.
+    /// answers `-25` `busy`; 0 disables them), ycashd's `-yugencheckworkers`. A worker is held
+    /// until its verification ends, even when the call is cancelled. RPC policy only.
     pub check_workers: u32,
     /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
     pub test_stub_proofs: bool,
@@ -236,6 +237,12 @@ pub fn check_cheap_rate() -> i64 {
 /// The configured `yugen.check_workers` (ycashd `-yugencheckworkers`).
 pub fn check_workers() -> u32 {
     node_config().check_workers
+}
+
+/// The configured mempool verification timeout (ycashd `-yugenmempoolverifytimeout`): the
+/// bound on how long `yugen_checktransfer` waits for its proofs.
+pub fn mempool_verify_timeout() -> std::time::Duration {
+    node_config().verifiers.mempool_verify_timeout
 }
 
 /// The configured `yugen.leaf_pool_bytes` (ycashd `-yugenleafpoolbytes`).

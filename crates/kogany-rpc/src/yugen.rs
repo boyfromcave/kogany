@@ -425,7 +425,8 @@ impl CheckBucket {
         if b.0 < 0.0 {
             b.0 = rate;
         }
-        b.0 = rate.min(b.0 + (now - b.1) as f64 * rate / 60e6);
+        // A clock stepping back refills nothing (and never drains the bucket).
+        b.0 = rate.min(b.0 + (now - b.1).max(0) as f64 * rate / 60e6);
         b.1 = now;
         if b.0 < 1.0 {
             return false;
@@ -467,6 +468,14 @@ impl Drop for ProofWorker {
     fn drop(&mut self) {
         PROOF_WORKERS_BUSY.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
     }
+}
+
+/// What a check holds while it verifies: the `"all"` slot or a `"proofs"` worker.
+pub(crate) enum Guard {
+    /// The one `"all"` slot.
+    Slot(CheckSlot),
+    /// A `"proofs"` worker.
+    Worker(ProofWorker),
 }
 
 /// `yugen_checktransfer`'s `checks`.
@@ -843,10 +852,9 @@ where
             return Err(refusal("not-a-deposit"));
         }
         // Admit first: "all" holds the one slot as before; "cheap" and "proofs" run outside it.
-        let mut _slot = None;
         let mut worker = None;
         match checks {
-            Checks::All => _slot = Some(CheckSlot::try_take().ok_or_else(busy)?),
+            Checks::All => worker = Some(Guard::Slot(CheckSlot::try_take().ok_or_else(busy)?)),
             Checks::Cheap => {
                 let rate = zakura_consensus::yugen_check_cheap_rate();
                 if !CHEAP_BUCKET.take(now_micros(), rate) {
@@ -854,10 +862,10 @@ where
                 }
             }
             Checks::Proofs => {
-                worker = Some(
+                worker = Some(Guard::Worker(
                     ProofWorker::try_take(zakura_consensus::yugen_check_workers())
                         .ok_or_else(busy)?,
-                )
+                ))
             }
         }
         let tx = Arc::new(tx);
@@ -1059,29 +1067,52 @@ where
         nfs: [[u8; 32]; 2],
         trial: &zakura_state::yugen::YugenMempoolTrial,
         checks: Checks,
-        worker: Option<ProofWorker>,
+        worker: Option<Guard>,
     ) -> RpcResult<Value> {
         let mut result = if checks == Checks::Cheap {
+            drop(worker);
             trial_verdict(trial)?;
             json!({"ok": true, "nf1": raw_hex(&nfs[0])})
         } else {
-            self.full_check(tx, nfs).await?
+            // A non-Yugen transaction never gets here: the handler answers the trial's
+            // `NotYugen` before `finish` in every mode, so "proofs" does not rely on
+            // `yugen_mempool::check`, which returns `Ok` for one (yugen_mempool.rs:275).
+            self.full_check(tx, nfs, worker).await?
         };
-        drop(worker);
         result["checks"] = json!(checks.name());
         Ok(result)
     }
 
-    async fn full_check(&self, tx: &Arc<Transaction>, nfs: [[u8; 32]; 2]) -> RpcResult<Value> {
+    /// The full check runs in its own task, which owns `guard` (the `"all"` slot or the
+    /// `"proofs"` worker): the proofs run on a blocking thread that cannot be cancelled, so the
+    /// guard is released only when the verification really ends, even when the client goes
+    /// away or the wait below times out. The RPC waits at most the mempool verification timeout
+    /// (`-yugenmempoolverifytimeout`); after it, `node-fault` while the work finishes behind.
+    async fn full_check(
+        &self,
+        tx: &Arc<Transaction>,
+        nfs: [[u8; 32]; 2],
+        guard: Option<Guard>,
+    ) -> RpcResult<Value> {
         let unmined = zakura_chain::transaction::UnminedTx::from(tx.clone());
-        zakura_consensus::transaction::yugen_mempool::check(
-            self.read_state.clone(),
-            &unmined,
-            None,
-            0,
+        let state = self.read_state.clone();
+        let work = tokio::spawn(async move {
+            let verdict =
+                zakura_consensus::transaction::yugen_mempool::check(state, &unmined, None, 0).await;
+            drop(guard);
+            verdict
+        });
+        let verdict = match tokio::time::timeout(
+            zakura_consensus::yugen_mempool_verify_timeout(),
+            work,
         )
         .await
-        .map_err(|r| match r.error {
+        {
+            Ok(Ok(verdict)) => verdict,
+            Ok(Err(e)) => return Err(refusal_with("yugen-verifier-failed", &e.to_string())),
+            Err(_) => return Err(refusal_with("yugen-verifier-failed", "timeout")),
+        };
+        verdict.map_err(|r| match r.error {
             zakura_consensus::error::TransactionError::YugenRejected { reason, .. } => {
                 refusal(reason)
             }
@@ -1365,6 +1396,21 @@ mod tests {
     fn trial_rpc(
         outcome: zakura_state::yugen::YugenTrialOutcome,
     ) -> YugenRpcImpl<zakura_chain::chain_tip::NoChainTip> {
+        gated_trial_rpc(outcome, None)
+    }
+
+    /// A trial gate: counts the trial reads; every read after the handler's own (the full
+    /// check's) waits for a permit of the semaphore.
+    type Gate = (
+        Arc<std::sync::atomic::AtomicUsize>,
+        Arc<tokio::sync::Semaphore>,
+    );
+
+    /// [`trial_rpc`], with the full check's trial reads held by `gate`.
+    fn gated_trial_rpc(
+        outcome: zakura_state::yugen::YugenTrialOutcome,
+        gate: Option<Gate>,
+    ) -> YugenRpcImpl<zakura_chain::chain_tip::NoChainTip> {
         let network =
             Network::new_regtest(zakura_chain::parameters::testnet::RegtestParameters::from(
                 zakura_chain::parameters::testnet::ConfiguredActivationHeights {
@@ -1382,9 +1428,15 @@ mod tests {
         let state = tower::service_fn(move |request: ReadRequest| {
             let outcome = outcome.clone();
             let net = net.clone();
+            let gate = gate.clone();
             async move {
                 Ok::<_, BoxError>(match request {
                     ReadRequest::YugenMempoolTrial(_) => {
+                        if let Some((reads, permits)) = gate {
+                            if reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 1 {
+                                permits.acquire().await.expect("open").forget();
+                            }
+                        }
                         ReadResponse::YugenMempoolTrial(zakura_state::yugen::YugenMempoolTrial {
                             network: net,
                             tip: Some((Height(40), block::Hash([9; 32]))),
@@ -1454,6 +1506,134 @@ mod tests {
             .await
             .expect_err("busy");
         assert_eq!((e.code(), e.message()), (-25, "busy"));
+    }
+
+    /// Real proofs reached: with the trial passing on an anchor, "all" and "proofs" both run
+    /// the leaf verifier on leaf-plain's proof bytes and give the same verdict. leaf-plain
+    /// carries no anchor (no height, root, block hash or registry root) and its proofs are
+    /// fillers (300 + 500 bytes, made for no anchor), so the verdict is `bad-yugen-proof`; an
+    /// accepting case needs a vector with real proofs and the anchor they were made against.
+    /// A tampered proof (one byte of proof A flipped) is refused the same in both.
+    #[tokio::test]
+    async fn checks_all_and_proofs_agree_on_the_proofs() {
+        use zakura_state::yugen::YugenTrialOutcome;
+        let _serial = SLOTS.lock().await;
+        let anchor = kogany_yugen::state::AnchorRecord {
+            root: [7; 48],
+            block_hash: [8; 32],
+            reg_root: kogany_yugen::state::registry_root(),
+        };
+        let rpc = trial_rpc(YugenTrialOutcome::Pass {
+            leaf_anchor: Some((32, anchor)),
+            bundle: None,
+        });
+        let plain = leaf_hex();
+        let tx = decode_tx(&plain).expect("decodes");
+        let field = tx.yugen().expect("a leaf");
+        let start = plain
+            .find(&hex::encode(&field.proof_a))
+            .expect("proof A in the hex");
+        let mut tampered = plain.clone().into_bytes();
+        tampered[start] = if tampered[start] == b'0' { b'1' } else { b'0' };
+        let tampered = String::from_utf8(tampered).expect("hex");
+        for tx in [plain, tampered] {
+            let mut seen = Vec::new();
+            for checks in ["all", "proofs"] {
+                let e = rpc
+                    .yugen_checktransfer(json!({"tx": tx, "route": "leaf", "checks": checks}))
+                    .await
+                    .expect_err("refused");
+                seen.push((e.code(), e.message().to_owned()));
+            }
+            assert_eq!(seen[0], seen[1]);
+            assert!(seen[0].1.contains("bad-yugen-proof"), "{seen:?}");
+        }
+    }
+
+    /// A non-Yugen trial outcome: "proofs" answers what "all" does (the handler answers it
+    /// before the full check, which would return `Ok`).
+    #[tokio::test]
+    async fn proofs_answers_not_yugen_like_all() {
+        let _serial = SLOTS.lock().await;
+        let rpc = trial_rpc(zakura_state::yugen::YugenTrialOutcome::NotYugen);
+        let mut seen = Vec::new();
+        for checks in ["all", "proofs"] {
+            let e = rpc
+                .yugen_checktransfer(json!({"tx": leaf_hex(), "route": "leaf", "checks": checks}))
+                .await
+                .expect_err("refused");
+            seen.push((e.code(), e.message().to_owned()));
+        }
+        assert_eq!(seen[0], seen[1]);
+        assert!(
+            seen[0].1.contains("bad-yugen-tx-before-activation"),
+            "{seen:?}"
+        );
+    }
+
+    /// Cancelled "proofs" calls keep their workers until the verification really ends: the
+    /// limit bounds the work, not the waiting clients.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelled_proofs_keep_their_workers_until_the_work_ends() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let _serial = SLOTS.lock().await;
+        let workers = zakura_consensus::yugen_check_workers() as usize;
+        let reads = Arc::new(AtomicUsize::new(0));
+        let permits = Arc::new(tokio::sync::Semaphore::new(0));
+        let rpc = Arc::new(gated_trial_rpc(
+            zakura_state::yugen::YugenTrialOutcome::Pass {
+                leaf_anchor: None,
+                bundle: None,
+            },
+            Some((reads.clone(), permits.clone())),
+        ));
+        // One call at a time into its full check (its second trial read waits at the gate),
+        // so the gate's odd reads are always a full check's.
+        let mut calls = Vec::new();
+        for n in 0..workers {
+            let rpc = rpc.clone();
+            calls.push(tokio::spawn(async move {
+                rpc.yugen_checktransfer(
+                    json!({"tx": leaf_hex(), "route": "leaf", "checks": "proofs"}),
+                )
+                .await
+            }));
+            while reads.load(Ordering::SeqCst) < 2 * (n + 1) {
+                tokio::task::yield_now().await;
+            }
+        }
+        for call in calls {
+            call.abort();
+            let _ = call.await;
+        }
+        let busy_now = PROOF_WORKERS_BUSY.load(Ordering::SeqCst) as usize;
+        assert_eq!(
+            busy_now, workers,
+            "cancelled calls still hold their workers"
+        );
+        let e = rpc
+            .yugen_checktransfer(json!({"tx": leaf_hex(), "route": "leaf", "checks": "proofs"}))
+            .await
+            .expect_err("busy");
+        assert_eq!((e.code(), e.message()), (-25, "busy"));
+        permits.add_permits(workers);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while PROOF_WORKERS_BUSY.load(Ordering::SeqCst) != 0 {
+            assert!(std::time::Instant::now() < deadline, "workers released");
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+
+    /// A clock stepping back neither refills nor drains the cheap budget.
+    #[test]
+    fn cheap_budget_survives_a_clock_step_back() {
+        let bucket = CheckBucket::new();
+        assert!(bucket.take(1_000_000_000, 2));
+        assert!(bucket.take(1_000_000_000, 2));
+        assert!(!bucket.take(1_000_000_000, 2));
+        // One minute back, then forward 30 s from there: still one token's worth only.
+        assert!(!bucket.take(940_000_000, 2));
+        assert!(bucket.take(970_000_000, 2));
     }
 
     /// ycash6's refusal table entries kogany now produces, and internal errors as node-fault.
