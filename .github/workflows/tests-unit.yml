@@ -239,6 +239,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           # PR debug builds restore the cache populated by the main-branch
           # pruned-storage job. Main and nightly runs keep separate caches because
@@ -299,6 +301,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: ${{ matrix.rust-version }}
           # Nothing is compiled in this job, so there is no build cache to keep.
           cache: false
@@ -342,6 +346,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           # The test binaries come from build-tests, so this job does not compile.
           cache: false
@@ -373,6 +379,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
       - uses: ./.github/actions/setup-zakura-build
       - name: Extended reissuance properties
@@ -402,6 +410,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache-shared-key: zakura-drb-debug
           cache-on-failure: true
@@ -428,6 +438,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache-shared-key: zakura-drb-debug
           cache-on-failure: true
@@ -457,6 +469,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache-on-failure: true
           cache-save-if: false
@@ -490,6 +504,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           components: clippy
           cache-shared-key: zakura-sim
@@ -530,6 +546,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache-shared-key: zakura-sim-planted
           cache-on-failure: true
@@ -577,6 +595,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: ${{ matrix.toolchain }}
           cache-shared-key: zakura-sim-${{ matrix.mode }}
           cache-on-failure: true
@@ -625,6 +645,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           # The nightly `header-fuzz.yml` and `cargo xtask sim-feedback` pin.
           toolchain: nightly-2026-07-15
           cache-shared-key: zakura-sim-feedback
@@ -665,6 +687,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           # Packages crates with --no-verify; does not compile them.
           cache: false

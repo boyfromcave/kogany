@@ -70,6 +70,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-crates-${{ matrix.profile }}
           cache-on-failure: true
@@ -96,6 +98,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           components: clippy
           cache-key: kogany-tests-yugen
@@ -133,6 +137,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-upstream-${{ matrix.crate }}
           cache-on-failure: true
@@ -162,6 +168,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-ycash-${{ matrix.crate }}
           cache-on-failure: true
@@ -208,6 +216,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-vault-fuzz-verdicts
           cache-on-failure: true
@@ -232,6 +242,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0 # zizmor: ignore[cache-poisoning] -- test-only build, nothing published or released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-regtest
           cache-on-failure: true

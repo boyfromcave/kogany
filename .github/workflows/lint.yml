@@ -102,6 +102,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v1.17.0 # zizmor: ignore[cache-poisoning] -- CI lint job; runs clippy and a locked build check, nothing published/released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           components: clippy
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache-on-failure: true
@@ -172,6 +174,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: 1.97 # MSRV
           # Keep this non-critical-path check cold rather than reserving 1.2 GB
           # of the repository's Actions cache for a separate Rust toolchain.
@@ -195,11 +199,15 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           # These checks do not compile workspace crates.
           cache: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: nightly
           components: rustfmt
           cache: false
@@ -320,6 +328,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache: false
       - name: Validate header-chain conformance manifest
@@ -343,6 +353,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v1.17.0 # zizmor: ignore[cache-poisoning] -- CI unused-deps job; runs cargo-udeps only, nothing published/released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: nightly
           cache-on-failure: true
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -368,6 +380,8 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v2.0.0
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           # cargo-deny is installed from a prebuilt binary and does not compile
           # workspace crates.
           cache: false

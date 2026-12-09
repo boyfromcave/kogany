@@ -91,6 +91,8 @@ jobs:
 
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f #v1.17.0 # zizmor: ignore[cache-poisoning] -- CI crate-check job; feature-matrix build check only, nothing published/released
         with:
+          # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
+          rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # kogany (2026-11-15): the rust-toolchain.toml pin (.github/README-kogany.md)
           cache-key: crate-checks
           cache-on-failure: true
@@ -107,8 +109,10 @@ jobs:
           cargo hack check --workspace
           cargo hack check --workspace --no-default-features
         env:
-          # Treat warnings as errors, preserving the old `features` job behavior.
-          RUSTFLAGS: -D warnings
+          # Treat warnings as errors, preserving the old `features` job behavior. RUSTFLAGS replaces
+          # .cargo/config.toml's target flags, so the x86-64 runner's carry-less multiply flags are
+          # repeated here (kogany-yugen refuses to compile without them).
+          RUSTFLAGS: -D warnings -C target-feature=+pclmulqdq,+sse4.1
 
       # Upstream's crates.io publish preflight. Kogany never publishes to crates.io: its
       # kogany-* crates are path-only and its zakura-* crates resolve through the common

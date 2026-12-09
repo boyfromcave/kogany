@@ -218,7 +218,7 @@ checksum = "32637268377fc7b10a8c6d51de3e7fba1ce5dd371a96e342b34e6078db558e7f"
 [[package]]
 name = "binius-circuits"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-core",
  "binius-frontend",
@@ -233,7 +233,7 @@ dependencies = [
 [[package]]
 name = "binius-compute"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "rayon",
 ]
@@ -241,7 +241,7 @@ dependencies = [
 [[package]]
 name = "binius-core"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-field",
  "binius-utils",
@@ -254,7 +254,7 @@ dependencies = [
 [[package]]
 name = "binius-field"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-utils",
  "bytemuck",
@@ -267,7 +267,7 @@ dependencies = [
 [[package]]
 name = "binius-frontend"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-compute",
  "binius-core",
@@ -286,7 +286,7 @@ dependencies = [
 [[package]]
 name = "binius-hash"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-utils",
  "blake3",
@@ -299,7 +299,7 @@ dependencies = [
 [[package]]
 name = "binius-hash-prover"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-compute",
  "binius-field",
@@ -319,7 +319,7 @@ dependencies = [
 [[package]]
 name = "binius-iop"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-core",
  "binius-field",
@@ -337,7 +337,7 @@ dependencies = [
 [[package]]
 name = "binius-iop-prover"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-compute",
  "binius-core",
@@ -360,7 +360,7 @@ dependencies = [
 [[package]]
 name = "binius-ip"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "array-util",
  "binius-core",
@@ -374,7 +374,7 @@ dependencies = [
 [[package]]
 name = "binius-ip-prover"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "auto_impl",
  "binius-compute",
@@ -392,7 +392,7 @@ dependencies = [
 [[package]]
 name = "binius-math"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-compute",
  "binius-field",
@@ -407,7 +407,7 @@ dependencies = [
 [[package]]
 name = "binius-prover"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-compute",
  "binius-core",
@@ -439,7 +439,7 @@ dependencies = [
 [[package]]
 name = "binius-recursion"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-circuits",
  "binius-core",
@@ -462,7 +462,7 @@ dependencies = [
 [[package]]
 name = "binius-spartan-frontend"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-field",
  "binius-utils",
@@ -473,7 +473,7 @@ dependencies = [
 [[package]]
 name = "binius-spartan-prover"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-compute",
  "binius-core",
@@ -499,7 +499,7 @@ dependencies = [
 [[package]]
 name = "binius-spartan-verifier"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-core",
  "binius-field",
@@ -517,7 +517,7 @@ dependencies = [
 [[package]]
 name = "binius-transcript"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "auto_impl",
  "binius-field",
@@ -533,7 +533,7 @@ dependencies = [
 [[package]]
 name = "binius-utils"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "array-util",
  "bytes",
@@ -546,7 +546,7 @@ dependencies = [
 [[package]]
 name = "binius-verifier"
 version = "0.1.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-core",
  "binius-field",
@@ -3909,7 +3909,7 @@ dependencies = [
 [[package]]
 name = "yugen-proof-b2"
 version = "0.0.0"
-source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=3e7a5d061285f56ad5941264741248c4bd7f5325#3e7a5d061285f56ad5941264741248c4bd7f5325"
+source = "git+https://github.com/boyfromcave/yugen-proof-b2.git?rev=468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c#468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c"
 dependencies = [
  "binius-circuits",
  "binius-compute",

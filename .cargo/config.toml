@@ -15,3 +15,16 @@ RUST_BACKTRACE="1"
 [profile.profiling]
 inherits = "release"
 debug = true
+
+# kogany: the Yugen System B verifiers (yugen-proof-b2, Binius64) pick their binary-field multiplier
+# at compile time; without these the products are a software fallback. Required: the
+# `kogany-yugen` crate refuses to compile without them (so an environment RUSTFLAGS, which replaces
+# this table, cannot drop them silently) and koganyd refuses to start on a CPU without them.
+# Minimum CPU: x86-64 with PCLMULQDQ and SSE4.1 (Intel Westmere 2010, AMD Bulldozer 2011, or later),
+# or aarch64 with the Cryptographic Extension (AES and PMULL); docs/kogany.md "Minimum CPU".
+# Apple aarch64 targets enable `aes` by default. Same flags as ycash6's yugen-leafverify.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-feature=+pclmulqdq,+sse4.1"]
+
+[target.'cfg(all(target_arch = "aarch64", target_os = "linux"))']
+rustflags = ["-C", "target-feature=+aes"]
