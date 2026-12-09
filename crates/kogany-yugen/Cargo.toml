@@ -19,9 +19,9 @@ yugen-ref = { git = "https://github.com/boyfromcave/yugen-spec.git", rev = "e93f
 # System A (yugen-proof-a bbe5c5f) and its vendored verifier.
 yugen-proof-a = { git = "https://github.com/boyfromcave/yugen-proof-a.git", rev = "bbe5c5f6441a8f4eb757d27a47ad0483ee8b388a" }
 verifier_e2 = { git = "https://github.com/boyfromcave/yugen-proof-a.git", rev = "bbe5c5f6441a8f4eb757d27a47ad0483ee8b388a" }
-# System B (yugen-proof-b2 15a6d68, PR #2: regrouped native wiring check, #[inline] field ops): the consensus build, category 1 mixed field, BLAKE3 Merkle.
-yugen-proof-b2 = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "15a6d68f42f4262e958832c352823f5c35d9711a", features = ["cat1t", "blake3"] }
-binius-core = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "15a6d68f42f4262e958832c352823f5c35d9711a" }
+# System B (yugen-proof-b2 468a6c3, PR #2 merged: regrouped native wiring check, #[inline] field ops): the consensus build, category 1 mixed field, BLAKE3 Merkle.
+yugen-proof-b2 = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c", features = ["cat1t", "blake3"] }
+binius-core = { git = "https://github.com/boyfromcave/yugen-proof-b2.git", rev = "468a6c3b0dba565b0ce8035d4d9d0fad78c4be2c" }
 # The helper's request and result documents, and the cache keys (Y5).
 hex = { workspace = true }
 serde_json = { workspace = true }
