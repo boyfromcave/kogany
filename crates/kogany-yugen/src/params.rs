@@ -35,7 +35,7 @@ pub const PINS: [Pin; 4] = [
     },
     Pin {
         url: "https://github.com/boyfromcave/yugen-proof-b2.git",
-        rev: "70bc9bc26c7db7f6574a73a5fe07260e8af2ee03",
+        rev: "15a6d68f42f4262e958832c352823f5c35d9711a",
     },
 ];
 
