@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 
 use super::{Fault, Why, HELPER_NOT_RUN};
 
+pub mod pool;
+
 /// The hidden koganyd subcommand that runs one root verification.
 pub const SUBCOMMAND: &str = "yugen-verify-root";
 
@@ -120,6 +122,11 @@ fn run_root(
         .ok_or("FAIL no yugen.b_plan")?;
     // The helper's checks of the wire form, verdicts on the proof bytes, before any child runs.
     split_wire(blob)?;
+    // `yugen.bundle_workers` above 0: the same verification on a long-lived worker that holds
+    // the plan ([`pool`]); the answer is read as this child's output is.
+    if let Some(p) = pool::node_pool_for(cfg) {
+        return p.verify(top0, stmt, blob, timeout);
+    }
     let kind = if top0 { "t0" } else { "t" };
     let _slot = ROOT_SLOT.lock().unwrap_or_else(|p| p.into_inner());
     let mut cmd = Command::new(&cfg.program);
@@ -259,6 +266,15 @@ fn run_child(mut cmd: Command, input: Vec<u8>, timeout: Duration) -> Result<Chil
 /// 0 accepted, 1 rejected, 2 a usage, input or plan error (nothing verified).
 #[allow(clippy::print_stdout, clippy::print_stderr)]
 pub fn subcommand_main(args: &[OsString]) -> i32 {
+    if args.first().is_some_and(|a| a == pool::SERVE) {
+        let rest: Option<Vec<String>> = args
+            .get(1..)
+            .unwrap_or_default()
+            .iter()
+            .map(|s| s.to_str().map(str::to_string))
+            .collect();
+        return rest.map_or(2, |r| pool::serve_main(&r));
+    }
     match child(args) {
         Ok(Ok(label)) => {
             println!("ACCEPT {label}");

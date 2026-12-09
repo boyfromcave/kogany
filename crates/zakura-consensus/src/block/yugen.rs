@@ -117,6 +117,10 @@ pub struct YugenConfig {
     pub leaf_pool_bytes: u64,
     /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
     pub test_stub_proofs: bool,
+    /// Long-lived System B root verifiers (`-yugenbundleworkers`), each holding the plan
+    /// (about 9.6 GB) loaded once at startup instead of a child per root verification; at most
+    /// 8. 0 (the default): a child per root verification, as before. Needs `b_plan`.
+    pub bundle_workers: usize,
     /// Regtest only, for tests: the next this many blocks at or above Yugen's activation find
     /// the pool state unavailable when they connect, a node fault and never a verdict
     /// (ycashd's `-yugentestfault=coins:<n>`).
@@ -132,6 +136,7 @@ impl Default for YugenConfig {
             peer_verify_rate: kogany_yugen::relay::DEFAULT_PEER_VERIFY_RATE,
             leaf_pool_bytes: kogany_yugen::relay::DEFAULT_LEAF_POOL_BYTES,
             test_stub_proofs: false,
+            bundle_workers: 0,
             test_connect_faults: 0,
         }
     }
@@ -168,11 +173,20 @@ pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxErr
         }
         zs::yugen::set_yugen_test_connect_faults(config.test_connect_faults);
     }
+    if config.bundle_workers > 0 && config.b_plan.is_none() {
+        return Err("yugen.bundle_workers needs yugen.b_plan".into());
+    }
     let root = RootConfig::own_binary(config.b_plan.clone())?;
-    let mut verifiers = Config::new(root);
+    let mut verifiers = Config::new(root.clone());
     verifiers.verify_timeout = std::time::Duration::from_secs(config.verify_timeout);
     verifiers.mempool_verify_timeout =
         std::time::Duration::from_secs(config.mempool_verify_timeout);
+    // The workers load their plans in the background, each allowed the block timeout.
+    kogany_yugen::verify::root::pool::start_node_pool(
+        root,
+        config.bundle_workers,
+        verifiers.verify_timeout,
+    );
     Ok(CONFIG
         .set(NodeYugen {
             verifiers,
