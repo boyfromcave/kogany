@@ -28,6 +28,62 @@ fn limit_glibc_malloc_arenas() {
 #[cfg(target_arch = "x86_64")]
 mod cpu_features;
 
+/// kogany (Yugen): the CPU features `.cargo/config.toml` compiles the System B verifiers for, checked
+/// once before anything else runs (the `yugen-verify-root` child included). Read from the CPU, not
+/// with `is_x86_feature_detected!`, which answers from the build's own flags.
+#[cfg(feature = "yugen")]
+mod yugen_cpu {
+    /// The documented minimum (docs/kogany.md "Minimum CPU", as ycash6's doc/yugen-node.md).
+    pub(crate) const MINIMUM: &str = "x86-64 with PCLMULQDQ and SSE4.1 (Intel Westmere 2010, AMD \
+        Bulldozer 2011, or later), or aarch64 with the Cryptographic Extension (AES and PMULL)";
+
+    /// The required features this CPU lacks.
+    #[allow(unsafe_code, reason = "getauxval reads the kernel's hardware capability word")]
+    pub(crate) fn missing() -> Vec<&'static str> {
+        #[allow(unused_mut)]
+        let mut missing = Vec::new();
+        #[cfg(target_arch = "x86_64")]
+        {
+            // CPUID leaf 1, ECX: bit 1 PCLMULQDQ, bit 19 SSE4.1.
+            let ecx = core::arch::x86_64::__cpuid(1).ecx;
+            if ecx & (1 << 1) == 0 {
+                missing.push("pclmulqdq");
+            }
+            if ecx & (1 << 19) == 0 {
+                missing.push("sse4.1");
+            }
+        }
+        #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+        {
+            // SAFETY: getauxval only reads the process's auxiliary vector.
+            let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
+            if hwcap & libc::HWCAP_AES == 0 {
+                missing.push("aes");
+            }
+            if hwcap & libc::HWCAP_PMULL == 0 {
+                missing.push("pmull");
+            }
+        }
+        missing
+    }
+
+    /// Exits with an operator-facing explanation on a CPU without the features.
+    #[inline(never)]
+    #[allow(clippy::print_stderr, reason = "this runs before tracing is initialized")]
+    pub(crate) fn exit_if_missing() {
+        let missing = missing();
+        if missing.is_empty() {
+            return;
+        }
+        eprintln!(
+            "koganyd cannot run on this CPU: it lacks {}. The Yugen proof verifiers are built for \
+             the carry-less multiply instruction; the minimum is {MINIMUM}.",
+            missing.join(", ")
+        );
+        std::process::exit(1);
+    }
+}
+
 /// Process entry point for `zakurad`
 #[cfg_attr(
     feature = "ycash",
@@ -43,6 +99,10 @@ fn main() {
         );
         std::process::exit(2);
     }
+
+    // kogany: before any Yugen verification, the root child included.
+    #[cfg(feature = "yugen")]
+    yugen_cpu::exit_if_missing();
 
     // kogany (Yugen M5, M5-D2): `koganyd yugen-verify-root …` is the node's own child process
     // for one System B root verification (about 9.6 GB); it never boots the node.

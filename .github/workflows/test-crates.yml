@@ -107,8 +107,10 @@ jobs:
           cargo hack check --workspace
           cargo hack check --workspace --no-default-features
         env:
-          # Treat warnings as errors, preserving the old `features` job behavior.
-          RUSTFLAGS: -D warnings
+          # Treat warnings as errors, preserving the old `features` job behavior. RUSTFLAGS replaces
+          # .cargo/config.toml's target flags, so the x86-64 runner's carry-less multiply flags are
+          # repeated here (kogany-yugen refuses to compile without them).
+          RUSTFLAGS: -D warnings -C target-feature=+pclmulqdq,+sse4.1
 
       # Upstream's crates.io publish preflight. Kogany never publishes to crates.io: its
       # kogany-* crates are path-only and its zakura-* crates resolve through the common

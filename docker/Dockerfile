@@ -178,6 +178,12 @@ RUN --mount=type=bind,source=crates/xtask,target=crates/xtask \
     [ -n "${SHORT_SHA}" ] && export SHORT_SHA="${SHORT_SHA}" || true; \
     if [ -n "${CARGO_BUILD_JOBS}" ]; then export CARGO_BUILD_JOBS; else unset CARGO_BUILD_JOBS; fi; \
     case ",${FEATURES// /,}," in *,ycash,*) NODE_BIN=koganyd ;; *) NODE_BIN=zakurad ;; esac; \
+    # kogany: RUSTFLAGS (above) replaces .cargo/config.toml's target flags, so the carry-less \
+    # multiply flags the Yugen verifiers need are added here per architecture (docs/kogany.md). \
+    case "$(uname -m)" in \
+      x86_64) export RUSTFLAGS="${RUSTFLAGS} -C target-feature=+pclmulqdq,+sse4.1" ;; \
+      aarch64) export RUSTFLAGS="${RUSTFLAGS} -C target-feature=+aes" ;; \
+    esac; \
     cargo build --locked --release --features "${FEATURES}" --package kogany --bin "${NODE_BIN}" --bin zakura-rollback-state --bin zakura-prune-state && \
     mkdir -p /opt/node-bin && \
     cp "${CARGO_TARGET_DIR}/release/${NODE_BIN}" /opt/node-bin/ && \

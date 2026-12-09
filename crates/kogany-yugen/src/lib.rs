@@ -29,6 +29,20 @@
     clippy::disallowed_types
 )]
 
+// The System B verifiers need the carry-less multiply path (`.cargo/config.toml`). An environment
+// RUSTFLAGS replaces that table; refuse to build rather than fall back silently.
+#[cfg(all(target_arch = "x86_64", not(all(target_feature = "pclmulqdq", target_feature = "sse4.1"))))]
+compile_error!(
+    "kogany-yugen needs -C target-feature=+pclmulqdq,+sse4.1 on x86-64 (.cargo/config.toml); \
+     an environment RUSTFLAGS replaces it, so add the flags there"
+);
+#[cfg(all(target_arch = "aarch64", target_os = "linux", not(target_feature = "aes")))]
+compile_error!(
+    "kogany-yugen needs -C target-feature=+aes on aarch64 Linux (.cargo/config.toml); \
+     an environment RUSTFLAGS replaces it, so add the flags there"
+);
+
+
 pub mod bundle;
 pub mod cache;
 pub mod caps;
