@@ -28,7 +28,7 @@ fn main() {
     if args.get(1).map(|a| a == SUBCOMMAND) == Some(true) {
         std::process::exit(child(args.get(2..).unwrap_or_default()));
     }
-    let tests: [(&str, fn()); 14] = [
+    let tests: [(&str, fn()); 15] = [
         ("accept", accept),
         ("reject_is_a_verdict", reject_is_a_verdict),
         (
@@ -49,6 +49,7 @@ fn main() {
         ("pool_dead_worker_is_restarted", pool_dead_restarts),
         ("pool_never_loaded_is_not_run", pool_never_loaded),
         ("pool_bad_answer_is_a_failure", pool_bad_answer),
+        ("pool_out_of_step_is_a_failure", pool_out_of_step),
     ];
     // The libtest protocol cargo-nextest speaks to a `harness = false` binary: `--list`
     // (`--ignored` lists nothing: no test here is ignored) and one exact name per run.
@@ -271,15 +272,18 @@ fn serve_child(mode: &str) -> i32 {
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("line");
         served += 1;
-        let kind = line.split(' ').next().unwrap_or("");
+        let mut f = line.split(' ');
+        let (id, kind) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
         match mode {
-            "serve" if kind == "t0" => println!("REJECT root Top0: the sumcheck fails"),
-            "serve" => println!("ACCEPT root Top {}", line.len()),
+            "serve" if kind == "t0" => println!("{id} REJECT root Top0: the sumcheck fails"),
+            "serve" => println!("{id} ACCEPT root Top {}", line.len()),
             // The first request hangs, the next is answered.
             "hang" if served == 1 => std::thread::sleep(Duration::from_secs(30)),
-            "hang" => println!("ACCEPT root Top"),
+            "hang" => println!("{id} ACCEPT root Top"),
             "die" => std::process::exit(3),
-            "garbage" => println!("ACCEPT"),
+            "garbage" => println!("{id} ACCEPT"),
+            // A stray line before the answer: never read as the answer.
+            "stray" => println!("ACCEPT root Top\n{id} REJECT root Top: x"),
             _ => return 2,
         }
     }
@@ -318,7 +322,11 @@ fn pool_answers() {
         .unwrap_err();
     assert_eq!(fault, Fault::None);
     assert_eq!(msg, "proof B: REJECT root Top0: the sumcheck fails");
-    // Loaded once each: two workers served six requests.
+    // Loaded once each: two workers (warmed one after the other) served six requests.
+    let t0 = Instant::now();
+    while starts(&f) < 2 && t0.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(starts(&f), 2);
     // No plan: a failure before any worker.
     let p = RootPool::new(cfg(None), 1);
@@ -383,6 +391,21 @@ fn pool_bad_answer() {
         .unwrap_err();
     assert!(msg.starts_with("FAIL"), "{msg}");
     assert_eq!(fault, Fault::None);
+}
+
+fn pool_out_of_step() {
+    let (p, f) = pool("stray", 1);
+    let (msg, fault) = p
+        .verify_root(false, None, &wire(1, 1), Duration::from_secs(30))
+        .unwrap_err();
+    assert!(
+        msg.starts_with("FAIL b2verify (serve): out of step"),
+        "{msg}"
+    );
+    assert_eq!(fault, Fault::None);
+    // The worker was killed: the next check starts a fresh one.
+    let _ = p.verify_root(false, None, &wire(1, 1), Duration::from_secs(30));
+    assert_eq!(starts(&f), 2);
 }
 
 /// The real root: the public bench chain's `v-t` (accepted) and `bad-t` (refused) against the

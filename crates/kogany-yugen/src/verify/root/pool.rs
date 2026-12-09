@@ -9,8 +9,11 @@
 //! ran ([`Fault::NotRun`]); one that dies or runs out of time on a request is killed, that check
 //! is a failure, and the worker is started again on its next use. A failure is never a pass.
 //!
-//! The request is one line: `<t|t0> <digest hex|-> <wire form hex>`. A worker exits at the end
-//! of its standard input, so the workers end with the node, whatever way the node ends.
+//! The request is one line, `<id> <t|t0> <digest hex|-> <wire form hex>`, and the answer is
+//! `<id> <line>`: an answer whose id is not the request's (a stray line on the worker's output)
+//! is a failure and the worker is killed, so no answer is ever read as another proof's. A panic
+//! ends the worker. A worker exits at the end of its standard input, so the workers end with the
+//! node, whatever way the node ends (after its current plan load or request).
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
@@ -31,11 +34,17 @@ pub const READY: &str = "READY";
 /// The most workers a node runs (each holds about 9.6 GB), as ycashd caps `-yugenbundleworkers`.
 pub const MAX_WORKERS: usize = 8;
 
+/// The time a worker started at node startup has for its plan load (about 14 s on an idle
+/// machine, 40 – 48 s seen on a loaded node), whatever the verification timeouts are.
+pub const WARM_LOAD_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// One started worker.
 struct Worker {
     child: Child,
     stdin: ChildStdin,
     lines: Receiver<String>,
+    /// The id of the last request.
+    next: u64,
 }
 
 impl Worker {
@@ -60,19 +69,25 @@ impl Worker {
             return Err("no pipes".into());
         };
         let (tx, lines) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                if tx.send(line).is_err() {
-                    break;
+        let reader = std::thread::Builder::new()
+            .name("yugen-root-worker".into())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if tx.send(line).is_err() {
+                        break;
+                    }
                 }
-            }
-        });
+            });
         let w = Worker {
             child,
             stdin,
             lines,
+            next: 0,
         };
+        if let Err(e) = reader {
+            return Err(format!("reader thread: {e}"));
+        }
         // On every error path `w` is dropped, which kills it.
         let why = match w.lines.recv_timeout(load) {
             Ok(l) if l == READY => return Ok(w),
@@ -122,24 +137,35 @@ impl RootPool {
         &self.cfg
     }
 
-    /// Starts every idle worker that is not running, each on its own thread, allowing `load`
-    /// for its plan (node startup). A worker that does not load stays unstarted and is tried
-    /// again on its next use.
+    /// Starts the idle workers that are not running, one after another on a background thread
+    /// (one plan load at a time), allowing `load` for each plan (node startup). A worker that
+    /// does not load stays unstarted and is tried again on its next use. Each slot is back in
+    /// the pool as soon as its worker is ready, so checks are served while the rest load.
     pub fn warm(self: &Arc<Self>, load: Duration) {
         let mut g = self.idle.lock().unwrap_or_else(|p| p.into_inner());
         let cold = g.iter().filter(|s| s.is_none()).count();
         g.retain(|s| s.is_some());
         drop(g);
-        for _ in 0..cold {
-            let pool = Arc::clone(self);
-            std::thread::spawn(move || {
+        let pool = Arc::clone(self);
+        let warm = move || {
+            for _ in 0..cold {
                 let w = pool
                     .cfg
                     .plan
                     .as_deref()
                     .and_then(|p| Worker::start(&pool.cfg, p, load).ok());
                 pool.give_back(w);
-            });
+            }
+        };
+        // Without a thread the slots go back unstarted (started on first use): none is lost.
+        if std::thread::Builder::new()
+            .name("yugen-root-warm".into())
+            .spawn(warm)
+            .is_err()
+        {
+            for _ in 0..cold {
+                self.give_back(None);
+            }
         }
     }
 
@@ -152,8 +178,7 @@ impl RootPool {
     }
 
     /// Takes an idle slot, preferring a ready worker, waiting up to `wait`.
-    fn take(&self, wait: Duration) -> Option<Slot> {
-        let deadline = Instant::now().checked_add(wait);
+    fn take(&self, deadline: Instant) -> Option<Slot> {
         let mut g = self.idle.lock().unwrap_or_else(|p| p.into_inner());
         loop {
             if let Some(i) = g.iter().position(Option::is_some) {
@@ -162,10 +187,7 @@ impl RootPool {
             if let Some(s) = g.pop_front() {
                 return Some(s);
             }
-            let left = match deadline {
-                Some(d) => d.saturating_duration_since(Instant::now()),
-                None => Duration::from_secs(1),
-            };
+            let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return None;
             }
@@ -178,8 +200,8 @@ impl RootPool {
     }
 
     /// One root verification on a worker: the one-shot child's result for the same input.
-    /// `timeout` bounds the wait for a free worker, a cold worker's plan load, and, from the
-    /// moment a worker is ready, the verification itself.
+    /// `timeout` bounds the wait for a free worker and a cold worker's plan load together, and,
+    /// from the moment a worker is ready, the verification itself (as ycashd's bundle workers).
     pub(crate) fn verify(
         &self,
         top0: bool,
@@ -197,13 +219,23 @@ impl RootPool {
             .as_deref()
             .filter(|p| !p.as_os_str().is_empty())
             .ok_or("FAIL no yugen.b_plan")?;
-        let Some(slot) = self.take(timeout) else {
+        // A timeout too large for the clock waits as long as the clock allows.
+        let now = Instant::now();
+        let deadline = now
+            .checked_add(timeout)
+            .or_else(|| now.checked_add(Duration::from_secs(86_400 * 365)))
+            .unwrap_or(now);
+        let Some(slot) = self.take(deadline) else {
             return Err(not_run("no root worker free".into()));
         };
         let live = slot.and_then(|mut w| w.alive().then_some(w));
         let mut w = match live {
             Some(w) => w,
-            None => match Worker::start(&self.cfg, plan, timeout) {
+            None => match Worker::start(
+                &self.cfg,
+                plan,
+                deadline.saturating_duration_since(Instant::now()),
+            ) {
                 Ok(w) => w,
                 Err(e) => {
                     self.give_back(None);
@@ -211,8 +243,12 @@ impl RootPool {
                 }
             },
         };
+        // A line left over from earlier (never expected) would be read as this answer: drop it.
+        while w.lines.try_recv().is_ok() {}
+        w.next = w.next.wrapping_add(1);
+        let id = w.next.to_string();
         let line = format!(
-            "{} {} {}\n",
+            "{id} {} {} {}\n",
             if top0 { "t0" } else { "t" },
             stmt.map_or_else(|| "-".to_string(), hex::encode),
             hex::encode(blob)
@@ -228,10 +264,25 @@ impl RootPool {
         }
         // The check's own time starts once it holds a ready worker.
         match w.lines.recv_timeout(timeout) {
-            Ok(answer) => {
-                self.give_back(Some(w));
-                map_answer(&answer)
-            }
+            Ok(answer) => match answer
+                .strip_prefix(id.as_str())
+                .and_then(|a| a.strip_prefix(' '))
+            {
+                Some(a) => {
+                    let r = map_answer(a);
+                    self.give_back(Some(w));
+                    r
+                }
+                None => {
+                    // Not this request's answer: the worker is out of step. A failure.
+                    drop(w);
+                    self.give_back(None);
+                    Err(Why {
+                        msg: format!("FAIL b2verify (serve): out of step: {answer}"),
+                        fault: Fault::None,
+                    })
+                }
+            },
             Err(e) => {
                 // Timed out or died: killed, started again on its next use. A failure.
                 drop(w);
@@ -330,10 +381,10 @@ pub(super) fn serve_main(args: &[String]) -> i32 {
     }
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { return 2 };
-        let answer =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve_one(&root, &line)))
-                .unwrap_or_else(|_| "FAIL panic".into());
-        if writeln!(out, "{}", answer.replace('\n', " "))
+        // A panic ends the worker (exit 101): the node reads a failure and starts a fresh one.
+        let (id, request) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+        let answer = serve_one(&root, request);
+        if writeln!(out, "{id} {}", answer.replace('\n', " "))
             .and_then(|()| out.flush())
             .is_err()
         {

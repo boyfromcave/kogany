@@ -176,25 +176,31 @@ pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxErr
     if config.bundle_workers > 0 && config.b_plan.is_none() {
         return Err("yugen.bundle_workers needs yugen.b_plan".into());
     }
+    if config.bundle_workers > kogany_yugen::verify::root::pool::MAX_WORKERS {
+        return Err("yugen.bundle_workers is at most 8".into());
+    }
     let root = RootConfig::own_binary(config.b_plan.clone())?;
     let mut verifiers = Config::new(root.clone());
     verifiers.verify_timeout = std::time::Duration::from_secs(config.verify_timeout);
     verifiers.mempool_verify_timeout =
         std::time::Duration::from_secs(config.mempool_verify_timeout);
-    // The workers load their plans in the background, each allowed the block timeout.
-    kogany_yugen::verify::root::pool::start_node_pool(
-        root,
-        config.bundle_workers,
-        verifiers.verify_timeout,
-    );
-    Ok(CONFIG
+    let first = CONFIG
         .set(NodeYugen {
             verifiers,
             stub_proofs: config.test_stub_proofs,
             peer_verify_rate: config.peer_verify_rate,
             leaf_pool_bytes: config.leaf_pool_bytes,
         })
-        .is_ok())
+        .is_ok();
+    if first {
+        // The workers load their plans in the background, one at a time.
+        kogany_yugen::verify::root::pool::start_node_pool(
+            root,
+            config.bundle_workers,
+            kogany_yugen::verify::root::pool::WARM_LOAD_TIMEOUT,
+        );
+    }
+    Ok(first)
 }
 
 pub(crate) fn node_config() -> &'static NodeYugen {
