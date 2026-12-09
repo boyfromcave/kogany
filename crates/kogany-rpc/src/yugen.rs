@@ -455,12 +455,23 @@ impl ProofWorker {
     /// A worker of `workers`, or `None` while all are in use (always, when `workers` is 0).
     pub(crate) fn try_take(workers: u32) -> Option<Self> {
         use std::sync::atomic::Ordering;
-        PROOF_WORKERS_BUSY
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < workers).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| ProofWorker(()))
+        // A plain CAS loop: `fetch_update` is deprecated on newer toolchains and `try_update`
+        // does not exist on older ones (as zakura-quic's `try_add`).
+        let mut held = PROOF_WORKERS_BUSY.load(Ordering::Acquire);
+        loop {
+            if held >= workers {
+                return None;
+            }
+            match PROOF_WORKERS_BUSY.compare_exchange_weak(
+                held,
+                held + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(ProofWorker(())),
+                Err(current) => held = current,
+            }
+        }
     }
 }
 
