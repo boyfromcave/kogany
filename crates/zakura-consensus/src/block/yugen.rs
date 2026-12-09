@@ -124,6 +124,10 @@ pub struct YugenConfig {
     pub check_workers: u32,
     /// Regtest only: System B proofs are stubs (`-yugenteststubproofs`).
     pub test_stub_proofs: bool,
+    /// Long-lived System B root verifiers (`-yugenbundleworkers`), each holding the plan
+    /// (about 9.6 GB) loaded once at startup instead of a child per root verification; at most
+    /// 8. 0 (the default): a child per root verification, as before. Needs `b_plan`.
+    pub bundle_workers: usize,
     /// Regtest only, for tests: the next this many blocks at or above Yugen's activation find
     /// the pool state unavailable when they connect, a node fault and never a verdict
     /// (ycashd's `-yugentestfault=coins:<n>`).
@@ -141,6 +145,7 @@ impl Default for YugenConfig {
             check_cheap_rate: DEFAULT_CHECK_CHEAP_RATE,
             check_workers: DEFAULT_CHECK_WORKERS,
             test_stub_proofs: false,
+            bundle_workers: 0,
             test_connect_faults: 0,
         }
     }
@@ -179,12 +184,18 @@ pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxErr
         }
         zs::yugen::set_yugen_test_connect_faults(config.test_connect_faults);
     }
+    if config.bundle_workers > 0 && config.b_plan.is_none() {
+        return Err("yugen.bundle_workers needs yugen.b_plan".into());
+    }
+    if config.bundle_workers > kogany_yugen::verify::root::pool::MAX_WORKERS {
+        return Err("yugen.bundle_workers is at most 8".into());
+    }
     let root = RootConfig::own_binary(config.b_plan.clone())?;
-    let mut verifiers = Config::new(root);
+    let mut verifiers = Config::new(root.clone());
     verifiers.verify_timeout = std::time::Duration::from_secs(config.verify_timeout);
     verifiers.mempool_verify_timeout =
         std::time::Duration::from_secs(config.mempool_verify_timeout);
-    Ok(CONFIG
+    let first = CONFIG
         .set(NodeYugen {
             verifiers,
             stub_proofs: config.test_stub_proofs,
@@ -193,7 +204,16 @@ pub fn configure(network: &Network, config: &YugenConfig) -> Result<bool, BoxErr
             check_cheap_rate: config.check_cheap_rate,
             check_workers: config.check_workers,
         })
-        .is_ok())
+        .is_ok();
+    if first {
+        // The workers load their plans in the background, one at a time.
+        kogany_yugen::verify::root::pool::start_node_pool(
+            root,
+            config.bundle_workers,
+            kogany_yugen::verify::root::pool::WARM_LOAD_TIMEOUT,
+        );
+    }
+    Ok(first)
 }
 
 pub(crate) fn node_config() -> &'static NodeYugen {

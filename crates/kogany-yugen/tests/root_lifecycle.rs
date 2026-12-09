@@ -19,6 +19,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use kogany_yugen::verify::root::pool::RootPool;
 use kogany_yugen::verify::root::{outcome, subcommand_main, RootConfig, SUBCOMMAND};
 use kogany_yugen::verify::Fault;
 
@@ -27,7 +28,7 @@ fn main() {
     if args.get(1).map(|a| a == SUBCOMMAND) == Some(true) {
         std::process::exit(child(args.get(2..).unwrap_or_default()));
     }
-    let tests: [(&str, fn()); 9] = [
+    let tests: [(&str, fn()); 15] = [
         ("accept", accept),
         ("reject_is_a_verdict", reject_is_a_verdict),
         (
@@ -43,6 +44,12 @@ fn main() {
             "real_subcommand_without_a_plan_is_a_failure",
             real_without_plan,
         ),
+        ("pool_answers_as_the_one_shot", pool_answers),
+        ("pool_timeout_restarts_the_worker", pool_timeout_restarts),
+        ("pool_dead_worker_is_restarted", pool_dead_restarts),
+        ("pool_never_loaded_is_not_run", pool_never_loaded),
+        ("pool_bad_answer_is_a_failure", pool_bad_answer),
+        ("pool_out_of_step_is_a_failure", pool_out_of_step),
     ];
     // The libtest protocol cargo-nextest speaks to a `harness = false` binary: `--list`
     // (`--ignored` lists nothing: no test here is ignored) and one exact name per run.
@@ -80,6 +87,9 @@ fn child(args: &[OsString]) -> i32 {
     let mode = std::env::var("KOGANY_YUGEN_CHILD").unwrap_or_default();
     if mode == "real" {
         return subcommand_main(args);
+    }
+    if args.first().is_some_and(|a| a == "serve") {
+        return serve_child(&mode);
     }
     let mut input = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut input);
@@ -241,6 +251,163 @@ fn real_without_plan() {
     assert!(outcome(Some(0), "ACCEPT root Top\n", "").is_ok());
 }
 
+/// A scripted long-lived worker: `KOGANY_YUGEN_CHILD` says what it does. Each start appends a
+/// line to `KOGANY_YUGEN_STARTS` (when set), so a test counts restarts.
+fn serve_child(mode: &str) -> i32 {
+    use std::io::{BufRead, Write};
+    if let Ok(f) = std::env::var("KOGANY_YUGEN_STARTS") {
+        let mut o = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(f)
+            .expect("starts file");
+        let _ = writeln!(o, "start");
+    }
+    if mode == "noplan" {
+        println!("FAIL plan: no such directory");
+        return 2;
+    }
+    println!("READY");
+    let mut served = 0;
+    for line in std::io::stdin().lock().lines() {
+        let line = line.expect("line");
+        served += 1;
+        let mut f = line.split(' ');
+        let (id, kind) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+        match mode {
+            "serve" if kind == "t0" => println!("{id} REJECT root Top0: the sumcheck fails"),
+            "serve" => println!("{id} ACCEPT root Top {}", line.len()),
+            // The first request hangs, the next is answered.
+            "hang" if served == 1 => std::thread::sleep(Duration::from_secs(30)),
+            "hang" => println!("{id} ACCEPT root Top"),
+            "die" => std::process::exit(3),
+            "garbage" => println!("{id} ACCEPT"),
+            // A stray line before the answer: never read as the answer.
+            "stray" => println!("ACCEPT root Top\n{id} REJECT root Top: x"),
+            _ => return 2,
+        }
+    }
+    0
+}
+
+fn pool(mode: &str, workers: usize) -> (std::sync::Arc<RootPool>, PathBuf) {
+    std::env::set_var("KOGANY_YUGEN_CHILD", mode);
+    let starts =
+        std::env::temp_dir().join(format!("kogany-yugen-starts-{}-{mode}", std::process::id()));
+    let _ = std::fs::remove_file(&starts);
+    std::env::set_var("KOGANY_YUGEN_STARTS", &starts);
+    (RootPool::new(cfg(Some("/plan".into())), workers), starts)
+}
+
+fn starts(f: &PathBuf) -> usize {
+    std::fs::read_to_string(f).map_or(0, |s| s.lines().count())
+}
+
+fn pool_answers() {
+    let (p, f) = pool("serve", 2);
+    p.warm(Duration::from_secs(30));
+    for _ in 0..5 {
+        assert_eq!(
+            p.verify_root(
+                false,
+                Some(&[7; 32]),
+                &wire(3, 100),
+                Duration::from_secs(30)
+            ),
+            Ok(())
+        );
+    }
+    let (msg, fault) = p
+        .verify_root(true, None, &wire(1, 1), Duration::from_secs(30))
+        .unwrap_err();
+    assert_eq!(fault, Fault::None);
+    assert_eq!(msg, "proof B: REJECT root Top0: the sumcheck fails");
+    // Loaded once each: two workers (warmed one after the other) served six requests.
+    let t0 = Instant::now();
+    while starts(&f) < 2 && t0.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(starts(&f), 2);
+    // No plan: a failure before any worker.
+    let p = RootPool::new(cfg(None), 1);
+    let (msg, _) = p
+        .verify_root(false, None, &wire(1, 1), Duration::from_secs(5))
+        .unwrap_err();
+    assert_eq!(msg, "FAIL no yugen.b_plan");
+}
+
+fn pool_timeout_restarts() {
+    let (p, f) = pool("hang", 1);
+    let t0 = Instant::now();
+    let (msg, fault) = p
+        .verify_root(false, None, &wire(1, 1), Duration::from_millis(500))
+        .unwrap_err();
+    assert_eq!((msg.as_str(), fault), ("timeout", Fault::Timeout));
+    assert!(t0.elapsed() < Duration::from_secs(10));
+    // The hung worker was killed; a new one answers (its first request hangs again, so the
+    // restart is what the count shows).
+    let _ = p.verify_root(false, None, &wire(1, 1), Duration::from_millis(500));
+    assert_eq!(starts(&f), 2);
+}
+
+fn pool_dead_restarts() {
+    let (p, f) = pool("die", 1);
+    for _ in 0..2 {
+        let (msg, fault) = p
+            .verify_root(false, None, &wire(1, 1), Duration::from_secs(30))
+            .unwrap_err();
+        assert!(msg.starts_with("FAIL"), "{msg}");
+        assert_eq!(fault, Fault::None);
+    }
+    assert_eq!(
+        starts(&f),
+        2,
+        "a dead worker is started again on its next use"
+    );
+}
+
+fn pool_never_loaded() {
+    let (p, f) = pool("noplan", 1);
+    p.warm(Duration::from_secs(30));
+    let (msg, fault) = p
+        .verify_root(false, None, &wire(1, 1), Duration::from_secs(30))
+        .unwrap_err();
+    assert_eq!(fault, Fault::NotRun);
+    assert!(msg.starts_with("helper not run: serve: FAIL plan"), "{msg}");
+    assert!(starts(&f) >= 2);
+    // A missing binary is never run, never a pass.
+    let mut c = cfg(Some("/plan".into()));
+    c.program = "/nonexistent/koganyd".into();
+    let (_, fault) = RootPool::new(c, 1)
+        .verify_root(false, None, &wire(1, 1), Duration::from_secs(5))
+        .unwrap_err();
+    assert_eq!(fault, Fault::NotRun);
+}
+
+fn pool_bad_answer() {
+    let (p, _) = pool("garbage", 1);
+    let (msg, fault) = p
+        .verify_root(false, None, &wire(1, 1), Duration::from_secs(30))
+        .unwrap_err();
+    assert!(msg.starts_with("FAIL"), "{msg}");
+    assert_eq!(fault, Fault::None);
+}
+
+fn pool_out_of_step() {
+    let (p, f) = pool("stray", 1);
+    let (msg, fault) = p
+        .verify_root(false, None, &wire(1, 1), Duration::from_secs(30))
+        .unwrap_err();
+    assert!(
+        msg.starts_with("FAIL b2verify (serve): out of step"),
+        "{msg}"
+    );
+    assert_eq!(fault, Fault::None);
+    // The worker was killed: the next check starts a fresh one.
+    let _ = p.verify_root(false, None, &wire(1, 1), Duration::from_secs(30));
+    assert_eq!(starts(&f), 2);
+}
+
 /// The real root: the public bench chain's `v-t` (accepted) and `bad-t` (refused) against the
 /// published plan, each in its own child.
 fn heavy() {
@@ -277,6 +444,24 @@ fn heavy() {
             (true, Ok(())) => {}
             (false, Err((msg, Fault::None))) if msg.starts_with("proof B: REJECT") => {}
             (_, r) => panic!("{stem}: {r:?}"),
+        }
+    }
+    // The same two proofs on one long-lived worker: the plan loads once, the answers match.
+    let p = RootPool::new(c, 1);
+    let t0 = Instant::now();
+    p.warm(Duration::from_secs(900));
+    for (stem, accept) in [("v-t", true), ("bad-t", false), ("v-t", true)] {
+        let t1 = Instant::now();
+        let r = p.verify_root(false, None, &blob(stem), Duration::from_secs(900));
+        println!(
+            "heavy pool {stem}: {r:?} ({} ms, {} s since start)",
+            t1.elapsed().as_millis(),
+            t0.elapsed().as_secs()
+        );
+        match (accept, r) {
+            (true, Ok(())) => {}
+            (false, Err((msg, Fault::None))) if msg.starts_with("proof B: REJECT") => {}
+            (_, r) => panic!("pool {stem}: {r:?}"),
         }
     }
     println!("test heavy_real_root ... ok");
