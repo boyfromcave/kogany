@@ -31,11 +31,13 @@ Binius64) use for their binary-field products, with the same flags as ycashd's `
 (Intel Westmere 2010, AMD Bulldozer 2011, or later), or aarch64 with the Cryptographic Extension,
 AES and PMULL (AWS Graviton, Ampere, Apple silicon; not the Raspberry Pi 4). On a CPU without them
 `koganyd` prints `koganyd cannot run on this CPU: it lacks …` and exits 1 before it starts, and
-before any Yugen verification (the `yugen-verify-root` child included).
+before any Yugen verification (the `yugen-verify-root` child included). The binary is compiled for
+those features, so in rare cases an older CPU may stop it with "Illegal instruction" before the
+message.
 
 The flags are set in `.cargo/config.toml` (`[target.'cfg(target_arch = "x86_64")']`,
-`[target.aarch64-unknown-linux-gnu]`). An environment `RUSTFLAGS` replaces that table, so a build
-that sets one must add them itself (`docker/Dockerfile` and `test-crates.yml` do); without them the
+`[target.'cfg(all(target_arch = "aarch64", target_os = "linux"))']`). An environment `RUSTFLAGS` replaces that table, so a build
+that sets one must add them itself (`docker/Dockerfile`, `test-crates.yml` and every `setup-rust-toolchain` step's `rustflags` do); without them the
 `kogany-yugen` crate refuses to compile. The flags change no result: the verifiers return the same
 field values and verdicts with and without them.
 

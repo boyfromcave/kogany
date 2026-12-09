@@ -90,6 +90,12 @@ mod yugen_cpu {
     allow(clippy::print_stderr, reason = "the refusal exits before logging starts")
 )]
 fn main() {
+    // kogany: first, before any Yugen verification (the root child included). The rest of the binary
+    // is compiled for these features, so on an older CPU the process could in rare cases stop on an
+    // illegal instruction before this line; std itself is not recompiled with them.
+    #[cfg(feature = "yugen")]
+    yugen_cpu::exit_if_missing();
+
     // kogany: a `ycash` build is the Ycash node, `koganyd`; under Zcash's name it refuses to run,
     // so `cargo install --features ycash` can never shadow a Zcash `zakurad` on the same host.
     #[cfg(feature = "ycash")]
@@ -99,10 +105,6 @@ fn main() {
         );
         std::process::exit(2);
     }
-
-    // kogany: before any Yugen verification, the root child included.
-    #[cfg(feature = "yugen")]
-    yugen_cpu::exit_if_missing();
 
     // kogany (Yugen M5, M5-D2): `koganyd yugen-verify-root …` is the node's own child process
     // for one System B root verification (about 9.6 GB); it never boots the node.
