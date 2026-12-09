@@ -20,7 +20,7 @@ ycash = ["zakura-chain/ycash", "zakura-rpc/ycash", "zakura-script/ycash", "zakur
 
 # kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
 # the vault line's exactly.
-yugen = ["ycash", "zakura-chain/yugen", "zakura-rpc/yugen", "zakura-state/yugen", "dep:kogany-yugen", "dep:zakura-consensus"]
+yugen = ["ycash", "zakura-chain/yugen", "zakura-rpc/yugen", "zakura-state/yugen", "dep:kogany-yugen", "dep:zakura-consensus", "dep:tokio"]
 
 [dependencies]
 async-trait = { workspace = true }
@@ -38,6 +38,8 @@ kogany-yellowback = { path = "../kogany-yellowback" }
 # (submitbundle).
 kogany-yugen = { path = "../kogany-yugen", optional = true }
 zakura-consensus = { path = "../zakura-consensus", version = "12.0.0-rc0", optional = true }
+# The mempool admission check runs on a spawned task under a timeout.
+tokio = { workspace = true, features = ["rt", "time"], optional = true }
 # The miner address's P2PKH key hash: the YED payout key (W5-f, ycashd -yellowbackpayoutaddress).
 zcash_address = { workspace = true }
 zcash_protocol = { workspace = true }
