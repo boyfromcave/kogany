@@ -294,13 +294,33 @@ behaviours follow ycashd's there, each against Zakura's own:
   the switch off on a node whose RPC port untrusted clients can reach. With it off the answers
   carry none of these fields and read nothing extra; `vout[].valueSat` and `authdigest`, which
   cost nothing, are always served, as on every ycashd.
+- **The post-quantum coinbase rule** (ycashd `doc/pqready.md`, "The coinbase rule"). Mining
+  rewards move to post-quantum addresses in two steps, each at a height of its own per network
+  (`pq_coinbase_step1_height`, `pq_coinbase_step2_height` beside the activation heights; no
+  public network has either). From step 1 a coinbase output that pays a post-quantum address is
+  spent without being shielded first; from step 2 a coinbase pays post-quantum addresses only
+  (a block is refused with `bad-cb-pq-only-output-not-pq` or `bad-cb-pq-only-shielded-output`)
+  and no coinbase coin must be shielded. `mining.miner_address` is the one miner address, as
+  `-mineraddress` is: it takes a plain-YEC post-quantum address (`sqf…`/`sqs…`, `tqf…`/`tqs…`,
+  `rqf…`/`rqs…`) on a network that has a step 1 height. A template pays it from step 1 and not
+  before, and from step 2 a template is built only for one: otherwise `getblocktemplate` and
+  `generate` answer `pq-coinbase-miner-address: ...` with the height (code -1), and a node whose
+  next block is under step 2 refuses to start with a `mining.miner_address` that is not
+  post-quantum. The texts are ycashd's with `mining.miner_address` for `-mineraddress`; the
+  step 2 refusal ends with kogany's own remedy (ycashd's names its wallet, kogany has none).
+  `getblocktemplate` and `getcoinbasetemplatefor` carry
+  `"pqcoinbase": {"step": 0|1|2, "step1height": n, "step2height": n}` (-1 for a step 2
+  height that is not set), on a network that has a step 1 height and on no other. A reorg to below either height puts the
+  old rule back: the mempool is emptied and verified again at the new tip on every reorg, so a
+  transaction that needed the step leaves it. `rpcversion` is 14 with this rule.
 - **The YED payout key.** A transparent P2PKH `mining.miner_address` is also the Yellowback payout
   key the coinbase tag names, as ycashd takes `-mineraddress` when no `-yellowbackpayoutaddress`
   is set. `mining.yellowback_payout_address` (ycashd `-yellowbackpayoutaddress`) names the key
   explicitly: a transparent P2PKH address (the tag is v1, 36 bytes) or, since beta4, a plain-YEC
   post-quantum address of the network, `sqf…`/`sqs…`, `tqf…`/`tqs…` or `rqf…`/`rqs…` (the tag is
   v2, 49 bytes, and the pool fees of mints and redeems pay that key's 35-byte script). A
-  post-quantum `mining.miner_address` is not taken yet: set the payout address instead. `mining.yellowback_payout_default = false` (ycashd `-yellowbackpayoutdefault=0`, default
+  post-quantum `mining.miner_address` is the payout default as a P2PKH one is (a v2 tag), as
+  ycashd's post-quantum `-mineraddress`. `mining.yellowback_payout_default = false` (ycashd `-yellowbackpayoutdefault=0`, default
   on) leaves the node without a payout key: it emits no tag and `yed_setquote` refuses
   `no-payout-address`, as a ycashd mining to its wallet does. A Yellowback-live node can then mine
   to a transparent address without naming a payout key.
