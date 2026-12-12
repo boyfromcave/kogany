@@ -109,6 +109,171 @@ fn no_public_network_has_a_step_height() {
     }
 }
 
+/// The schedule refusals are asked of every network kind's final parameters, the compiled
+/// Mainnet parameters included (ycashd asks them "on every network's final parameters"): the
+/// Testnet and Regtest builders ask at run time, and Mainnet, which has no builder, is asked
+/// here and at build time.
+#[test]
+fn the_schedule_refusals_hold_on_every_compiled_network() {
+    for network in [
+        Network::Mainnet,
+        Network::new_default_testnet(),
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+        Network::new_regtest(Default::default()),
+    ] {
+        assert!(
+            testnet::check_pq_coinbase_schedule_of(&network).is_ok(),
+            "{network}"
+        );
+    }
+}
+
+/// The build-time check of compiled step heights (`const _` in `parameters::ycash`): each of
+/// the refusals fails the build of a Mainnet that breaks it, and Mainnet's own list, with no
+/// PQREADY height, admits no step height at all.
+#[test]
+fn compiled_step_heights_are_held_to_the_schedule_refusals() {
+    use crate::parameters::{
+        ycash::{compiled_pq_coinbase_schedule_is_valid as valid, MAINNET_ACTIVATION_HEIGHTS},
+        NetworkUpgrade::*,
+    };
+    let mandate_end = Height(2_275_000);
+    let h = |height: u32| Some(Height(height));
+
+    // Mainnet as compiled: no PQREADY, so no step 1 and no step 2.
+    assert!(valid(MAINNET_ACTIVATION_HEIGHTS, None, None, mandate_end));
+    assert!(!valid(
+        MAINNET_ACTIVATION_HEIGHTS,
+        h(3_300_000),
+        None,
+        mandate_end
+    ));
+
+    // A Mainnet with PQREADY at 3,300,000 and Vault above it, and one with PQREADY collapsed
+    // into Vault's height.
+    let with_pqready: Vec<_> = MAINNET_ACTIVATION_HEIGHTS
+        .iter()
+        .copied()
+        .chain([(Height(3_300_000), PqReady), (Height(3_400_000), Vault)])
+        .collect();
+    let collapsed: Vec<_> = MAINNET_ACTIVATION_HEIGHTS
+        .iter()
+        .copied()
+        .chain([(Height(3_300_000), Vault)])
+        .collect();
+    for list in [&with_pqready, &collapsed] {
+        assert!(valid(list, None, None, mandate_end));
+        // Step 1 at or above PQREADY.
+        assert!(valid(list, h(3_300_000), None, mandate_end));
+        assert!(!valid(list, h(3_299_999), None, mandate_end));
+        // Step 2 needs step 1, strictly below it.
+        assert!(!valid(list, None, h(3_500_000), mandate_end));
+        assert!(!valid(list, h(3_300_000), h(3_300_000), mandate_end));
+        assert!(valid(list, h(3_300_000), h(3_300_001), mandate_end));
+        // Step 2 not below the end of the mandate.
+        assert!(!valid(list, h(3_300_000), h(3_300_001), Height(3_300_002)));
+        assert!(valid(list, h(3_300_000), h(3_300_001), Height(3_300_001)));
+    }
+
+    // Step 2 before the Ycash upgrade (the founders' reward era): refused, and so is a list
+    // with no Ycash upgrade.
+    let early = [
+        (Height(0), Genesis),
+        (Height(1), Sapling),
+        (Height(2), PqReady),
+        (Height(100), Ycash),
+    ];
+    assert!(!valid(&early, h(2), h(50), Height(5)));
+    assert!(valid(&early, h(2), h(100), Height(5)));
+    assert!(!valid(&early[..3], h(2), h(100), Height(5)));
+}
+
+/// ycashd refuses a step 2 height that still requires the founders' reward of before the Ycash
+/// upgrade (`-nuparams` can leave the Ycash upgrade out). kogany cannot reach that state: it
+/// reads "Ycash is active" from the upgrade order (`ydf::is_ycash_active`), PQREADY is above
+/// Ycash in it, and step 2 is above PQREADY, so the block rule never asks the founders' reward
+/// at a step 2 height. The same list is therefore a schedule here; the refusal is carried with
+/// ycashd's text for a network whose order would ever differ.
+#[test]
+fn step2_is_never_under_the_founders_reward() {
+    use crate::parameters::ycash::ydf::is_ycash_active;
+    // No Ycash upgrade of its own, PQREADY at 2, step 2 well below the first halving.
+    let network = regtest_with(heights(Some(2), None, Some(40)), false).expect("a schedule");
+    assert!(!network
+        .activation_list()
+        .values()
+        .any(|&upgrade| upgrade == crate::parameters::NetworkUpgrade::Ycash));
+    assert_eq!(steps(&network), (Some(2), Some(40)));
+    assert!(is_ycash_active(&network, Height(40)));
+    assert!(testnet::check_pq_coinbase_schedule_of(&network).is_ok());
+}
+
+/// Which scheme is active where (ycashd `IsPQCoinbaseSchemeInactive`): SLH-DSA-SHA2-128s from
+/// PQREADY, FN-DSA-512 from the Falcon height with PQREADY active, and never on a network
+/// with no Falcon height. A script that is not coinbase-eligible is not "inactive".
+#[test]
+fn a_scheme_is_inactive_until_its_height() {
+    let script = |scheme_op: u8| {
+        let mut bytes = vec![0x20];
+        bytes.extend([0x11; 32]);
+        bytes.extend([scheme_op, 0xc2]);
+        transparent::Script::new(&bytes)
+    };
+    let (slh, falcon, unregistered) = (script(0x51), script(0x52), script(0x53));
+    let p2pkh =
+        transparent::Address::from_pub_key_hash(crate::parameters::NetworkKind::Regtest, [7; 20])
+            .script();
+    let with_falcon = |pq_falcon: Option<u32>| {
+        regtest_with(
+            ConfiguredActivationHeights {
+                pq_falcon,
+                ..heights(Some(8), None, None)
+            },
+            false,
+        )
+        .expect("a schedule")
+    };
+
+    // Regtest has no Falcon height unless one is configured.
+    let never = with_falcon(None);
+    let at_12 = with_falcon(Some(12));
+    let at_0 = with_falcon(Some(0));
+    for height in [0, 7, 8, 11, 12, 13, 10_000] {
+        let pqready = height >= 8;
+        let at = Height(height);
+        for network in [&never, &at_12, &at_0] {
+            assert_eq!(
+                network.is_pq_coinbase_scheme_inactive(at, &slh),
+                !pqready,
+                "{height}"
+            );
+            // Not coinbase-eligible at all: another rule's business.
+            assert!(!network.is_pq_coinbase_scheme_inactive(at, &unregistered));
+            assert!(!network.is_pq_coinbase_scheme_inactive(at, &p2pkh));
+        }
+        assert!(
+            never.is_pq_coinbase_scheme_inactive(at, &falcon),
+            "{height}"
+        );
+        assert_eq!(
+            at_12.is_pq_coinbase_scheme_inactive(at, &falcon),
+            height < 12,
+            "{height}"
+        );
+        // A Falcon height below PQREADY: Falcon follows PQREADY.
+        assert_eq!(
+            at_0.is_pq_coinbase_scheme_inactive(at, &falcon),
+            !pqready,
+            "{height}"
+        );
+    }
+    // Mainnet's Falcon height is 0, and it has no PQREADY: both schemes inactive everywhere.
+    for script in [&slh, &falcon] {
+        assert!(Network::Mainnet.is_pq_coinbase_scheme_inactive(Height(3_200_000), script));
+    }
+}
+
 /// Regtest reads an unset step 1 as the PQREADY height, a PQREADY collapsed into Vault's height
 /// included. Step 2 has no default.
 #[test]

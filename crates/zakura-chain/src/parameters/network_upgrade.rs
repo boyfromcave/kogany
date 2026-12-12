@@ -637,6 +637,9 @@ impl Network {
     /// height.
     pub fn pq_coinbase_step1_height(&self) -> Option<block::Height> {
         match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_COINBASE_STEP1,
+            #[cfg(not(feature = "ycash"))]
             Network::Mainnet => None,
             Network::Testnet(params) => params.pq_coinbase_step1_height(),
         }
@@ -649,6 +652,9 @@ impl Network {
     /// it with `activation_heights.pq_coinbase_step2_height`; it has no default anywhere.
     pub fn pq_coinbase_step2_height(&self) -> Option<block::Height> {
         match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_COINBASE_STEP2,
+            #[cfg(not(feature = "ycash"))]
             Network::Mainnet => None,
             Network::Testnet(params) => params.pq_coinbase_step2_height(),
         }
@@ -663,12 +669,21 @@ impl Network {
     /// - Step 2: every coinbase output with a non-zero value pays such a script, a coinbase has
     ///   no Sapling output, and no coinbase output is under the forced-shielding rule.
     ///
+    ///
+    /// The two answers are ycashd's own predicates, each on its own terms
+    /// (`ycash6 src/main.cpp`): step 1 asks that PQREADY is active at `height` as well
+    /// (`IsPQCoinbaseStep1Active`), step 2 asks its height alone (`IsPQCoinbaseStep2Active`).
+    /// The schedule refusals put step 1 at or above PQREADY on every network
+    /// (`check_pq_coinbase_schedule_of`, and at build time for Mainnet), so asking PQREADY
+    /// changes no answer on a network that passed them; it keeps the step at 0 on parameters
+    /// that did not.
+    ///
     /// [`transparent::Script::is_pq_coinbase_eligible`]: crate::transparent::Script::is_pq_coinbase_eligible
     pub fn pq_coinbase_step(&self, height: block::Height) -> u8 {
         let from = |step: Option<block::Height>| step.is_some_and(|step| height >= step);
         if from(self.pq_coinbase_step2_height()) {
             2
-        } else if from(self.pq_coinbase_step1_height()) {
+        } else if self.is_pqready_active(height) && from(self.pq_coinbase_step1_height()) {
             1
         } else {
             0

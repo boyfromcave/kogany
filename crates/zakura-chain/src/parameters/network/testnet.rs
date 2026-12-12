@@ -635,8 +635,8 @@ fn check_pqready_schedule(
 /// `pqready` is the PQREADY height as [`check_pqready_schedule`] accepted it. On Regtest an
 /// unset step 1 has already been read as the PQREADY height
 /// ([`Parameters::new_regtest`]). The texts are ycashd's `InitError` texts
-/// (`ycash6 src/init.cpp`). A fourth refusal needs the network:
-/// [`check_pq_coinbase_step2_after_ydf_mandate`].
+/// (`ycash6 src/init.cpp`). Two more refusals need the network:
+/// [`check_pq_coinbase_schedule_of`].
 fn check_pq_coinbase_schedule(
     step1: Option<u32>,
     step2: Option<u32>,
@@ -677,20 +677,50 @@ fn with_regtest_pq_coinbase_step1(
     }
 }
 
-/// kogany: the fourth PQ coinbase schedule refusal (ycashd `InitError`, `ycash6 src/init.cpp`):
-/// a step 2 height is not below the end of the development-fund mandate. Below it the consensus
-/// rules ask every coinbase for a fund output that pays a P2SH or P2PKH script
-/// (`ydf_reward_is_valid`), which step 2 refuses, so no coinbase would be valid at such a height.
-/// Every public network's mandate has ended. A Zcash build has no fund and no step heights.
-fn check_pq_coinbase_step2_after_ydf_mandate(
+/// kogany: every PQ coinbase schedule refusal, on a network's final parameters (ycashd
+/// `InitError`, `ycash6 src/init.cpp`, which asks them "on every network's final parameters").
+/// Asked by the Testnet and Regtest builders once the network exists, and for the compiled
+/// Mainnet parameters by a test and, at build time, by
+/// `ycash::compiled_pq_coinbase_schedule_is_valid`. In ycashd's order:
+///
+/// 1. the three order refusals of [`check_pq_coinbase_schedule`], with the network's PQREADY
+///    height ([`Network::pqready_activation_height`]);
+/// 2. a step 2 height is not below the end of the development-fund mandate. Below it the
+///    consensus rules ask every coinbase for a fund output that pays a P2SH or P2PKH script
+///    (`ydf_reward_is_valid`), which step 2 refuses, so no coinbase would be valid at such a
+///    height. Every public network's mandate has ended;
+/// 3. a step 2 height is not one where the founders' reward of before the Ycash upgrade is
+///    still required (ycashd: Ycash not active at the height, and the height at or below the
+///    last founders' reward height, the block before the first halving). Its output pays a
+///    P2SH script, so no coinbase would be valid there either. Reachable only on a Regtest or
+///    a configured Testnet without the Ycash upgrade.
+///
+/// A Zcash build has no fund and no step heights, and nothing is asked.
+pub(crate) fn check_pq_coinbase_schedule_of(
     network: &Network,
 ) -> Result<(), ParametersBuilderError> {
     #[cfg(feature = "ycash")]
-    if network
-        .pq_coinbase_step2_height()
-        .is_some_and(|step2| step2 < crate::parameters::ycash::ydf::ydf_mandate_end_height(network))
     {
-        return Err(ParametersBuilderError::PqCoinbaseStep2BelowYdfMandateEnd);
+        use crate::parameters::{subsidy::height_for_halving, ycash::ydf};
+        let height = |height: Option<Height>| height.map(|height| height.0);
+        check_pq_coinbase_schedule(
+            height(network.pq_coinbase_step1_height()),
+            height(network.pq_coinbase_step2_height()),
+            height(network.pqready_activation_height()),
+        )?;
+        if let Some(step2) = network.pq_coinbase_step2_height() {
+            if step2 < ydf::ydf_mandate_end_height(network) {
+                return Err(ParametersBuilderError::PqCoinbaseStep2BelowYdfMandateEnd);
+            }
+            // ycashd: `!NetworkUpgradeActive(step2, UPGRADE_YCASH) && step2 <=
+            // GetLastFoundersRewardBlockHeight(step2)`. A network with no first halving has no
+            // last founders' reward height below any step 2.
+            if !ydf::is_ycash_active(network, step2)
+                && height_for_halving(1, network).is_none_or(|halving| step2 < halving)
+            {
+                return Err(ParametersBuilderError::PqCoinbaseStep2UnderFoundersReward);
+            }
+        }
     }
     #[cfg(not(feature = "ycash"))]
     let _ = network;
@@ -1848,8 +1878,8 @@ impl ParametersBuilder {
         }
 
         check_founders_reward_is_exact(&network)?;
-        // kogany: a PQ coinbase step 2 height is not below the end of the fund mandate.
-        check_pq_coinbase_step2_after_ydf_mandate(&network)?;
+        // kogany: the PQ coinbase schedule refusals, on the final parameters.
+        check_pq_coinbase_schedule_of(&network)?;
         check_lockbox_disbursements(&self.lockbox_disbursements)?;
         check_derived_nsm_seed_schedule(&network)?;
 
@@ -2172,10 +2202,8 @@ impl Parameters {
         };
         check_derived_nsm_seed_schedule(&Network::new_configured_testnet(parameters.clone()))?;
         check_checkpoint_coverage(&Network::new_configured_testnet(parameters.clone()))?;
-        // kogany: a PQ coinbase step 2 height is not below the end of the fund mandate.
-        check_pq_coinbase_step2_after_ydf_mandate(&Network::new_configured_testnet(
-            parameters.clone(),
-        ))?;
+        // kogany: the PQ coinbase schedule refusals, on the final parameters.
+        check_pq_coinbase_schedule_of(&Network::new_configured_testnet(parameters.clone()))?;
         Ok(parameters)
     }
 
