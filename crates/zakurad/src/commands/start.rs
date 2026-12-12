@@ -256,9 +256,14 @@ impl StartCmd {
     /// `-mineraddress` (`ycash6 src/init.cpp`) for `mining.miner_address`:
     ///
     /// - a post-quantum address of another network does not parse as an address of this one;
-    /// - a post-quantum address on a network with no step 1 height is never paid;
+    /// - a post-quantum address is paid from the PQREADY upgrade (before step 1 its reward is
+    ///   under the forced-shielding rule like any coinbase output), so on a network without
+    ///   the upgrade it is never paid;
+    /// - an FN-DSA-512 address on a network with no Falcon height could never be spent (a
+    ///   scheme with a later height is the template's check, `pq_miner_address_refusal`);
     /// - where the next block (the chain tip's + 1) is under step 2, an address that is not
-    ///   post-quantum can never be paid again.
+    ///   post-quantum can never be paid again. Below it the node starts, and says once what
+    ///   has to change before that height.
     #[cfg(feature = "ycash")]
     fn validate_pq_miner_address(
         config: &ZakuradConfig,
@@ -270,17 +275,25 @@ impl StartCmd {
             return Ok(());
         };
         if let Some(encoded) = address.pq() {
-            if decode_pq_miner_address(network, encoded).is_none() {
+            let Some(key) = decode_pq_miner_address(network, encoded) else {
                 return Err(eyre!(
                     "Invalid address for mining.miner_address: Unable to parse '{encoded}' as a \
                      Ycash address."
                 ));
-            }
-            if network.pq_coinbase_step1_height().is_none() {
+            };
+            if network.pqready_activation_height().is_none() {
                 return Err(eyre!(
                     "Invalid address for mining.miner_address: '{encoded}' (a post-quantum \
-                     address is paid from the post-quantum coinbase height, which this network \
-                     does not have; a transparent address must be P2PKH; P2SH is not supported)"
+                     address is paid from the PQREADY upgrade, which this network does not \
+                     have; a transparent address must be P2PKH; P2SH is not supported)"
+                ));
+            }
+            // Scheme 0x02, FN-DSA-512 (`kogany_vault::template::PQ_SCHEME_FN_DSA_512`).
+            if key.scheme == 2 && network.pq_falcon_height().is_none() {
+                return Err(eyre!(
+                    "Invalid address for mining.miner_address: '{encoded}' (an FN-DSA-512 \
+                     address: this network has no height for that signature scheme, so the \
+                     reward could never be spent; use an SLH-DSA-SHA2-128s address)"
                 ));
             }
             return Ok(());
@@ -292,6 +305,17 @@ impl StartCmd {
                  coinbase pays post-quantum addresses only; set a post-quantum address)",
                 step2.0
             )),
+            // Said once, when the chain tip is known.
+            Some(step2) if tip_height.is_some() => {
+                warn!(
+                    "mining.miner_address is not a post-quantum address. From height {} a \
+                     coinbase pays post-quantum addresses only and this node will build no \
+                     block template; a post-quantum mining.miner_address is accepted now (next \
+                     block {})",
+                    step2.0, next_height.0
+                );
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -1745,8 +1769,9 @@ mod tests {
     use zakura_state::{PruningConfig, StorageMode};
 
     /// The PQ coinbase rule, `mining.miner_address` at startup (ycashd's `-mineraddress`
-    /// refusals): a post-quantum address must be of the network, and the network must have a
-    /// step 1 height; where the next block is under step 2 any other address is refused.
+    /// refusals): a post-quantum address must be of the network, the network must have the
+    /// PQREADY upgrade and, for an FN-DSA-512 address, a Falcon height; where the next block is
+    /// under step 2 any other address is refused.
     #[cfg(feature = "ycash")]
     #[test]
     fn ycash_miner_address_under_the_pq_coinbase_rule() {
@@ -1794,14 +1819,40 @@ mod tests {
             zakura_chain::transparent::Address::from_pub_key_hash(NetworkKind::Regtest, [7; 20])
                 .to_string();
 
-        // A post-quantum address of the network, either scheme, at any tip.
-        for scheme in [1u8, 2] {
-            for tip in [None, Some(0), Some(18), Some(19), Some(500)] {
-                assert_eq!(
-                    with(&stepped, &pq(NetworkKind::Regtest, scheme), tip),
-                    Ok(())
-                );
-            }
+        // An SLH-DSA-SHA2-128s address of the network, at any tip.
+        for tip in [None, Some(0), Some(18), Some(19), Some(500)] {
+            assert_eq!(with(&stepped, &pq(NetworkKind::Regtest, 1), tip), Ok(()));
+        }
+        // An FN-DSA-512 address: refused on a network with no Falcon height (Regtest's
+        // default), accepted on one that has a height, whatever the height.
+        let falcon = pq(NetworkKind::Regtest, 2);
+        assert_eq!(
+            with(&stepped, &falcon, None),
+            Err(format!(
+                "Invalid address for mining.miner_address: '{falcon}' (an FN-DSA-512 address: \
+                 this network has no height for that signature scheme, so the reward could \
+                 never be spent; use an SLH-DSA-SHA2-128s address)"
+            ))
+        );
+        let with_falcon = Network::new_configured_testnet(
+            Parameters::new_regtest(RegtestParameters {
+                activation_heights: ConfiguredActivationHeights {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    ycash: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    pqready: Some(8),
+                    pq_falcon: Some(300),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .expect("a valid schedule"),
+        );
+        for tip in [None, Some(0), Some(500)] {
+            assert_eq!(with(&with_falcon, &falcon, tip), Ok(()));
         }
         // Another network's post-quantum address.
         for other in [NetworkKind::Mainnet, NetworkKind::Testnet] {
@@ -1814,15 +1865,15 @@ mod tests {
                 ))
             );
         }
-        // A network with no step 1 height never pays a post-quantum address.
-        let no_steps = Network::new_regtest(Default::default());
+        // A network with no PQREADY upgrade never pays a post-quantum address.
+        let no_pqready = Network::new_regtest(Default::default());
         let address = pq(NetworkKind::Regtest, 1);
         assert_eq!(
-            with(&no_steps, &address, None),
+            with(&no_pqready, &address, None),
             Err(format!(
                 "Invalid address for mining.miner_address: '{address}' (a post-quantum address \
-                 is paid from the post-quantum coinbase height, which this network does not \
-                 have; a transparent address must be P2PKH; P2SH is not supported)"
+                 is paid from the PQREADY upgrade, which this network does not have; a \
+                 transparent address must be P2PKH; P2SH is not supported)"
             ))
         );
         // A legacy address: accepted while the next block is below step 2, refused from there.

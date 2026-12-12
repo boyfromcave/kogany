@@ -234,7 +234,8 @@ pub fn transaction_reject(error: &TransactionError, context: Context) -> CxxReje
             CxxReject::invalid("bad-cb-has-orchard-spend")
         }
         E::CoinbaseOutputsNotDecryptable => CxxReject::invalid("bad-cb-output-desc-invalid-ct"),
-        // PQ coinbase step 2 (pqready plan PQ-D5; ycashd ContextualCheckTransaction).
+        // The PQ coinbase rule (pqready plan PQ-D5; ycashd ContextualCheckTransaction).
+        E::CoinbaseOutputSchemeInactive { .. } => CxxReject::invalid("bad-cb-pq-scheme-inactive"),
         E::CoinbaseOutputNotPq { .. } => CxxReject::invalid("bad-cb-pq-only-output-not-pq"),
         E::CoinbaseHasShieldedOutputPqStep2 => CxxReject::invalid("bad-cb-pq-only-shielded-output"),
         // main.cpp:1986 (mempool, CheckFinalTx) and 6220 (block, ContextualCheckBlock).

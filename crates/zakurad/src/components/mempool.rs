@@ -441,6 +441,7 @@ fn peer_action(error: &TransactionError) -> PeerAction {
         | CoinbaseHasOutputPreHeartwood
         | CoinbaseOutputNotPq { .. }
         | CoinbaseHasShieldedOutputPqStep2
+        | CoinbaseOutputSchemeInactive { .. }
         | CoinbaseHasEnableSpendsOrchard
         | CoinbaseHasEnableSpendsIronwood
         | CoinbaseHasOrchardShieldedData

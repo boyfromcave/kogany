@@ -49,12 +49,15 @@ const YED: &str = "yrf1M2hF2xLQGsrzJ4ws7UbCjTiHvJxJrsFGg1im6SnVT6iCwEd3r";
 const SUBSIDY: i64 = 625_000_000;
 const VAULT: u32 = 100;
 
-/// Ycash regtest with the Vault upgrade at height 100 (regtest schedules none by default).
+/// Ycash regtest with the Vault upgrade at height 100 (regtest schedules none by default) and
+/// FN-DSA-512 active wherever PQREADY is (ycashd's `-pqfalcon=1`; without a Falcon height an
+/// FN-DSA-512 address is not payable, `a_pq_payout_of_an_inactive_scheme_is_refused`).
 fn regtest() -> Network {
     use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
 
     Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
+            pq_falcon: Some(0),
             vault: Some(VAULT),
             overwinter: Some(1),
             sapling: Some(1),
@@ -332,6 +335,7 @@ fn a_pq_payout_is_payable_from_pqready() {
     let network = Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
             pqready: Some(PQREADY),
+            pq_falcon: Some(0),
             vault: Some(VAULT),
             overwinter: Some(1),
             sapling: Some(1),
@@ -1402,12 +1406,19 @@ async fn the_yugen_half_reports_the_run_and_refuses_as_ycashd() {
 
 // ---- the PQ coinbase steps (pqready plan PQ-D4, PQ-D5) ----
 
-/// Ycash regtest with PQREADY at 8, PQ coinbase step 1 at 20 and step 2 at 40.
+/// Ycash regtest with PQREADY at 8, PQ coinbase step 1 at 20 and step 2 at 40, FN-DSA-512
+/// active wherever PQREADY is (a Falcon height of 0, as on Mainnet).
 fn pq_coinbase_regtest() -> Network {
+    pq_coinbase_regtest_with_falcon(Some(0))
+}
+
+/// The same with the Falcon height `falcon`; Regtest's default is none.
+fn pq_coinbase_regtest_with_falcon(falcon: Option<u32>) -> Network {
     use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
 
     Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
+            pq_falcon: falcon,
             pqready: Some(8),
             pq_coinbase_step1: Some(20),
             pq_coinbase_step2: Some(40),
@@ -1466,7 +1477,7 @@ fn from_step2_only_a_pq_payout_is_payable() {
 /// fund share is not paid from step 2 (its address is P2SH).
 #[test]
 fn a_pq_coinbase_at_step2_is_valid_and_carries_no_fund_output() {
-    use zakura_consensus::transaction::check::pq_coinbase_step2_outputs;
+    use zakura_consensus::transaction::check::pq_coinbase_outputs;
 
     let network = pq_coinbase_regtest();
     let fees = Amount::<NonNegative>::try_from(5_000).expect("valid");
@@ -1477,15 +1488,12 @@ fn a_pq_coinbase_at_step2_is_valid_and_carries_no_fund_output() {
         let coinbase = build_coinbase(&network, height, &payout(PQ_SLH), &amounts, &[], None)
             .expect("a pq coinbase needs no prover");
         assert_eq!(coinbase.outputs().len(), outputs);
-        assert_eq!(
-            pq_coinbase_step2_outputs(&coinbase, &network, height),
-            Ok(())
-        );
+        assert_eq!(pq_coinbase_outputs(&coinbase, &network, height), Ok(()));
         // A P2PKH coinbase is what the rule refuses at 40 and accepts at 39.
         let legacy =
             build_coinbase(&network, height, &payout(P2PKH), &amounts, &[], None).expect("builds");
         assert_eq!(
-            pq_coinbase_step2_outputs(&legacy, &network, height).is_ok(),
+            pq_coinbase_outputs(&legacy, &network, height).is_ok(),
             height.0 < 40
         );
     }
@@ -1494,7 +1502,7 @@ fn a_pq_coinbase_at_step2_is_valid_and_carries_no_fund_output() {
 /// A record run that pays a prover at a legacy script has no valid coinbase from step 2.
 #[test]
 fn a_legacy_record_run_is_refused_from_step2() {
-    use super::super::ycash::pq_step2_run_conflict;
+    use super::super::ycash::pq_run_conflict;
 
     let network = pq_coinbase_regtest();
     let pq = hex::decode(
@@ -1509,24 +1517,119 @@ fn a_legacy_record_run_is_refused_from_step2() {
 
     let legacy_run = vec![(pq.clone(), 700), (p2pkh.clone(), 300)];
     let pq_run = vec![(pq, 1_000)];
+    assert_eq!(pq_run_conflict(&network, Height(39), &legacy_run), None);
+    assert_eq!(pq_run_conflict(&network, Height(40), &pq_run), None);
+    assert_eq!(pq_run_conflict(&network, Height(40), &[]), None);
     assert_eq!(
-        pq_step2_run_conflict(&network, Height(39), &legacy_run),
-        None
-    );
-    assert_eq!(pq_step2_run_conflict(&network, Height(40), &pq_run), None);
-    assert_eq!(pq_step2_run_conflict(&network, Height(40), &[]), None);
-    assert_eq!(
-        pq_step2_run_conflict(&network, Height(40), &legacy_run).as_deref(),
+        pq_run_conflict(&network, Height(40), &legacy_run).as_deref(),
         Some(
             "pq-coinbase-record-run-not-pq: a named Yugen bundle pays a prover at a script \
              that is not post-quantum"
         )
     );
     // A zero pay is no output.
+    assert_eq!(pq_run_conflict(&network, Height(40), &[(p2pkh, 0)]), None);
+}
+
+/// A post-quantum payout of a scheme that is not active at the height is refused with ycashd's
+/// text, before step 1 too (the coin could not be spent until the scheme is admitted): an
+/// FN-DSA-512 address on a network with no Falcon height at every height from PQREADY, and
+/// with a Falcon height of 30 below it. An SLH-DSA-SHA2-128s address is payable from PQREADY.
+#[test]
+fn a_pq_payout_of_an_inactive_scheme_is_refused() {
+    let inactive = |height: u32| {
+        (
+            -5,
+            format!(
+                "Address type cannot receive a coinbase at height {height}: pq (the address's \
+                 signature scheme is not active at that height)"
+            ),
+        )
+    };
+    let check = |network: &Network, kind: &str, height: u32| {
+        payout(kind)
+            .check_payable_at(network, Height(height))
+            .map_err(|error| (error.code(), error.message().to_string()))
+    };
+    let never = pq_coinbase_regtest_with_falcon(None);
+    let at_30 = pq_coinbase_regtest_with_falcon(Some(30));
+    for height in [8, 19, 20, 29, 30, 39, 40, 4_000] {
+        assert_eq!(check(&never, PQ_SLH, height), Ok(()));
+        assert_eq!(check(&at_30, PQ_SLH, height), Ok(()));
+        assert_eq!(check(&never, PQ_FN, height), Err(inactive(height)));
+        assert_eq!(
+            check(&at_30, PQ_FN, height),
+            if height < 30 {
+                Err(inactive(height))
+            } else {
+                Ok(())
+            }
+        );
+    }
+    // Below PQREADY the existing row 8 refusal answers first, for both schemes.
+    for kind in [PQ_SLH, PQ_FN] {
+        assert_eq!(
+            check(&never, kind, 7),
+            Err((
+                -5,
+                "Address type cannot receive a coinbase at height 7: pq".to_string()
+            ))
+        );
+    }
+}
+
+/// From step 1 a record run that pays a prover at a post-quantum script of an inactive scheme
+/// has no valid coinbase; under step 2 a legacy payee is named first (ycashd's order).
+#[test]
+fn a_record_run_to_an_inactive_scheme_is_refused_from_step1() {
+    use super::super::ycash::pq_run_conflict;
+
+    let network = pq_coinbase_regtest_with_falcon(None);
+    let script = |address: &str| {
+        hex::decode(
+            crate::methods::types::ycash::decode_pq_address(&network, address)
+                .expect("a pq address")
+                .script_pub_key,
+        )
+        .expect("hex")
+    };
+    let (falcon, slh) = (script(PQ_FN), script(PQ_SLH));
+    let mut p2pkh = vec![0x76, 0xa9, 0x14];
+    p2pkh.extend_from_slice(&[0x11; 20]);
+    p2pkh.extend_from_slice(&[0x88, 0xac]);
+    let inactive = "pq-coinbase-record-run-scheme-inactive: a named Yugen bundle pays a prover \
+                    at a post-quantum script whose scheme is not active";
+
+    let run = vec![(slh.clone(), 700), (falcon.clone(), 300)];
+    assert_eq!(pq_run_conflict(&network, Height(19), &run), None);
+    for height in [20, 39, 40] {
+        assert_eq!(
+            pq_run_conflict(&network, Height(height), &run).as_deref(),
+            Some(inactive),
+            "{height}"
+        );
+        assert_eq!(
+            pq_run_conflict(&network, Height(height), &[(slh.clone(), 1_000)]),
+            None
+        );
+        // A zero pay is no output.
+        assert_eq!(
+            pq_run_conflict(&network, Height(height), &[(falcon.clone(), 0)]),
+            None
+        );
+    }
+    // Both broken under step 2: the legacy payee is named.
     assert_eq!(
-        pq_step2_run_conflict(&network, Height(40), &[(p2pkh, 0)]),
-        None
+        pq_run_conflict(&network, Height(40), &[(falcon.clone(), 1), (p2pkh, 1)]).as_deref(),
+        Some(
+            "pq-coinbase-record-run-not-pq: a named Yugen bundle pays a prover at a script \
+             that is not post-quantum"
+        )
     );
+    // With a Falcon height the run is paid from it.
+    let at_30 = pq_coinbase_regtest_with_falcon(Some(30));
+    assert!(pq_run_conflict(&at_30, Height(29), &[(falcon.clone(), 1)]).is_some());
+    assert_eq!(pq_run_conflict(&at_30, Height(30), &[(falcon, 1)]), None);
 }
 
 /// The `pqcoinbase` object, ycashd's shape: the step at the height and the network's two

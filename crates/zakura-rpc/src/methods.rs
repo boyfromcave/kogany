@@ -4497,8 +4497,25 @@ where
                     // ZIP 234 derives the subsidy from the new tip's value pools. Those pools
                     // are unknown until the tip arrives, so this optimization cannot construct
                     // a valid post-activation coinbase in advance.
+                    //
+                    // Ycash, the PQ coinbase rule: the miner address may be payable at the
+                    // next height and not at the one after it (a legacy address at the last
+                    // block before step 2). The template the
+                    // caller waits on is the next block's, so nothing is built in advance for a
+                    // height that refuses the address; the refusal is the new tip's to give.
+                    #[cfg(feature = "ycash")]
+                    let unpayable_in_advance = types::transaction::pq_miner_address_refusal(
+                        &self.network,
+                        precomputed_height,
+                        miner_params,
+                    )
+                    .is_some();
+                    #[cfg(not(feature = "ycash"))]
+                    let unpayable_in_advance = false;
                     let precomputed_coinbase =
-                        if is_zip234_active(&self.network, precomputed_height) {
+                        if is_zip234_active(&self.network, precomputed_height)
+                            || unpayable_in_advance
+                        {
                             None
                         } else {
                             Some(
@@ -4713,7 +4730,7 @@ where
                                 self.network.yugen_pool_cap(height),
                                 state,
                             )
-                            .with_pq_coinbase_step2(self.network.pq_coinbase_step(height) >= 2),
+                            .with_pq_coinbase(&self.network, height),
                         )
                     }
                     _ => None,

@@ -23,15 +23,21 @@ use zakura_chain::{
     transparent,
 };
 
-use super::pq_coinbase_step2_outputs;
+use super::pq_coinbase_outputs;
 use crate::error::TransactionError;
 
 const PQREADY: u32 = 8;
 const STEP1: u32 = 20;
 const STEP2: u32 = 40;
 
-/// Regtest with PQREADY at 8, step 1 at 20 and step 2 at `step2`.
+/// Regtest with PQREADY at 8, step 1 at 20, step 2 at `step2`, and FN-DSA-512 active wherever
+/// PQREADY is (a Falcon height of 0, as on Mainnet and the testnets).
 fn network(step2: Option<u32>) -> Network {
+    network_with_falcon(step2, Some(0))
+}
+
+/// The same with the Falcon height `falcon`; Regtest's default is none.
+fn network_with_falcon(step2: Option<u32>, falcon: Option<u32>) -> Network {
     Network::new_configured_testnet(
         testnet::Parameters::new_regtest(RegtestParameters {
             activation_heights: ConfiguredActivationHeights {
@@ -43,6 +49,7 @@ fn network(step2: Option<u32>) -> Network {
                 pqready: Some(PQREADY),
                 pq_coinbase_step1: Some(STEP1),
                 pq_coinbase_step2: step2,
+                pq_falcon: falcon,
                 ..Default::default()
             },
             ..Default::default()
@@ -135,7 +142,7 @@ fn check(
     height: u32,
     outputs: &[(i64, Vec<u8>)],
 ) -> Result<(), TransactionError> {
-    pq_coinbase_step2_outputs(&coinbase(height, outputs, false), network, Height(height))
+    pq_coinbase_outputs(&coinbase(height, outputs, false), network, Height(height))
 }
 
 fn not_pq(index: usize) -> Result<(), TransactionError> {
@@ -237,7 +244,7 @@ fn mixed_outputs_are_refused_at_the_first_legacy_value_output() {
 fn a_shielded_coinbase_output_is_refused_from_step2() {
     let network = network(Some(STEP2));
     let run = |height: u32, outputs: &[(i64, Vec<u8>)]| {
-        pq_coinbase_step2_outputs(&coinbase(height, outputs, true), &network, Height(height))
+        pq_coinbase_outputs(&coinbase(height, outputs, true), &network, Height(height))
     };
     assert_eq!(
         run(STEP2, &[]),
@@ -255,6 +262,115 @@ fn a_shielded_coinbase_output_is_refused_from_step2() {
     assert_eq!(run(STEP1, &[(100, p2sh())]), Ok(()));
 }
 
+fn scheme_inactive(index: usize) -> Result<(), TransactionError> {
+    Err(TransactionError::CoinbaseOutputSchemeInactive { index })
+}
+
+/// From step 1 a coinbase output with a value may not pay a post-quantum script whose scheme
+/// is not active at the block's height (ycashd `bad-cb-pq-scheme-inactive`): FN-DSA-512 on a
+/// network with no Falcon height, at every height from step 1, in the grace period and under
+/// step 2. Below step 1 the output is not examined; a zero-value one never is; SLH-DSA-SHA2-128s
+/// is active wherever step 1 is.
+#[test]
+fn a_value_output_to_an_inactive_scheme_is_refused_from_step1() {
+    for step2 in [None, Some(STEP2)] {
+        let network = network_with_falcon(step2, None);
+        for height in [STEP1, STEP1 + 1, STEP2 - 1, STEP2, STEP2 + 1_000] {
+            assert_eq!(
+                check(&network, height, &[(1, pqpkh(2))]),
+                scheme_inactive(0),
+                "{height}"
+            );
+            // The first such output is named, whatever stands before it.
+            assert_eq!(
+                check(
+                    &network,
+                    height,
+                    &[(900, pqpkh(1)), (0, pqpkh(2)), (100, pqpkh(2))]
+                ),
+                scheme_inactive(2),
+                "{height}"
+            );
+            // A zero-value output is not examined, and the active scheme is paid.
+            assert_eq!(
+                check(&network, height, &[(900, pqpkh(1)), (0, pqpkh(2))]),
+                Ok(()),
+                "{height}"
+            );
+        }
+        // Below step 1 (PQREADY active or not) the rule examines nothing.
+        for height in [1, PQREADY, STEP1 - 1] {
+            assert_eq!(
+                check(&network, height, &[(1, pqpkh(2))]),
+                Ok(()),
+                "{height}"
+            );
+        }
+    }
+}
+
+/// The Falcon height decides, at the block's own height: with one at 30 (inside the grace
+/// period) an FN-DSA-512 coinbase output is refused at 29 and valid from 30, under step 2 too.
+#[test]
+fn the_scheme_is_judged_at_the_blocks_height() {
+    let network = network_with_falcon(Some(STEP2), Some(30));
+    for height in [STEP1, 29] {
+        assert_eq!(
+            check(&network, height, &[(1, pqpkh(2))]),
+            scheme_inactive(0)
+        );
+    }
+    for height in [30, 31, STEP2 - 1, STEP2, STEP2 + 1] {
+        assert_eq!(
+            check(&network, height, &[(1, pqpkh(2))]),
+            Ok(()),
+            "{height}"
+        );
+    }
+    // A Falcon height above step 2: refused under step 2 as well, until it is reached.
+    let network = network_with_falcon(Some(STEP2), Some(STEP2 + 10));
+    assert_eq!(check(&network, STEP2, &[(1, pqpkh(2))]), scheme_inactive(0));
+    assert_eq!(check(&network, STEP2 + 10, &[(1, pqpkh(2))]), Ok(()));
+}
+
+/// A coinbase that breaks two of the rule's tests is refused under the one ycashd names
+/// (`ContextualCheckTransaction`): a shielded output first, then an inactive scheme over every
+/// output, then a value output that is not post-quantum, whatever the order of the outputs.
+#[test]
+fn two_broken_tests_are_refused_in_ycashd_order() {
+    let network = network_with_falcon(Some(STEP2), None);
+    let with = |outputs: &[(i64, Vec<u8>)], shielded: bool| {
+        pq_coinbase_outputs(&coinbase(STEP2, outputs, shielded), &network, Height(STEP2))
+    };
+    // Legacy first, inactive scheme second: the inactive scheme is named.
+    assert_eq!(
+        with(&[(1, p2pkh()), (1, pqpkh(2))], false),
+        scheme_inactive(1)
+    );
+    assert_eq!(
+        with(&[(1, pqpkh(2)), (1, p2pkh())], false),
+        scheme_inactive(0)
+    );
+    // A shielded output beside either: the shielded output is named.
+    for outputs in [
+        vec![(1, pqpkh(2))],
+        vec![(1, p2pkh())],
+        vec![(1, p2pkh()), (1, pqpkh(2))],
+    ] {
+        assert_eq!(
+            with(&outputs, true),
+            Err(TransactionError::CoinbaseHasShieldedOutputPqStep2)
+        );
+    }
+    // In the grace period a shielded output and a legacy output are valid; only the inactive
+    // scheme is refused.
+    let grace = |outputs: &[(i64, Vec<u8>)]| {
+        pq_coinbase_outputs(&coinbase(STEP1, outputs, true), &network, Height(STEP1))
+    };
+    assert_eq!(grace(&[(1, p2pkh())]), Ok(()));
+    assert_eq!(grace(&[(1, p2pkh()), (1, pqpkh(2))]), scheme_inactive(1));
+}
+
 /// A network with no step 2 height never enforces step 2, at any height; nor does Mainnet.
 #[test]
 fn without_a_step2_height_nothing_is_refused() {
@@ -266,7 +382,7 @@ fn without_a_step2_height_nothing_is_refused() {
                 Ok(())
             );
             assert_eq!(
-                pq_coinbase_step2_outputs(
+                pq_coinbase_outputs(
                     &coinbase(height, &[(1, p2pk())], true),
                     &network,
                     Height(height)
@@ -286,7 +402,7 @@ fn only_a_coinbase_is_examined() {
         inputs.clear();
     }
     assert_eq!(
-        pq_coinbase_step2_outputs(&tx, &network, Height(STEP2)),
+        pq_coinbase_outputs(&tx, &network, Height(STEP2)),
         Err(TransactionError::NotCoinbase)
     );
 }

@@ -153,10 +153,10 @@ pub fn fits_template_budget(size: u64, proof_bytes: u64, run: u64) -> bool {
         && size + run <= BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64
 }
 
-/// Does every script of the bundle's payee table pass the PQ coinbase rule's predicate
-/// (ycashd `TxRunScriptsAll(tx, IsPQCoinbaseScript)`)? `true` for a transaction that is no
-/// bundle; `false` for a bundle that does not decode.
-fn payees_are_pq_coinbase_eligible(tx: &UnminedTx) -> bool {
+/// Does every script of the bundle's payee table pass `pred` (ycashd `TxRunScriptsAll(tx,
+/// pred)`)? `true` for a transaction that is no bundle; `false` for a bundle that does not
+/// decode.
+fn payees_all(tx: &UnminedTx, pred: impl Fn(&zakura_chain::transparent::Script) -> bool) -> bool {
     let Some(field) = tx.transaction().yugen().filter(|f| f.is_bundle()) else {
         return true;
     };
@@ -165,7 +165,7 @@ fn payees_are_pq_coinbase_eligible(tx: &UnminedTx) -> bool {
             .tree
             .payees()
             .iter()
-            .all(|script| zakura_chain::transparent::Script::new(script).is_pq_coinbase_eligible())
+            .all(|script| pred(&zakura_chain::transparent::Script::new(script)))
     })
 }
 
@@ -312,12 +312,27 @@ where
                 // `yugen-bundle-payee-not-pq`, DoS 0): the record run is coinbase outputs, so
                 // a bundle with a payee script that is not post-quantum has no valid block
                 // from that height; no template selects it.
-                if tip_height
+                let next_step = tip_height
                     .next()
-                    .is_ok_and(|next| network.pq_coinbase_step(next) >= 2)
-                    && !payees_are_pq_coinbase_eligible(tx)
-                {
+                    .map_or(0, |next| network.pq_coinbase_step(next));
+                if next_step >= 2 && !payees_all(tx, |script| script.is_pq_coinbase_eligible()) {
                     return Err(Refusal::new("yugen-bundle-payee-not-pq", false, false));
+                }
+                // From step 1 the same for a payee script of a post-quantum scheme that is not
+                // active at the next height (`bad-cb-pq-scheme-inactive` refuses the coinbase
+                // that would pay it; ycashd `yugen-bundle-payee-scheme-inactive`, DoS 0).
+                if let Ok(next) = tip_height.next() {
+                    if next_step >= 1
+                        && !payees_all(tx, |script| {
+                            !network.is_pq_coinbase_scheme_inactive(next, script)
+                        })
+                    {
+                        return Err(Refusal::new(
+                            "yugen-bundle-payee-scheme-inactive",
+                            false,
+                            false,
+                        ));
+                    }
                 }
                 Some(p)
             }
@@ -847,6 +862,32 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(reason(&checked), "yugen-state-unavailable");
+        }
+
+        // From step 1 (here PQREADY's height, 16, Regtest's default) a payee script of a
+        // post-quantum scheme that is not active at the next height is refused too, DoS 0
+        // (ycashd `yugen-bundle-payee-scheme-inactive`): FN-DSA-512 on a Regtest with no
+        // Falcon height, in the grace period and under step 2.
+        let mut falcon = pqpkh.clone();
+        falcon[33] = 0x52;
+        for (tip, step2) in [(0x54, 41), (0x55, 42)] {
+            let refusal = check(
+                state_with_step2(tip, step2),
+                &bundle_paying(&falcon),
+                peer(8),
+                0,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(reason(&refusal), "yugen-bundle-payee-scheme-inactive");
+            assert!(matches!(
+                refusal.error,
+                TransactionError::YugenRejected {
+                    score: 0,
+                    corruption_possible: false,
+                    ..
+                }
+            ));
         }
     }
 

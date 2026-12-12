@@ -540,35 +540,44 @@ pub fn coinbase_outputs_are_decryptable(
     Ok(())
 }
 
-/// Ycash (kogany), PQ coinbase step 2 (pqready plan PQ-D5, PQ-D6, PQ-D11, PQ-D12, R-16).
+/// Ycash (kogany), the PQ coinbase rule's creation side (pqready plan PQ-D5, PQ-D6, PQ-D11,
+/// PQ-D12, R-16): what the coinbase transaction of a block at `height` may pay.
 ///
-/// Before the network's step 2 height, and on a network with none: returns `Ok`.
-/// From the step 2 height, for the coinbase transaction of a block at `height`:
+/// Before the network's step 1 height, and on a network with none: returns `Ok`. Then, in
+/// ycashd's order (`ContextualCheckTransaction`, `ycash6 src/main.cpp`):
 ///
-/// - the coinbase has no shielded output, else
-///   [`TransactionError::CoinbaseHasShieldedOutputPqStep2`] (reject reason
-///   `bad-cb-pq-only-shielded-output`);
-/// - every transparent output with a non-zero value pays a coinbase-eligible post-quantum
-///   script ([`transparent::Script::is_pq_coinbase_eligible`]: an eligible shape, TX_PQPKH, with
-///   a registered scheme), else [`TransactionError::CoinbaseOutputNotPq`] with the index of the
-///   first one that does not (reject reason `bad-cb-pq-only-output-not-pq`).
+/// 1. from the step 2 height the coinbase has no shielded output, else
+///    [`TransactionError::CoinbaseHasShieldedOutputPqStep2`] (reject reason
+///    `bad-cb-pq-only-shielded-output`);
+/// 2. from the step 1 height no transparent output with a non-zero value pays a
+///    coinbase-eligible post-quantum script whose signature scheme is not active at `height`
+///    ([`Network::is_pq_coinbase_scheme_inactive`]: FN-DSA-512 before the Falcon height, or on
+///    a network with none), else [`TransactionError::CoinbaseOutputSchemeInactive`] with the
+///    index of the first one (reject reason `bad-cb-pq-scheme-inactive`). Nothing could spend
+///    such a coin until the scheme is admitted;
+/// 3. from the step 2 height every transparent output with a non-zero value pays a
+///    coinbase-eligible post-quantum script ([`transparent::Script::is_pq_coinbase_eligible`]:
+///    an eligible shape, TX_PQPKH, with a registered scheme), else
+///    [`TransactionError::CoinbaseOutputNotPq`] with the index of the first one that does not
+///    (reject reason `bad-cb-pq-only-output-not-pq`).
 ///
-/// The shielded outputs are asked first, as ycashd's `ContextualCheckTransaction` asks them, so
-/// a coinbase that breaks both is refused under the same rule on both lines. There are no
-/// exceptions: the miner's payout, a
-/// Yugen record run's prover payouts and a development-fund payment are coinbase outputs like
-/// any other. A zero-value output (a data output) is not examined, whatever its script.
+/// Each test runs over every output before the next one starts, so a coinbase that breaks two
+/// of the three is refused under the same one on both lines. There are no exceptions: the
+/// miner's payout, a Yugen record run's prover payouts and a development-fund payment are
+/// coinbase outputs like any other. A zero-value output (a data output) is not examined,
+/// whatever its script.
 ///
 /// # Consensus
 ///
 /// This is a Ycash rule with no Zcash counterpart. It tightens what a coinbase may pay from one
-/// height on; blocks below the height are not examined by it.
-pub fn pq_coinbase_step2_outputs(
+/// height on; blocks below the step 1 height are not examined by it.
+pub fn pq_coinbase_outputs(
     transaction: &Transaction,
     network: &Network,
     height: Height,
 ) -> Result<(), TransactionError> {
-    if network.pq_coinbase_step(height) < 2 {
+    let step = network.pq_coinbase_step(height);
+    if step < 1 {
         return Ok(());
     }
 
@@ -579,19 +588,28 @@ pub fn pq_coinbase_step2_outputs(
 
     // ycashd: `tx.GetSaplingOutputsCount() > 0 || tx.GetOrchardBundle().IsPresent()`. (A
     // JoinSplit in a coinbase is another rule's, `CoinbaseHasJoinSplit`.)
-    if transaction.sapling_outputs().next().is_some()
-        || transaction.has_orchard_shielded_data()
-        || transaction.has_ironwood_shielded_data()
+    if step >= 2
+        && (transaction.sapling_outputs().next().is_some()
+            || transaction.has_orchard_shielded_data()
+            || transaction.has_ironwood_shielded_data())
     {
         return Err(TransactionError::CoinbaseHasShieldedOutputPqStep2);
     }
 
-    if let Some(index) = transaction
-        .outputs()
-        .iter()
-        .position(|output| !output.value.is_zero() && !output.lock_script.is_pq_coinbase_eligible())
-    {
-        return Err(TransactionError::CoinbaseOutputNotPq { index });
+    // ycashd: `out.nValue != 0 && IsPQCoinbaseSchemeInactive(consensus, nHeight, out.scriptPubKey)`.
+    if let Some(index) = transaction.outputs().iter().position(|output| {
+        !output.value.is_zero()
+            && network.is_pq_coinbase_scheme_inactive(height, &output.lock_script)
+    }) {
+        return Err(TransactionError::CoinbaseOutputSchemeInactive { index });
+    }
+
+    if step >= 2 {
+        if let Some(index) = transaction.outputs().iter().position(|output| {
+            !output.value.is_zero() && !output.lock_script.is_pq_coinbase_eligible()
+        }) {
+            return Err(TransactionError::CoinbaseOutputNotPq { index });
+        }
     }
 
     Ok(())

@@ -984,12 +984,23 @@ fn falcon_payout_refused_before_falcon() {
 // ---- the PQ coinbase steps (pqready plan PQ-D4, PQ-D5) --------------------------------------
 
 /// Ycash regtest with the Ycash upgrade at 1 (the fund mandate ends at 5), PQREADY at
-/// `pqready`, and the given PQ coinbase step heights.
+/// `pqready`, the given PQ coinbase step heights, and FN-DSA-512 active wherever PQREADY is.
 fn pq_coinbase_regtest(pqready: u32, step1: u32, step2: Option<u32>) -> Network {
+    pq_coinbase_regtest_with_falcon(pqready, step1, step2, Some(0))
+}
+
+/// The same with the Falcon height `falcon`; Regtest's default is none.
+fn pq_coinbase_regtest_with_falcon(
+    pqready: u32,
+    step1: u32,
+    step2: Option<u32>,
+    falcon: Option<u32>,
+) -> Network {
     use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
 
     Network::new_regtest(RegtestParameters {
         activation_heights: ConfiguredActivationHeights {
+            pq_falcon: falcon,
             overwinter: Some(1),
             sapling: Some(1),
             ycash: Some(1),
@@ -1029,11 +1040,7 @@ fn coinbase_outputs(
         .expect("the coinbase parses");
     // What the node builds is what the node accepts.
     assert_eq!(
-        zakura_consensus::transaction::check::pq_coinbase_step2_outputs(
-            &tx,
-            network,
-            Height(height)
-        ),
+        zakura_consensus::transaction::check::pq_coinbase_outputs(&tx, network, Height(height)),
         Ok(()),
         "the template's coinbase at {height}"
     );
@@ -1079,22 +1086,22 @@ fn step2_needs_a_pq_miner_address() {
     assert!(coinbase_outputs(&grace_only, 9_000, &params).is_ok());
 }
 
-/// A post-quantum miner address is paid from step 1 and not before (ycashd's rule for a
-/// post-quantum `-mineraddress`), either scheme: below step 1 the refusal names the step 1
-/// height, or says the network has none.
+/// A post-quantum miner address is paid from the PQREADY upgrade and not before (ycashd's
+/// rule for a post-quantum `-mineraddress`; before step 1 its reward is under the
+/// forced-shielding rule like any coinbase output): below PQREADY the refusal names the
+/// PQREADY height, or says the network has none.
 #[test]
-fn a_pq_only_miner_mines_from_step1() {
+fn a_pq_miner_mines_from_pqready() {
     let network = pq_coinbase_regtest(8, 20, Some(40));
     let key = pq_miner_key(1);
     let params = MinerParams::from(MinerAddress::Pq(key));
     assert_eq!(params.pq_addr(), Some(key));
-    for height in [7, 8, 19] {
-        let refusal = coinbase_outputs(&network, height, &params).expect_err("below step 1");
+    for height in [1, 7] {
+        let refusal = coinbase_outputs(&network, height, &params).expect_err("below PQREADY");
         assert!(
             refusal.contains(&format!(
                 "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid \
-                 from height 20 (the post-quantum coinbase height, step 1); the next block is \
-                 {height}"
+                 from height 8 (the PQREADY upgrade); the next block is {height}"
             )),
             "{refusal}"
         );
@@ -1103,21 +1110,112 @@ fn a_pq_only_miner_mines_from_step1() {
         .expect("registered")
         .as_raw_bytes()
         .to_vec();
-    for height in [20, 39, 40] {
+    // From PQREADY: before step 1, in the grace period and under step 2.
+    for height in [8, 19, 20, 39, 40] {
         let outputs = coinbase_outputs(&network, height, &params).expect("builds");
         assert_eq!(outputs, vec![(625_000_000 + 734, pq.clone())], "{height}");
     }
 
-    // A network with no step 1 height never pays it.
-    let no_steps = Network::new_regtest(Default::default());
-    let refusal = coinbase_outputs(&no_steps, 9_000, &params).expect_err("no step 1");
+    // A network with no PQREADY upgrade never pays it.
+    let no_pqready = Network::new_regtest(Default::default());
+    let refusal = coinbase_outputs(&no_pqready, 9_000, &params).expect_err("no PQREADY");
     assert!(
         refusal.contains(
             "pq-coinbase-miner-address: the post-quantum mining.miner_address cannot be \
-             used: this network has no post-quantum coinbase height (step 1)"
+             used: this network has no PQREADY upgrade"
         ),
         "{refusal}"
     );
+}
+
+/// A post-quantum miner address is paid only where its signature scheme is active at the
+/// template's height (from step 1 consensus refuses the output, `bad-cb-pq-scheme-inactive`;
+/// before it the coin could not be spent): an FN-DSA-512 address with a Falcon height of 30 is
+/// refused below 30 and paid from it, and with none it is never paid.
+#[test]
+fn a_pq_miner_address_of_an_inactive_scheme_is_refused() {
+    let params = MinerParams::from(MinerAddress::Pq(pq_miner_key(2)));
+    let refused = |network: &Network, height: u32| {
+        let refusal = coinbase_outputs(network, height, &params).expect_err("inactive");
+        assert!(
+            refusal.contains(&format!(
+                "pq-coinbase-miner-address: the signature scheme of the post-quantum \
+                 mining.miner_address is not active at height {height}, so its reward could \
+                 not be spent; use an address of an active scheme (an SLH-DSA-SHA2-128s \
+                 address)"
+            )),
+            "{refusal}"
+        );
+    };
+    let at_30 = pq_coinbase_regtest_with_falcon(8, 20, Some(40), Some(30));
+    for height in [8, 19, 20, 29] {
+        refused(&at_30, height);
+    }
+    for height in [30, 39, 40] {
+        assert_eq!(
+            coinbase_outputs(&at_30, height, &params)
+                .expect("builds")
+                .len(),
+            1,
+            "{height}"
+        );
+    }
+    let never = pq_coinbase_regtest_with_falcon(8, 20, Some(40), None);
+    for height in [8, 20, 40, 9_000] {
+        refused(&never, height);
+    }
+    // The SLH-DSA-SHA2-128s address is paid on both.
+    let slh = MinerParams::from(MinerAddress::Pq(pq_miner_key(1)));
+    for network in [&at_30, &never] {
+        assert!(coinbase_outputs(network, 20, &slh).is_ok());
+    }
+}
+
+/// `mining.extra_coinbase_data` is written for a post-quantum miner address as for any other:
+/// the coinbase input script of the post-quantum coinbase is the stock coinbase's, byte for
+/// byte, with and without the configured text, and with the Yellowback tag after it.
+#[test]
+fn a_pq_coinbase_writes_the_miner_data() {
+    let network = pq_coinbase_regtest(8, 20, Some(40));
+    let tag = cxx_quote_tag(50_000);
+    for data in [None, Some(&b"pool text"[..])] {
+        for yellowback in [None, Some(miner_with(tag))] {
+            // Without the setting `MinerParams::new` writes ycashd's `OP_0` (an empty push).
+            let with_data = |mut params: MinerParams| {
+                if data.is_none() {
+                    params.data = zcash_script::pv::push_value(&[]);
+                }
+                params
+            };
+            let legacy = with_data(miner_params(data, yellowback.clone()));
+            let pq = with_data(miner_params(data, yellowback.clone()))
+                .with_addr(MinerAddress::Pq(pq_miner_key(1)));
+            let script = |params: &MinerParams| {
+                coinbase_script(
+                    &TransactionTemplate::new_coinbase(
+                        &network,
+                        Height(30),
+                        params,
+                        Amount::zero(),
+                        None,
+                    )
+                    .expect("builds"),
+                )
+            };
+            let pq_script = script(&pq);
+            assert_eq!(pq_script, script(&legacy), "{data:?}");
+            if let Some(data) = data {
+                assert!(
+                    pq_script.windows(data.len()).any(|window| window == data),
+                    "the configured text is in the script"
+                );
+            }
+            assert_eq!(
+                find_tag(&pq_script, 30),
+                yellowback.as_ref().and_then(|miner| miner.tag)
+            );
+        }
+    }
 }
 
 /// `MinerParams::new` reads a post-quantum `mining.miner_address` (the one key, as ycashd's
@@ -1359,7 +1457,7 @@ fn a_pq_coinbase_carries_the_record_run() {
         vec![(625_000_000 + 1_000 - 300, miner), (300, prover)]
     );
     assert_eq!(
-        zakura_consensus::transaction::check::pq_coinbase_step2_outputs(&tx, &network, Height(40)),
+        zakura_consensus::transaction::check::pq_coinbase_outputs(&tx, &network, Height(40)),
         Ok(())
     );
 }

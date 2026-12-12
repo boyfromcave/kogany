@@ -227,17 +227,25 @@ fn pq_miner_script(
 /// - Step 2 in force: the coinbase must pay a post-quantum address, so any other miner address
 ///   is refused, with the step 2 height in the text. ycashd's text goes on to its wallet
 ///   (`getnewaddress pq`, `minetolocalwallet`); kogany has none and names its own setting.
-/// - A post-quantum miner address is paid from step 1 and not before: below it the refusal
-///   names the step 1 height, or says the network has none.
+/// - A post-quantum miner address is paid from the PQREADY upgrade and not before (consensus
+///   has taken such a coinbase output since then; before step 1 its reward is under the
+///   forced-shielding rule like any coinbase output): below it the refusal names the PQREADY
+///   height, or says the network has none.
+/// - A post-quantum miner address is paid only where its signature scheme is active at
+///   `height`: from step 1 consensus refuses the output (`bad-cb-pq-scheme-inactive`), and
+///   before it the coin could not be spent until the scheme is admitted. ycashd's text names
+///   its wallet's `getnewaddress pqslh`; kogany names the scheme.
+///
+/// Asked for every template at the template's own height, so a miner address is never judged
+/// by a height other than its block's.
 #[cfg(feature = "ycash")]
 pub(crate) fn pq_miner_address_refusal(
     net: &Network,
     height: Height,
     miner_params: &MinerParams,
 ) -> Option<String> {
-    let step = net.pq_coinbase_step(height);
-    let pq = miner_params.pq_addr().is_some();
-    if step >= 2 && !pq {
+    let pq = miner_params.pq_addr();
+    if net.pq_coinbase_step(height) >= 2 && pq.is_none() {
         return Some(format!(
             "from height {} a coinbase pays post-quantum addresses only (the post-quantum-only \
              coinbase height, step 2), and mining.miner_address is not a post-quantum address. \
@@ -246,17 +254,28 @@ pub(crate) fn pq_miner_address_refusal(
             net.pq_coinbase_step2_height().map_or(0, |h| h.0)
         ));
     }
-    if pq && step < 1 {
-        return Some(match net.pq_coinbase_step1_height() {
+    let key = pq?;
+    if !net.is_pqready_active(height) {
+        return Some(match net.pqready_activation_height() {
             None => "the post-quantum mining.miner_address cannot be used: this network has no \
-                     post-quantum coinbase height (step 1)"
+                     PQREADY upgrade"
                 .to_string(),
-            Some(step1) => format!(
-                "the post-quantum mining.miner_address is paid from height {} (the post-quantum \
-                 coinbase height, step 1); the next block is {}",
-                step1.0, height.0
+            Some(pqready) => format!(
+                "the post-quantum mining.miner_address is paid from height {} (the PQREADY \
+                 upgrade); the next block is {}",
+                pqready.0, height.0
             ),
         });
+    }
+    let inactive = super::get_block_template::ycash::pq_miner_script(&key)
+        .is_none_or(|script| net.is_pq_coinbase_scheme_inactive(height, &script));
+    if inactive {
+        return Some(format!(
+            "the signature scheme of the post-quantum mining.miner_address is not active at \
+             height {}, so its reward could not be spent; use an address of an active scheme \
+             (an SLH-DSA-SHA2-128s address)",
+            height.0
+        ));
     }
     None
 }
@@ -878,8 +897,10 @@ impl TransactionTemplate<NegativeOrZero> {
     /// Ycash (pqready plan PQ-D4, PQ-D5): the coinbase paying `miner_reward` to the post-quantum
     /// key `key` (one TX_PQPKH output), then the fund output `fund` and the record run `run`
     /// (`get_block_template::coinbase_for::build_coinbase`, the `pq` payout). Nothing signs a
-    /// transparent coinbase's outputs. Its input script is ycashd's `<height> OP_0 <flags>`, as
-    /// the Sapling coinbase's: `mining.extra_coinbase_data` is not written.
+    /// transparent coinbase's outputs. Its input script is the stock coinbase's: `<height>`,
+    /// then the miner data push (`OP_0` without `mining.extra_coinbase_data`, which makes it
+    /// ycashd's `<height> OP_0 <flags>`; the marker and the configured text with it), then the
+    /// Yellowback tag, as ycashd writes its coinbase flags whatever the miner address is.
     #[cfg(feature = "ycash")]
     #[allow(clippy::too_many_arguments)]
     fn pq_coinbase_with_run(
@@ -907,7 +928,7 @@ impl TransactionTemplate<NegativeOrZero> {
             // The reward this builds from is already net of the withheld Yugen fees.
             withheld: Amount::zero(),
         };
-        let tx = build_coinbase(
+        let mut tx = build_coinbase(
             net,
             height,
             &Payout::Pq(pq_miner_script(key)?),
@@ -916,6 +937,18 @@ impl TransactionTemplate<NegativeOrZero> {
             None,
         )
         .map_err(construction)?;
+        // `build_coinbase` writes ycashd's `OP_0` after the height. The stock coinbase writes
+        // the miner data push there (`BuildConfig::Coinbase::miner_data`), and so does this
+        // one: `mining.extra_coinbase_data` is not dropped for a post-quantum miner address.
+        if let (Some(miner_data), Some(zakura_chain::transparent::Input::Coinbase { data, .. })) = (
+            miner_params.data().as_ref(),
+            match &mut tx {
+                zakura_chain::transaction::Transaction::V4 { inputs, .. } => inputs.first_mut(),
+                _ => None,
+            },
+        ) {
+            *data = Vec::<u8>::from(miner_data);
+        }
         let sigops = tx.sigops();
         Self::coinbase_with_appended_run(
             tx.zcash_serialize_to_vec()?,

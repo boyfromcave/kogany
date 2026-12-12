@@ -596,9 +596,17 @@ where
                     .map_err(VerifyBlockError::Time)?;
                 let coinbase_tx = check::coinbase_is_first(&block)?;
 
-                // Ycash (kogany), PQ coinbase step 2: what a coinbase may pay from the step 2
-                // height (pqready plan PQ-D5). A no-op below it and on a network without one.
-                tx::check::pq_coinbase_step2_outputs(&coinbase_tx, &network, height)?;
+                // Ycash (kogany), the PQ coinbase rule: what a coinbase may pay from the step 1
+                // and step 2 heights (pqready plan PQ-D5). A no-op below step 1 and on a network
+                // without one. ycashd asks the Heartwood decryption rule of a coinbase before
+                // this one (`ContextualCheckTransaction`), so from step 2, where this rule
+                // refuses every shielded coinbase output, that rule is asked first here too and
+                // a coinbase that breaks both is refused for the same reason on both lines. No
+                // verdict changes: the decryption rule is asked of every coinbase below.
+                if network.pq_coinbase_step(height) >= 2 {
+                    tx::check::coinbase_outputs_are_decryptable(&coinbase_tx, &network, height)?;
+                }
+                tx::check::pq_coinbase_outputs(&coinbase_tx, &network, height)?;
 
                 check::shielded_action_limits_are_valid(&block.transactions, height, &network)?;
 

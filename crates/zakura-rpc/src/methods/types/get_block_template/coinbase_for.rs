@@ -315,10 +315,31 @@ impl Payout {
     }
 
     /// Row 8 of the contract: a post-quantum script is payable from the PQREADY upgrade on, a
-    /// Sapling output in a coinbase from Heartwood on (ZIP 213). From PQ coinbase step 2 (pqready
-    /// plan PQ-D5) only a post-quantum script is payable: the other kinds are refused with the
-    /// existing error and ycashd's reason appended, the step 2 height in it.
+    /// Sapling output in a coinbase from Heartwood on (ZIP 213). Then the PQ coinbase rule, in
+    /// ycashd's order (`ycash6 src/rpc/mining.cpp`): from step 2 (pqready plan PQ-D5) only a
+    /// post-quantum script is payable, the other kinds refused with the existing error and
+    /// ycashd's reason appended, the step 2 height in it; and a post-quantum script of a scheme
+    /// that is not active at `height` is refused (from step 1 consensus refuses the output,
+    /// `bad-cb-pq-scheme-inactive`; before it the coin could not be spent until the scheme is
+    /// admitted).
     fn check_payable_at(&self, network: &Network, height: Height) -> RpcResult<()> {
+        let payable = match self {
+            Self::P2pkh(_) | Self::P2sh(_) => true,
+            Self::Pq(_) => network.is_pqready_active(height),
+            Self::Sapling(_) => NetworkUpgrade::Heartwood
+                .activation_height(network)
+                .is_some_and(|activation| height >= activation),
+        };
+        if !payable {
+            return Err(ErrorObject::new(
+                INVALID_ADDRESS_OR_KEY,
+                format!(
+                    "Address type cannot receive a coinbase at height {}: {}",
+                    height.0,
+                    self.address_type()
+                ),
+            ));
+        }
         if network.pq_coinbase_step(height) >= 2 && !matches!(self, Self::Pq(_)) {
             return Err(ErrorObject::new(
                 INVALID_ADDRESS_OR_KEY,
@@ -331,25 +352,19 @@ impl Payout {
                 ),
             ));
         }
-        let payable = match self {
-            Self::P2pkh(_) | Self::P2sh(_) => true,
-            Self::Pq(_) => network.is_pqready_active(height),
-            Self::Sapling(_) => NetworkUpgrade::Heartwood
-                .activation_height(network)
-                .is_some_and(|activation| height >= activation),
-        };
-        if payable {
-            Ok(())
-        } else {
-            Err(ErrorObject::new(
-                INVALID_ADDRESS_OR_KEY,
-                format!(
-                    "Address type cannot receive a coinbase at height {}: {}",
-                    height.0,
-                    self.address_type()
-                ),
-            ))
+        if let Self::Pq(script) = self {
+            if network.is_pq_coinbase_scheme_inactive(height, script) {
+                return Err(ErrorObject::new(
+                    INVALID_ADDRESS_OR_KEY,
+                    format!(
+                        "Address type cannot receive a coinbase at height {}: pq (the address's \
+                         signature scheme is not active at that height)",
+                        height.0
+                    ),
+                ));
+            }
         }
+        Ok(())
     }
 }
 
@@ -923,10 +938,10 @@ where
     let amounts = amounts
         .with_yugen_run(yugen_tail.run, yugen_tail.withheld_fees)
         .map_err(construction_failed)?;
-    // PQ coinbase step 2: a record run that pays a prover at a legacy script has no valid
-    // coinbase (`getblocktemplate` leaves such a bundle out).
-    if let Some(refusal) = super::ycash::pq_step2_run_conflict(&node.network, height, &amounts.run)
-    {
+    // The PQ coinbase rule: a record run that pays a prover at a legacy script (from step 2) or
+    // at a post-quantum script of an inactive scheme (from step 1) has no valid coinbase
+    // (`getblocktemplate` leaves such a bundle out).
+    if let Some(refusal) = super::ycash::pq_run_conflict(&node.network, height, &amounts.run) {
         return Err(ErrorObject::new(MISC_ERROR, refusal));
     }
     let coinbase = if matches!(payout, Payout::Sapling(_)) {

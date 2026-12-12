@@ -336,6 +336,7 @@ fn is_scored_but_never_bans(error: &TransactionError) -> bool {
             | CoinbaseHasOutputPreHeartwood
             | CoinbaseOutputNotPq { .. }
             | CoinbaseHasShieldedOutputPqStep2
+            | CoinbaseOutputSchemeInactive { .. }
             | CoinbaseHasEnableSpendsOrchard
             | CoinbaseHasEnableSpendsIronwood
             | CoinbaseHasOrchardShieldedData

@@ -372,7 +372,7 @@ pub fn ydf_output(
     }
     // PQ coinbase step 2 (pqready plan PQ-D12): no optional fund output, see
     // [`optional_ydf_share`]. Step 2 is never in force below the mandate's end (a start-up
-    // refusal, `check_pq_coinbase_step2_after_ydf_mandate`), so a mandated output is never cut.
+    // refusal, `check_pq_coinbase_schedule_of`), so a mandated output is never cut.
     if network.pq_coinbase_step(height) >= 2 && height >= ydf_mandate_end_height(network) {
         return None;
     }

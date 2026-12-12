@@ -70,6 +70,15 @@ pub enum TransactionError {
     #[error("coinbase transaction MUST NOT have any shielded outputs from PQ coinbase step 2")]
     CoinbaseHasShieldedOutputPqStep2,
 
+    /// Ycash (kogany), the PQ coinbase rule from step 1: a coinbase output with a value pays a
+    /// coinbase-eligible post-quantum script whose signature scheme is not active at the
+    /// block's height (ycashd `bad-cb-pq-scheme-inactive`).
+    #[error("coinbase transaction output {index} has a non-zero value and pays a post-quantum script whose signature scheme is not active at this height (PQ coinbase step 1)")]
+    CoinbaseOutputSchemeInactive {
+        /// The index of the first such output.
+        index: usize,
+    },
+
     #[error("coinbase inputs MUST NOT exist in mempool")]
     CoinbaseInMempool,
 
@@ -548,6 +557,9 @@ impl TransactionError {
             Self::CoinbaseHasShieldedOutputPqStep2 => {
                 consensus("transaction.coinbase_has_shielded_output_pq_step2")
             }
+            Self::CoinbaseOutputSchemeInactive { .. } => {
+                consensus("transaction.coinbase_output_scheme_inactive")
+            }
             Self::CoinbaseOutputsNotDecryptable => {
                 consensus("transaction.coinbase_outputs_not_decryptable")
             }
@@ -703,6 +715,7 @@ impl TransactionError {
             | CoinbaseOutputsNotDecryptable
             | CoinbaseOutputNotPq { .. }
             | CoinbaseHasShieldedOutputPqStep2
+            | CoinbaseOutputSchemeInactive { .. }
             | CoinbaseInMempool
             | NonCoinbaseHasCoinbaseInput
             | CoinbaseExpiryBlockHeight { .. }
