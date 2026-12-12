@@ -45,14 +45,18 @@ class VaultParamsTest(unittest.TestCase):
                                     "pqready_branch_id": "50515231"},
                            "slow": {"vault_activation_height": 3_100_000, "pqready_activation_height": 3_100_000,
                                     "pqready_branch_id": "ca64035f"}}}
-        # A C++ extractor from before PQREADY: the keys are listed, not a difference.
+        # A C++ extractor from before PQREADY: every missing key is a difference (PENDING_CXX_KEYS is empty).
+        self.assertEqual(vault_params.PENDING_CXX_KEYS, ())
         old = {net: {"vault_activation_height": v["vault_activation_height"]} for net, v in kogany["test"].items()}
         bad, skipped = vault_params.compare(kogany, {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT"},
                                                      "test": old})
-        self.assertEqual(bad, [])
-        self.assertEqual(skipped, ["main.pqready_activation_height", "main.pqready_branch_id",
-                                   "test.fast.pqready_activation_height", "test.fast.pqready_branch_id",
-                                   "test.slow.pqready_activation_height", "test.slow.pqready_branch_id"])
+        self.assertEqual(skipped, [])
+        self.assertEqual([b.split(":")[0] for b in bad],
+                         ["main.pqready_activation_height", "main.pqready_branch_id",
+                          "test.fast.pqready_activation_height", "test.fast.pqready_branch_id",
+                          "test.slow.pqready_activation_height", "test.slow.pqready_branch_id"])
+        for b in bad:
+            self.assertIn("missing on the C++ line", b)
         # One that prints them: equal values pass, a different height or id is a difference.
         cxx = json.loads(json.dumps(kogany))
         self.assertEqual(vault_params.compare(kogany, cxx), ([], []))

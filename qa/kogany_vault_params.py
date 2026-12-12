@@ -17,10 +17,10 @@ lacks is a difference. The rest (the protocol version, the Falcon height, the se
 branch ids, the shadow split, the YED columns) are not kogany's yet and are listed as "not
 compared". ycash6's own `compare` is strict on both key sets, so it cannot take a kogany document.
 
-The PQREADY keys (`PENDING_CXX_KEYS`: `pqready_activation_height`, `pqready_branch_id`) are
-compared wherever the C++ document has them. A C++ extractor from before it learned PQREADY
-prints neither; such a key is then listed as "not compared" instead of failing, until the pinned
-ycash6 revision prints it.
+The PQREADY keys (`pqready_activation_height`, `pqready_branch_id`) are compared like Vault's:
+ycash6's extractor prints them (its `network_params`), so `PENDING_CXX_KEYS` is empty and a C++
+document without them is a difference. The pinned ycash6 revision of the audit leg
+(`YCASH6_REV`, kogany-audit.yml) must be one whose extractor prints them.
 
 `release TAG` is the release guard of `kogany-release.yml` (ycash6's rule R9, `release_problems`
 and `r9_applies` in its `qa/yellowback-vault-params.py`): a `-ycash.rcN` or final tag, and a
@@ -46,11 +46,11 @@ import sys
 # prints and kogany lacks fails the comparison instead of being "not compared".
 REQUIRED_KEYS = ("ydf_mandate_end_height",)
 
-# The keys kogany prints that a C++ extractor may not print yet (the PQREADY slot: its height, with
-# Vault's where a network names none of its own, and its branch id). Compared when the C++ document
-# has them, "not compared" when it does not. Named as ycash6 names Vault's (`vault_activation_height`,
-# `vault_branch_id`); move a key out of this tuple once the pinned ycash6 extractor prints it.
-PENDING_CXX_KEYS = ("pqready_activation_height", "pqready_branch_id")
+# The keys kogany prints that a C++ extractor may not print yet: compared when the C++ document has
+# them, "not compared" when it does not. Empty: ycash6 prints the PQREADY slot's height and branch id
+# (`pqready_activation_height`, `pqready_branch_id`, named as it names Vault's). A new kogany key goes
+# here only until the pinned ycash6 extractor prints it.
+PENDING_CXX_KEYS = ()
 
 # testnet-yb-fast's mandate end in kogany (beta3 item 5, B3-D4), and the provisional value the tree
 # carries until the release-candidate cut (ycash6 qa/yellowback-vault-params.py, the same name).
