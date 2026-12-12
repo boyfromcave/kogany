@@ -406,3 +406,120 @@ fn only_a_coinbase_is_examined() {
         Err(TransactionError::NotCoinbase)
     );
 }
+
+/// The Yugen record run under the PQ coinbase rule, at the level of a block's coinbase
+/// (pqready plan PQ-D11: no exception for prover payouts; review A, S-4).
+///
+/// The run is what the block rule derives from the block's bundles
+/// (`kogany_yugen::bundle::record_run` over the claimed records, as
+/// `zakura_state::check::yugen` does) and asks the coinbase to carry as its last outputs
+/// (`kogany_yugen::bundle::check_coinbase`). Here the bundle is ycash6's shared vector
+/// `bundle-records` with its payee table rewritten, each record paid. The coinbase that carries
+/// that run passes the Yugen rule in every case; the PQ coinbase rule then decides:
+///
+/// - step 2, post-quantum payees: valid;
+/// - step 2, a legacy (P2PKH) payee: refused, `bad-cb-pq-only-output-not-pq`, at the run's
+///   output, the miner's own post-quantum output before it notwithstanding;
+/// - step 2, a legacy payee whose pay is zero: no output in the run, valid;
+/// - from step 1, an FN-DSA-512 payee where Falcon is not active: refused,
+///   `bad-cb-pq-scheme-inactive`;
+/// - below step 2 the legacy payee is paid, and below step 1 the FN-DSA-512 one.
+#[cfg(feature = "yugen")]
+#[test]
+fn the_yugen_record_run_is_under_the_rule() {
+    use kogany_yugen::yugen_ref::bundle::Node;
+    use zakura_chain::serialization::ZcashDeserializeInto;
+
+    // Vault (and so PQREADY and step 1, Regtest's default) at 16, Yugen at 32, step 2 at 40,
+    // no Falcon height.
+    let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        vault: Some(16),
+        yugen: Some(32),
+        pq_coinbase_step2: Some(40),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        ..Default::default()
+    }));
+    assert_eq!(network.pq_coinbase_step(Height(16)), 1);
+    assert_eq!(network.pq_coinbase_step(Height(40)), 2);
+
+    // The payee table of the vector bundle with every record claimed by `payee`.
+    let payees_of = |payee: &[u8]| -> Vec<Vec<u8>> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/yugen/yv/transactions.json");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+        let vector = doc["transactions"]
+            .as_array()
+            .expect("transactions")
+            .iter()
+            .find(|v| v["name"] == "bundle-records")
+            .expect("the vector exists");
+        let tx: Transaction = hex::decode(vector["encoding"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses");
+        let field = tx.yugen().expect("a Yugen transaction");
+        assert!(field.is_bundle());
+        let mut bundle = kogany_yugen::bundle::decode(&field.transfer).expect("decodes");
+        let (Node::Sub { recs, .. } | Node::Merge { recs, .. }) = &mut bundle.tree;
+        assert!(!recs.is_empty(), "the vector has a payee table");
+        for rec in recs.iter_mut() {
+            *rec = payee.to_vec();
+        }
+        // Through the encoding, as a block carries it.
+        kogany_yugen::bundle::decode(&bundle.encode())
+            .expect("decodes")
+            .tree
+            .payees()
+            .to_vec()
+    };
+    // The coinbase at `height`: the miner's post-quantum output, then the record run of the
+    // bundle whose records pay `pay` each to `payee`. `None` if the Yugen rule would not take
+    // the coinbase as carrying the run.
+    let judged = |height: u32, payee: &[u8], pay: u64| {
+        let payees = payees_of(payee);
+        let run =
+            kogany_yugen::bundle::record_run(payees.iter().map(|script| (script.as_slice(), pay)))
+                .expect("a run");
+        let mut outputs = vec![(625_000_000, pqpkh(1))];
+        outputs.extend(
+            run.iter()
+                .map(|(script, value)| (i64::try_from(*value).expect("fits"), script.clone())),
+        );
+        let coinbase = coinbase(height, &outputs, false);
+        kogany_yugen::bundle::check_coinbase(
+            coinbase
+                .outputs()
+                .iter()
+                .map(|o| (i64::from(o.value), o.lock_script.as_raw_bytes())),
+            &run,
+        )
+        .expect("the coinbase carries the run");
+        (
+            run.len(),
+            pq_coinbase_outputs(&coinbase, &network, Height(height)),
+        )
+    };
+
+    // Step 2.
+    assert_eq!(judged(40, &pqpkh(1), 300), (1, Ok(())));
+    assert_eq!(judged(40, &p2pkh(), 300), (1, not_pq(1)));
+    assert_eq!(judged(40, &p2pkh(), 0), (0, Ok(())));
+    assert_eq!(judged(40, &pqpkh(2), 300), (1, scheme_inactive(1)));
+    // The grace period: a legacy payee is paid, an inactive scheme is not.
+    for height in [32, 39] {
+        assert_eq!(judged(height, &p2pkh(), 300), (1, Ok(())), "{height}");
+        assert_eq!(
+            judged(height, &pqpkh(2), 300),
+            (1, scheme_inactive(1)),
+            "{height}"
+        );
+        assert_eq!(judged(height, &pqpkh(1), 300), (1, Ok(())), "{height}");
+    }
+    // Below step 1 nothing is examined.
+    assert_eq!(judged(15, &pqpkh(2), 300), (1, Ok(())));
+}

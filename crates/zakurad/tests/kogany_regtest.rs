@@ -1428,6 +1428,20 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     let legacy_script = legacy_script.as_raw_bytes();
 
     // ---- Before step 1 ----
+    // The enforcer's miner address is post-quantum: it is paid from the PQREADY upgrade and
+    // not before (ycashd's refusal, the setting's name aside).
+    let refused = enforcer
+        .call("getblocktemplate", "[]")
+        .await?
+        .expect_err("a post-quantum miner address is not paid before PQREADY");
+    assert_eq!(refused["code"], -1, "{refused}");
+    assert_eq!(
+        refused["message"].as_str().unwrap_or_default(),
+        format!(
+            "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid from \
+             height {PQC_PQREADY} (the PQREADY upgrade); the next block is 1"
+        )
+    );
     // Blocks 1 .. PQREADY: the builder's own coinbase, to its legacy address. It reports no
     // step 2 height.
     for _ in 0..PQC_PQREADY {
@@ -1437,22 +1451,18 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     }
     assert_eq!(enforcer.height().await?, PQC_PQREADY);
     coinbase_output(&enforcer, 1, legacy_script).await?;
-    // The enforcer's miner address is post-quantum: it is paid from step 1 and not before
-    // (ycashd's refusal, the setting's name aside), and its `getcoinbasetemplatefor` reports
-    // both heights.
-    let refused = enforcer
-        .call("getblocktemplate", "[]")
-        .await?
-        .expect_err("a post-quantum miner address is not paid before step 1");
-    assert_eq!(refused["code"], -1, "{refused}");
+    // From PQREADY the enforcer builds a template that pays its post-quantum address, before
+    // step 1 too (the reward is then under the forced-shielding rule like any coinbase
+    // output), and its `getcoinbasetemplatefor` reports both heights.
+    let (block, template) = template_block(&enforcer, &net).await?;
     assert_eq!(
-        refused["message"].as_str().unwrap_or_default(),
-        format!(
-            "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid from \
-             height {PQC_STEP1} (the post-quantum coinbase height, step 1); the next block is {}",
-            PQC_PQREADY + 1
-        )
+        pq_coinbase_field(&template),
+        (0, i64::from(PQC_STEP1), i64::from(PQC_STEP2))
     );
+    assert!(block.transactions[0]
+        .outputs()
+        .iter()
+        .any(|o| o.lock_script.as_raw_bytes() == pqpkh_script(1)));
     let (_, answer) = coinbase_for(&enforcer, &miner().to_string())
         .await?
         .map_err(|e| eyre!("a p2sh payout before step 1: {e}"))?;
@@ -1592,15 +1602,24 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     );
     let own_coinbase = own_block.transactions[0].as_ref().clone();
 
-    // `getcoinbasetemplatefor` on the enforcer: a post-quantum payout, each scheme; every other
+    // `getcoinbasetemplatefor` on the enforcer: a post-quantum payout of the active scheme;
+    // FN-DSA-512 is not active on this network (regtest has no Falcon height), and every other
     // kind is refused with the step 2 height in the text.
-    for scheme in [1u8, 2] {
-        let (_, answer) = coinbase_for(&enforcer, &pqpkh_address(scheme))
-            .await?
-            .map_err(|e| eyre!("a pq payout at step 2: {e}"))?;
-        assert_eq!(answer["addresstype"], "pq");
-        assert_eq!(pq_coinbase_field(&answer).0, 2);
-    }
+    let (_, answer) = coinbase_for(&enforcer, &pqpkh_address(1))
+        .await?
+        .map_err(|e| eyre!("a pq payout at step 2: {e}"))?;
+    assert_eq!(answer["addresstype"], "pq");
+    assert_eq!(pq_coinbase_field(&answer).0, 2);
+    let refused = coinbase_for(&enforcer, &pqpkh_address(2))
+        .await?
+        .expect_err("an inactive scheme");
+    assert_eq!(
+        refused,
+        format!(
+            "Address type cannot receive a coinbase at height {PQC_STEP2}: pq (the address's \
+             signature scheme is not active at that height)"
+        )
+    );
     let p2pkh_address = Address::from_pub_key_hash(NetworkKind::Regtest, [0x33; 20]);
     for (address, kind) in [
         (miner().to_string(), "p2sh"),
@@ -1749,9 +1768,328 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     enforcer.kill()
 }
 
+/// `block` with `txs` after its coinbase, and the merkle root that goes with them. The coinbase
+/// is left as it is: it claims less than the block's fees.
+fn with_transactions(mut block: Block, txs: &[&Transaction]) -> Block {
+    block
+        .transactions
+        .extend(txs.iter().map(|tx| Arc::new((*tx).clone())));
+    let root = block.transactions.iter().collect();
+    Arc::make_mut(&mut block.header).merkle_root = root;
+    block
+}
+
+/// `coinbase` with its first value output split in two: `first` gets half, `second` the rest.
+fn split(coinbase: &Transaction, first: &[u8], second: &[u8]) -> Result<Transaction> {
+    let mut coinbase = coinbase.clone();
+    if let Transaction::V4 { outputs, .. } = &mut coinbase {
+        let value = i64::from(outputs[0].value());
+        outputs[0] = output(value / 2, first)?;
+        outputs.insert(1, output(value - value / 2, second)?);
+    }
+    Ok(coinbase)
+}
+
+/// The PQ coinbase rule through blocks (reviews A, S-5 and both reviews' uncovered cases): what
+/// `kogany_regtest_pq_coinbase_steps` shows through the mempool and for whole coinbases, shown
+/// here for blocks the node did not build and for single outputs. One node, forced shielding
+/// on, PQREADY at 8, step 1 at 110, step 2 at 116, no Falcon height (regtest's default).
+///
+/// - A coinbase with a post-quantum and a legacy value output (a *mixed-output* coinbase) is
+///   judged per output on the spend side: in the grace period its legacy output is refused in
+///   a block when spent to a transparent output, its post-quantum output is past the rule, and
+///   a transaction that spends both is refused for the legacy one.
+/// - The spend rule through a block: a block that carries a legacy coinbase spend with a
+///   transparent output is refused before step 1 and in the grace period
+///   (`bad-txns-coinbase-spend-has-transparent-outputs`) and accepted from step 2.
+/// - A reorg across step 1 (`invalidateblock` of the tip): the exemption of a post-quantum
+///   coinbase output follows the next block's height both ways.
+/// - An inactive scheme: a coinbase paying value to an FN-DSA-512 script is accepted below
+///   step 1 and refused from it (`bad-cb-pq-scheme-inactive`), in the grace period and under
+///   step 2; a zero-value output to it is accepted.
+/// - Two rules broken at once: a step 2 coinbase with a legacy value output and an FN-DSA-512
+///   one names the inactive scheme, whatever the order (ycashd's order).
+/// - Changed heights: restarted with another step 2 height the node refuses to start and
+///   names both heights; with the old heights it starts on its tip.
+#[tokio::test(flavor = "multi_thread")]
+async fn kogany_regtest_pq_coinbase_blocks() -> Result<()> {
+    const SCHEME_INACTIVE: &str = "bad-cb-pq-scheme-inactive";
+    let _init_guard = zakura_test::init();
+    let net = pq_coinbase_regtest(Some(PQC_STEP1), Some(PQC_STEP2))?;
+    assert_eq!(net.pq_falcon_height(), None);
+    let node = start_pq_coinbase_node(&net).await?;
+    let legacy_script = miner().script();
+    let legacy_script = legacy_script.as_raw_bytes();
+    let (slh, falcon) = (pqpkh_script(1), pqpkh_script(2));
+
+    // Blocks 1 .. PQREADY-1 come from a node with a legacy miner address (the post-quantum one
+    // is paid from PQREADY).
+    let builder = Node::start(&net).await?;
+    for _ in 1..PQC_PQREADY {
+        let (block, _) = template_block(&builder, &net).await?;
+        accept_on(
+            &[&node, &builder],
+            "a legacy coinbase before PQREADY",
+            &block,
+        )
+        .await?;
+    }
+    builder.kill()?;
+    let legacy_coin = coinbase_output(&node, 1, legacy_script).await?;
+
+    // Block PQREADY: a mixed-output coinbase, half to a post-quantum script and half to the
+    // legacy one. Block PQREADY+1: an FN-DSA-512 coinbase; below step 1 it is not examined.
+    let (block, _) = template_block(&node, &net).await?;
+    let mixed = split(&block.transactions[0], &slh, legacy_script)?;
+    assert_eq!(submit(&node, &with_coinbase(block, mixed)).await?, None);
+    let mixed_pq = coinbase_output(&node, PQC_PQREADY, &slh).await?;
+    let mixed_legacy = coinbase_output(&node, PQC_PQREADY, legacy_script).await?;
+    assert_eq!(mixed_pq.0.hash, mixed_legacy.0.hash);
+    let (block, _) = template_block(&node, &net).await?;
+    let coinbase = repaid(&block.transactions[0], &falcon);
+    assert_eq!(submit(&node, &with_coinbase(block, coinbase)).await?, None);
+
+    node.generate(PQC_STEP1 - 2 - node.height().await?).await?;
+    assert_eq!(node.height().await?, PQC_STEP1 - 2);
+
+    let unlock_true: &[u8] = &[0x01, OP_TRUE];
+    let legacy_spend = spend_to_transparent(legacy_coin, unlock_true)?;
+    let mixed_legacy_spend = spend_to_transparent(mixed_legacy, unlock_true)?;
+    let mixed_pq_spend = spend_to_transparent(mixed_pq, &[])?;
+    // Both outputs of the mixed-output coinbase in one transaction, to a transparent output.
+    let mixed_both = v4(
+        vec![
+            Input::PrevOut {
+                outpoint: mixed_pq.0,
+                unlock_script: Script::new(&[]),
+                sequence: u32::MAX,
+            },
+            Input::PrevOut {
+                outpoint: mixed_legacy.0,
+                unlock_script: Script::new(unlock_true),
+                sequence: u32::MAX,
+            },
+        ],
+        vec![output(
+            mixed_pq.1 + mixed_legacy.1 - FEE,
+            miner().script().as_raw_bytes(),
+        )?],
+    );
+    let refused_unshielded = |answer: std::result::Result<String, String>, what: &str| {
+        let refused = answer.expect_err(what);
+        assert!(
+            refused.contains(UNSHIELDED_COINBASE_SPEND),
+            "{what}: {refused}"
+        );
+    };
+    let past_the_rule = |answer: std::result::Result<String, String>, what: &str| {
+        let refused = answer.expect_err(what);
+        assert!(
+            !refused.contains(UNSHIELDED_COINBASE_SPEND),
+            "{what}: {refused}"
+        );
+        assert!(refused.contains("script"), "{what}: {refused}");
+    };
+
+    // ---- Before step 1: the next block is PQC_STEP1 - 1 ----
+    // Through a block: every coinbase spend with a transparent output is refused.
+    let (block, _) = template_block(&node, &net).await?;
+    for spend in [&legacy_spend, &mixed_legacy_spend] {
+        assert_eq!(
+            submit(&node, &with_transactions(block.clone(), &[spend]))
+                .await?
+                .as_deref(),
+            Some(UNSHIELDED_COINBASE_SPEND),
+            "a block before step 1"
+        );
+    }
+    refused_unshielded(node.send(&mixed_pq_spend).await?, "before step 1");
+    // The block itself: an FN-DSA-512 coinbase, valid below step 1.
+    let coinbase = repaid(&block.transactions[0], &falcon);
+    assert_eq!(submit(&node, &with_coinbase(block, coinbase)).await?, None);
+    assert_eq!(node.height().await?, PQC_STEP1 - 1);
+
+    // ---- A reorg across step 1 ----
+    // The next block is step 1's: the post-quantum output of the mixed-output coinbase is past
+    // the forced-shielding rule (and fails on its missing signature), its legacy output is
+    // not, and the transaction that spends both is refused for the legacy one.
+    past_the_rule(
+        node.send(&mixed_pq_spend).await?,
+        "the next block is step 1",
+    );
+    refused_unshielded(node.send(&mixed_legacy_spend).await?, "per output");
+    refused_unshielded(node.send(&mixed_both).await?, "mixed inputs");
+    // One block back the next block is below step 1 again: no exemption.
+    let below_step1 = node.best_hash().await?;
+    node.ok("invalidateblock", &format!(r#"["{below_step1}"]"#))
+        .await?;
+    assert_eq!(node.height().await?, PQC_STEP1 - 2);
+    refused_unshielded(node.send(&mixed_pq_spend).await?, "below step 1 again");
+    node.ok("reconsiderblock", &format!(r#"["{below_step1}"]"#))
+        .await?;
+    assert_eq!(node.best_hash().await?, below_step1);
+    past_the_rule(node.send(&mixed_pq_spend).await?, "at step 1 again");
+
+    // ---- Step 1, the grace period ----
+    // A coinbase paying value to a scheme that is not active is refused from the step 1 block
+    // on; a zero-value output to it is not examined.
+    let (block, template) = template_block(&node, &net).await?;
+    assert_eq!(pq_coinbase_field(&template).0, 1);
+    let own_coinbase = block.transactions[0].as_ref().clone();
+    for (what, coinbase) in [
+        ("all of it", repaid(&own_coinbase, &falcon)),
+        ("half of it", split(&own_coinbase, &slh, &falcon)?),
+        (
+            "beside a legacy output",
+            split(&own_coinbase, legacy_script, &falcon)?,
+        ),
+    ] {
+        assert_eq!(
+            submit(&node, &with_coinbase(block.clone(), coinbase))
+                .await?
+                .as_deref(),
+            Some(SCHEME_INACTIVE),
+            "step 1, {what}"
+        );
+    }
+    let mut coinbase = own_coinbase.clone();
+    if let Transaction::V4 { outputs, .. } = &mut coinbase {
+        outputs.push(output(0, &falcon)?);
+    }
+    assert_eq!(submit(&node, &with_coinbase(block, coinbase)).await?, None);
+    assert_eq!(node.height().await?, PQC_STEP1);
+
+    // Through a block in the grace period: a legacy coinbase output spent to a transparent
+    // output is refused, the legacy output of the mixed-output coinbase included.
+    let (block, _) = template_block(&node, &net).await?;
+    for spend in [&legacy_spend, &mixed_legacy_spend] {
+        assert_eq!(
+            submit(&node, &with_transactions(block.clone(), &[spend]))
+                .await?
+                .as_deref(),
+            Some(UNSHIELDED_COINBASE_SPEND),
+            "a block in the grace period"
+        );
+    }
+    refused_unshielded(
+        node.send(&mixed_both).await?,
+        "mixed inputs in the grace period",
+    );
+    assert_eq!(node.height().await?, PQC_STEP1, "nothing was accepted");
+
+    node.generate(PQC_STEP2 - 1 - PQC_STEP1).await?;
+    assert_eq!(node.height().await?, PQC_STEP2 - 1);
+
+    // ---- Step 2 ----
+    let (block, template) = template_block(&node, &net).await?;
+    assert_eq!(pq_coinbase_field(&template).0, 2);
+    let own_coinbase = block.transactions[0].as_ref().clone();
+    // Two rules broken at once: the inactive scheme is named, whatever the order of the two
+    // outputs; a legacy output alone names the step 2 rule.
+    for (what, coinbase, reason) in [
+        (
+            "legacy then FN-DSA-512",
+            split(&own_coinbase, legacy_script, &falcon)?,
+            SCHEME_INACTIVE,
+        ),
+        (
+            "FN-DSA-512 then legacy",
+            split(&own_coinbase, &falcon, legacy_script)?,
+            SCHEME_INACTIVE,
+        ),
+        (
+            "FN-DSA-512 alone",
+            repaid(&own_coinbase, &falcon),
+            SCHEME_INACTIVE,
+        ),
+        (
+            "legacy beside the active scheme",
+            split(&own_coinbase, &slh, legacy_script)?,
+            "bad-cb-pq-only-output-not-pq",
+        ),
+    ] {
+        assert_eq!(
+            submit(&node, &with_coinbase(block.clone(), coinbase))
+                .await?
+                .as_deref(),
+            Some(reason),
+            "step 2, {what}"
+        );
+    }
+    // Through a block from step 2: both legacy coinbase outputs are spent to transparent
+    // outputs, in a block the node did not build.
+    let block = with_transactions(block, &[&legacy_spend, &mixed_legacy_spend]);
+    assert_eq!(submit(&node, &block).await?, None);
+    assert_eq!(node.height().await?, PQC_STEP2);
+    assert_eq!(
+        node.block(&PQC_STEP2.to_string()).await?.transactions.len(),
+        3
+    );
+    node.generate(1).await?;
+    let tip = node.best_hash().await?;
+
+    // ---- Changed heights ----
+    // The chain was validated with step 2 at PQC_STEP2. Restarted with another step 2 height
+    // at or below its tip, the node refuses to start; with the old one it starts on its tip.
+    let mut child = node.child;
+    let drains: Vec<_> = [child.stdout.take(), child.stderr.take()]
+        .into_iter()
+        .flatten()
+        .map(|lines| std::thread::spawn(move || lines.for_each(drop)))
+        .collect();
+    let _ = node.client.text_from_call("stop", "[]").await;
+    let mut stopped = child.wait_with_output_or_timeout(Duration::from_secs(120))?;
+    for drain in drains {
+        let _ = drain.join();
+    }
+    let dir = stopped
+        .dir
+        .take()
+        .ok_or_else(|| eyre!("the state directory is kept"))?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let config_path = dir.path().join("zakura.toml");
+    let toml = std::fs::read_to_string(&config_path)?;
+    let (old, new) = (
+        format!("pq_coinbase_step2_height = {PQC_STEP2}"),
+        format!("pq_coinbase_step2_height = {}", PQC_STEP2 - 2),
+    );
+    if !toml.contains(&old) {
+        bail!("the written config names the step 2 height: {toml}");
+    }
+    std::fs::write(&config_path, toml.replace(&old, &new))?;
+    let mut output = dir
+        .spawn_child(args!["start"])?
+        .wait_with_output_or_timeout(Duration::from_secs(60))?;
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.output.stdout),
+        String::from_utf8_lossy(&output.output.stderr)
+    );
+    assert!(!output.output.status.success(), "the node started");
+    assert!(
+        all.contains(&format!(
+            "The heights of the post-quantum coinbase rule have changed (step 1: {PQC_STEP1}, \
+             was {PQC_STEP1}; step 2: {}, was {PQC_STEP2}) and this node's chain (height {}) has \
+             blocks validated under the old ones. You need to rebuild the state database",
+            PQC_STEP2 - 2,
+            PQC_STEP2 + 1
+        )),
+        "{all}"
+    );
+    let dir = output
+        .dir
+        .take()
+        .ok_or_else(|| eyre!("the state directory is kept"))?;
+    std::fs::write(&config_path, toml)?;
+    let node = spawn(dir).await?;
+    assert_eq!(node.best_hash().await?, tip);
+    node.kill()
+}
+
 /// From step 2 a node whose miner address is not post-quantum builds no template, says why
 /// with ycashd's text (the setting's name aside), and refuses to start there; a node with a
-/// post-quantum miner address builds none before step 1.
+/// post-quantum miner address builds none before PQREADY, and one with an FN-DSA-512 address
+/// does not start on a network with no Falcon height.
 #[tokio::test(flavor = "multi_thread")]
 async fn kogany_regtest_pq_coinbase_miner_address() -> Result<()> {
     let _init_guard = zakura_test::init();
@@ -1814,23 +2152,46 @@ async fn kogany_regtest_pq_coinbase_miner_address() -> Result<()> {
         "{all}"
     );
 
-    // A post-quantum miner address: it is paid from step 1 and not before.
+    // A post-quantum miner address: it is paid from the PQREADY upgrade and not before.
     let mut config = node_config(&net)?;
-    config.mining.miner_address = Some(pqpkh_address(2).parse()?);
+    config.mining.miner_address = Some(pqpkh_address(1).parse()?);
     let pq = spawn(testdir()?.with_config(&mut config)?).await?;
     let refused = pq
         .call("getblocktemplate", "[]")
         .await?
-        .expect_err("a post-quantum miner address is not paid before step 1");
+        .expect_err("a post-quantum miner address is not paid before PQREADY");
     assert_eq!(
         refused["message"].as_str().unwrap_or_default(),
         format!(
             "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid from \
-             height {PQC_PQREADY} (the post-quantum coinbase height, step 1); the next block is 1"
+             height {PQC_PQREADY} (the PQREADY upgrade); the next block is 1"
         ),
         "{refused}"
     );
-    pq.kill()
+    pq.kill()?;
+
+    // An FN-DSA-512 miner address on a network with no Falcon height (regtest's default): its
+    // reward could never be spent, and the node does not start.
+    let mut config = node_config(&net)?;
+    config.mining.miner_address = Some(pqpkh_address(2).parse()?);
+    let output = testdir()?
+        .with_config(&mut config)?
+        .spawn_child(args!["start"])?
+        .wait_with_output_or_timeout(Duration::from_secs(60))?;
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.output.stdout),
+        String::from_utf8_lossy(&output.output.stderr)
+    );
+    assert!(!output.output.status.success(), "the node started");
+    assert!(
+        all.contains(
+            "(an FN-DSA-512 address: this network has no height for that signature scheme, so \
+             the reward could never be spent; use an SLH-DSA-SHA2-128s address)"
+        ),
+        "{all}"
+    );
+    Ok(())
 }
 
 /// A refused step schedule keeps the node from starting, with ycashd's refusal in its output:
