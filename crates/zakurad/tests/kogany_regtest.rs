@@ -1267,11 +1267,10 @@ fn pqpkh_address(scheme: u8) -> String {
     .to_string()
 }
 
-/// A node on `net` whose legacy miner address is P2SH(`OP_TRUE`) and whose post-quantum miner
-/// address is [`pqpkh_address`]`(1)`.
+/// A node on `net` whose miner address is the post-quantum [`pqpkh_address`]`(1)`.
 async fn start_pq_coinbase_node(net: &Network) -> Result<Node> {
     let mut config = node_config(net)?;
-    config.mining.pq_miner_address = Some(pqpkh_address(1));
+    config.mining.miner_address = Some(pqpkh_address(1).parse()?);
     spawn(testdir()?.with_config(&mut config)?).await
 }
 
@@ -1395,9 +1394,10 @@ fn pq_coinbase_field(reply: &Value) -> (u64, i64, i64) {
 /// The two-step mining rule on running nodes (pqready plan PQ-D4, PQ-D5, PQ-D22, R-13, R-16).
 ///
 /// Two nodes share one chain up to the block below step 2. The *enforcer* has both step
-/// heights; the *builder* has step 1 only, so it never enforces step 2 and can still build the
-/// coinbases step 2 refuses (`getcoinbasetemplatefor` for a legacy or Sapling address). Both
-/// have the forced-shielding rule on.
+/// heights and a post-quantum miner address; the *builder* has step 1 only and a legacy miner
+/// address, so it builds the blocks before step 1, never enforces step 2 and can still build
+/// the coinbases step 2 refuses (`getcoinbasetemplatefor` for a legacy or Sapling address).
+/// Both have the forced-shielding rule on.
 ///
 /// - Before step 1: a legacy coinbase and a post-quantum coinbase (each scheme) are mined; a
 ///   mature coinbase coin of either kind is refused when spent to a transparent output.
@@ -1409,6 +1409,9 @@ fn pq_coinbase_field(reply: &Value) -> (u64, i64, i64) {
 ///   that has a Sapling output, is refused with ycashd's reasons; a zero-value data output is
 ///   accepted; the builder accepts what the enforcer refuses; the legacy coinbase coin mined
 ///   before the height is spent to a transparent output and mined.
+/// - A reorg to below the step 2 height (`invalidateblock` of the tip) puts the old rule back:
+///   the legacy coinbase spend the mempool held for the step 2 block leaves the mempool, no
+///   template carries it, and it is refused again until the block is reconsidered.
 #[tokio::test(flavor = "multi_thread")]
 async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     let _init_guard = zakura_test::init();
@@ -1419,31 +1422,48 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     assert!(!net.should_allow_unshielded_coinbase_spends());
 
     let enforcer = start_pq_coinbase_node(&net).await?;
-    let builder = start_pq_coinbase_node(&builder_net).await?;
+    let builder = Node::start(&builder_net).await?;
     let both = [&enforcer, &builder];
     let legacy_script = miner().script();
     let legacy_script = legacy_script.as_raw_bytes();
 
     // ---- Before step 1 ----
-    // Blocks 1 .. PQREADY: the node's own coinbase, to its legacy address (both addresses are
-    // configured, and the post-quantum one is not used before step 1).
+    // Blocks 1 .. PQREADY: the builder's own coinbase, to its legacy address. It reports no
+    // step 2 height.
     for _ in 0..PQC_PQREADY {
-        let (block, template) = template_block(&enforcer, &net).await?;
-        assert_eq!(
-            pq_coinbase_field(&template),
-            (0, i64::from(PQC_STEP1), i64::from(PQC_STEP2))
-        );
+        let (block, template) = template_block(&builder, &builder_net).await?;
+        assert_eq!(pq_coinbase_field(&template), (0, i64::from(PQC_STEP1), -1));
         accept_on(&both, "a legacy coinbase before step 1", &block).await?;
     }
     assert_eq!(enforcer.height().await?, PQC_PQREADY);
     coinbase_output(&enforcer, 1, legacy_script).await?;
-    // The builder reports no step 2 height.
-    let (_, template) = template_block(&builder, &builder_net).await?;
-    assert_eq!(pq_coinbase_field(&template), (0, i64::from(PQC_STEP1), -1));
+    // The enforcer's miner address is post-quantum: it is paid from step 1 and not before
+    // (ycashd's refusal, the setting's name aside), and its `getcoinbasetemplatefor` reports
+    // both heights.
+    let refused = enforcer
+        .call("getblocktemplate", "[]")
+        .await?
+        .expect_err("a post-quantum miner address is not paid before step 1");
+    assert_eq!(refused["code"], -1, "{refused}");
+    assert_eq!(
+        refused["message"].as_str().unwrap_or_default(),
+        format!(
+            "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid from \
+             height {PQC_STEP1} (the post-quantum coinbase height, step 1); the next block is {}",
+            PQC_PQREADY + 1
+        )
+    );
+    let (_, answer) = coinbase_for(&enforcer, &miner().to_string())
+        .await?
+        .map_err(|e| eyre!("a p2sh payout before step 1: {e}"))?;
+    assert_eq!(
+        pq_coinbase_field(&answer),
+        (0, i64::from(PQC_STEP1), i64::from(PQC_STEP2))
+    );
 
     // Blocks PQREADY+1 and +2: a post-quantum coinbase of each scheme, valid from PQREADY on.
     for scheme in [1u8, 2] {
-        let (block, _) = template_block(&enforcer, &net).await?;
+        let (block, _) = template_block(&builder, &builder_net).await?;
         let coinbase = repaid(&block.transactions[0], &pqpkh_script(scheme));
         let block = with_coinbase(block, coinbase);
         accept_on(&both, "a post-quantum coinbase before step 1", &block).await?;
@@ -1456,7 +1476,7 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
 
     // Up to two blocks below step 1: the next block is the last one before step 1.
     while enforcer.height().await? < PQC_STEP1 - 2 {
-        let (block, _) = template_block(&enforcer, &net).await?;
+        let (block, _) = template_block(&builder, &builder_net).await?;
         accept_on(&both, "a legacy coinbase before step 1", &block).await?;
     }
     // Every coin is mature, and every one of them is still under the forced-shielding rule.
@@ -1471,7 +1491,7 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     }
 
     // ---- The grace period ----
-    let (block, _) = template_block(&enforcer, &net).await?;
+    let (block, _) = template_block(&builder, &builder_net).await?;
     accept_on(&both, "the last block before step 1", &block).await?;
     assert_eq!(enforcer.height().await?, PQC_STEP1 - 1);
     // The next block is step 1's. The post-quantum coinbase coins are exempt: the transaction
@@ -1615,7 +1635,7 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
         let block = with_coinbase(own_block.clone(), repaid(&own_coinbase, &script));
         assert_eq!(
             submit(&enforcer, &block).await?.as_deref(),
-            Some("bad-cb-output-not-pq"),
+            Some("bad-cb-pq-only-output-not-pq"),
             "{kind}"
         );
         refused_blocks.push(block);
@@ -1630,7 +1650,7 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
         let block = with_coinbase(builder_block.clone(), coinbase);
         assert_eq!(
             submit(&enforcer, &block).await?.as_deref(),
-            Some("bad-cb-output-not-pq")
+            Some("bad-cb-pq-only-output-not-pq")
         );
     }
     if sapling_loaded {
@@ -1640,7 +1660,7 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
         let block = with_coinbase(builder_block.clone(), coinbase);
         assert_eq!(
             submit(&enforcer, &block).await?.as_deref(),
-            Some("bad-cb-shielded-output")
+            Some("bad-cb-pq-only-shielded-output")
         );
     }
     assert_eq!(
@@ -1661,6 +1681,41 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     if let Err(message) = enforcer.send(&legacy_spend).await? {
         bail!("the legacy coinbase coin is released from step 2: {message}");
     }
+    let legacy_spend_id = legacy_spend.hash().to_string();
+    wait_for_mempool(&enforcer, &legacy_spend_id, true).await?;
+
+    // A reorg to below the step 2 height puts the old rule back (ycashd
+    // `CTxMemPool::removeForReorg`): with the tip one block lower the next block is the last
+    // of the grace period, where the legacy coin must be shielded. The mempool is reset and
+    // verified again at the new tip, so the spend leaves it, no template carries it, and it is
+    // refused again.
+    let grace_tip = enforcer.best_hash().await?;
+    enforcer
+        .ok("invalidateblock", &format!(r#"["{grace_tip}"]"#))
+        .await?;
+    assert_eq!(enforcer.height().await?, PQC_STEP2 - 2);
+    wait_for_mempool(&enforcer, &legacy_spend_id, false).await?;
+    let (block, template) = template_block(&enforcer, &net).await?;
+    assert_eq!(pq_coinbase_field(&template).0, 1);
+    assert_eq!(block.transactions.len(), 1, "the coinbase alone");
+    let refused = enforcer
+        .send(&legacy_spend)
+        .await?
+        .expect_err("refused again below step 2");
+    assert!(refused.contains(UNSHIELDED_COINBASE_SPEND), "{refused}");
+    wait_for_mempool(&enforcer, &legacy_spend_id, false).await?;
+    // Back above: the block returns, and the spend is accepted again.
+    enforcer
+        .ok("reconsiderblock", &format!(r#"["{grace_tip}"]"#))
+        .await?;
+    assert_eq!(enforcer.best_hash().await?, grace_tip);
+    let raw_mempool = enforcer.ok("getrawmempool", "[]").await?.to_string();
+    if !raw_mempool.contains(&legacy_spend_id) {
+        if let Err(message) = enforcer.send(&legacy_spend).await? {
+            bail!("the legacy coinbase coin is released again from step 2: {message}");
+        }
+    }
+    wait_for_mempool(&enforcer, &legacy_spend_id, true).await?;
     let (block, _) = template_block(&enforcer, &net).await?;
     assert!(block
         .transactions
@@ -1694,8 +1749,9 @@ async fn kogany_regtest_pq_coinbase_steps() -> Result<()> {
     enforcer.kill()
 }
 
-/// From step 2 a node with no post-quantum miner address builds no template, and says why; a
-/// node with only a post-quantum miner address builds none before step 1.
+/// From step 2 a node whose miner address is not post-quantum builds no template, says why
+/// with ycashd's text (the setting's name aside), and refuses to start there; a node with a
+/// post-quantum miner address builds none before step 1.
 #[tokio::test(flavor = "multi_thread")]
 async fn kogany_regtest_pq_coinbase_miner_address() -> Result<()> {
     let _init_guard = zakura_test::init();
@@ -1703,47 +1759,78 @@ async fn kogany_regtest_pq_coinbase_miner_address() -> Result<()> {
     let net = pq_coinbase_regtest(None, Some(PQC_PQREADY + 2))?;
     assert_eq!(net.pq_coinbase_step1_height(), Some(Height(PQC_PQREADY)));
 
-    // Only a legacy miner address.
+    // A legacy miner address.
     let legacy = Node::start(&net).await?;
     legacy.generate(PQC_PQREADY + 1).await?;
     let refused = legacy
         .call("getblocktemplate", "[]")
         .await?
         .expect_err("no template at step 2 without a post-quantum miner address");
-    let message = refused["message"].as_str().unwrap_or_default();
-    assert!(
-        message.contains(&format!(
+    assert_eq!(refused["code"], -1, "{refused}");
+    assert_eq!(
+        refused["message"].as_str().unwrap_or_default(),
+        format!(
             "pq-coinbase-miner-address: from height {} a coinbase pays post-quantum addresses \
-             only",
+             only (the post-quantum-only coinbase height, step 2), and mining.miner_address is \
+             not a post-quantum address. Put miner_address = \"<post-quantum address>\" in the \
+             [mining] section of the configuration file and restart the node",
             PQC_PQREADY + 2
-        )) && message.contains("set mining.pq_miner_address=<post-quantum address>"),
-        "{message}"
+        )
     );
     assert!(legacy.call("generate", "[1]").await?.is_err());
     assert_eq!(legacy.height().await?, PQC_PQREADY + 1);
-    legacy.kill()?;
+    // The next block is under step 2: the node does not start again with this address.
+    let mut child = legacy.child;
+    let drains: Vec<_> = [child.stdout.take(), child.stderr.take()]
+        .into_iter()
+        .flatten()
+        .map(|lines| std::thread::spawn(move || lines.for_each(drop)))
+        .collect();
+    let _ = legacy.client.text_from_call("stop", "[]").await;
+    let mut stopped = child.wait_with_output_or_timeout(Duration::from_secs(120))?;
+    for drain in drains {
+        let _ = drain.join();
+    }
+    let dir = stopped
+        .dir
+        .take()
+        .ok_or_else(|| eyre!("the state directory is kept"))?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let output = dir
+        .spawn_child(args!["start"])?
+        .wait_with_output_or_timeout(Duration::from_secs(60))?;
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.output.stdout),
+        String::from_utf8_lossy(&output.output.stderr)
+    );
+    assert!(!output.output.status.success(), "the node started");
+    assert!(
+        all.contains(&format!(
+            "(from height {} a coinbase pays post-quantum addresses only; set a post-quantum \
+             address)",
+            PQC_PQREADY + 2
+        )),
+        "{all}"
+    );
 
-    // Only a post-quantum miner address: it is paid from step 1 and not before.
+    // A post-quantum miner address: it is paid from step 1 and not before.
     let mut config = node_config(&net)?;
-    config.mining.miner_address = None;
-    config.mining.pq_miner_address = Some(pqpkh_address(2));
-    let pq_only = spawn(testdir()?.with_config(&mut config)?).await?;
-    let refused = pq_only
+    config.mining.miner_address = Some(pqpkh_address(2).parse()?);
+    let pq = spawn(testdir()?.with_config(&mut config)?).await?;
+    let refused = pq
         .call("getblocktemplate", "[]")
         .await?
         .expect_err("a post-quantum miner address is not paid before step 1");
-    assert!(
-        refused["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains(&format!(
-                "pq-coinbase-miner-address: the post-quantum mining.pq_miner_address is paid \
-                 from height {PQC_PQREADY} (the post-quantum coinbase height, step 1); the next \
-                 block is 1"
-            )),
+    assert_eq!(
+        refused["message"].as_str().unwrap_or_default(),
+        format!(
+            "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid from \
+             height {PQC_PQREADY} (the post-quantum coinbase height, step 1); the next block is 1"
+        ),
         "{refused}"
     );
-    pq_only.kill()
+    pq.kill()
 }
 
 /// A refused step schedule keeps the node from starting, with ycashd's refusal in its output:

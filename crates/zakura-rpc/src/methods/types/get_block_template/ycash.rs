@@ -312,7 +312,15 @@ pub struct PqCoinbaseInfo {
 
 impl PqCoinbaseInfo {
     /// The `pqcoinbase` field of `getblocktemplate` and `getcoinbasetemplatefor` for a block at
-    /// `height` on `network`.
+    /// `height` on `network`: present only on a network that has a step 1 height, so on every
+    /// other network the two calls answer as before (ycashd, `ycash6 src/rpc/mining.cpp`).
+    pub fn field(network: &Network, height: Height) -> Option<Self> {
+        network
+            .pq_coinbase_step1_height()
+            .map(|_| Self::at(network, height))
+    }
+
+    /// The step in force at `height` on `network` and the network's two step heights.
     pub fn at(network: &Network, height: Height) -> Self {
         let or_unset = |step: Option<Height>| step.map_or(-1, |h| i64::from(h.0));
         Self {

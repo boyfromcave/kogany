@@ -54,7 +54,6 @@ fn golden() -> serde_json::Value {
 fn miner_params(data: Option<&[u8]>, yellowback: Option<YellowbackMiner>) -> MinerParams {
     MinerParams {
         addr: MinerAddress::from(TransparentAddress::PublicKeyHash([0x7e; 20])),
-        pq_addr: None,
         data: data.map(|d| {
             zcash_script::pv::push_value(&coinbase_data(d)).expect("the test data fits a push")
         }),
@@ -1049,34 +1048,6 @@ fn coinbase_outputs(
         .collect())
 }
 
-/// The miner's payout by step, for a node with both miner addresses: the legacy address before
-/// step 1, the post-quantum address from step 1 and at step 2; either scheme.
-#[test]
-fn the_coinbase_pays_the_pq_miner_address_from_step1() {
-    let network = pq_coinbase_regtest(8, 20, Some(40));
-    let p2pkh = transparent::Address::from_pub_key_hash(network.t_addr_kind(), [0x7e; 20])
-        .script()
-        .as_raw_bytes()
-        .to_vec();
-    for scheme in [1u8, 2] {
-        let key = pq_miner_key(scheme);
-        let pq = pq_miner_script(&key)
-            .expect("a registered scheme")
-            .as_raw_bytes()
-            .to_vec();
-        assert!(Script::new(&pq).is_pq_coinbase_eligible());
-        let params = miner_params(None, None).with_pq_addr(Some(key));
-        for (height, script) in [(8, &p2pkh), (19, &p2pkh), (20, &pq), (39, &pq), (40, &pq)] {
-            let outputs = coinbase_outputs(&network, height, &params).expect("builds");
-            assert_eq!(
-                outputs,
-                vec![(625_000_000 + 734, script.clone())],
-                "{height}"
-            );
-        }
-    }
-}
-
 /// From step 2 a node without a post-quantum miner address builds no coinbase, and the refusal
 /// names the height and the setting; in the grace period it mines to its legacy address.
 #[test]
@@ -1095,7 +1066,11 @@ fn step2_needs_a_pq_miner_address() {
             refusal.contains(
                 "pq-coinbase-miner-address: from height 40 a coinbase pays post-quantum \
                  addresses only (the post-quantum-only coinbase height, step 2)"
-            ) && refusal.contains("set mining.pq_miner_address=<post-quantum address>"),
+            ) && refusal.contains(
+                ", and mining.miner_address is not a post-quantum address. Put miner_address = \
+                 \"<post-quantum address>\" in the [mining] section of the configuration file \
+                 and restart the node"
+            ),
             "{refusal}"
         );
     }
@@ -1104,9 +1079,9 @@ fn step2_needs_a_pq_miner_address() {
     assert!(coinbase_outputs(&grace_only, 9_000, &params).is_ok());
 }
 
-/// A node with only a post-quantum miner address is paid from step 1 and not before (ycashd's
-/// rule for a post-quantum `-mineraddress`): below step 1 it has no address to pay, and the
-/// refusal names the step 1 height, or says the network has none.
+/// A post-quantum miner address is paid from step 1 and not before (ycashd's rule for a
+/// post-quantum `-mineraddress`), either scheme: below step 1 the refusal names the step 1
+/// height, or says the network has none.
 #[test]
 fn a_pq_only_miner_mines_from_step1() {
     let network = pq_coinbase_regtest(8, 20, Some(40));
@@ -1117,7 +1092,7 @@ fn a_pq_only_miner_mines_from_step1() {
         let refusal = coinbase_outputs(&network, height, &params).expect_err("below step 1");
         assert!(
             refusal.contains(&format!(
-                "pq-coinbase-miner-address: the post-quantum mining.pq_miner_address is paid \
+                "pq-coinbase-miner-address: the post-quantum mining.miner_address is paid \
                  from height 20 (the post-quantum coinbase height, step 1); the next block is \
                  {height}"
             )),
@@ -1138,18 +1113,18 @@ fn a_pq_only_miner_mines_from_step1() {
     let refusal = coinbase_outputs(&no_steps, 9_000, &params).expect_err("no step 1");
     assert!(
         refusal.contains(
-            "pq-coinbase-miner-address: the post-quantum mining.pq_miner_address cannot be \
+            "pq-coinbase-miner-address: the post-quantum mining.miner_address cannot be \
              used: this network has no post-quantum coinbase height (step 1)"
         ),
         "{refusal}"
     );
 }
 
-/// `MinerParams::new` reads `mining.pq_miner_address`: beside a legacy address, alone, and a
-/// refusal for anything that is not a post-quantum address of the network.
+/// `MinerParams::new` reads a post-quantum `mining.miner_address` (the one key, as ycashd's
+/// `-mineraddress`), and refuses one of another network.
 #[test]
-fn miner_params_read_the_pq_miner_address() {
-    use crate::config::mining::Config;
+fn miner_params_read_a_pq_miner_address() {
+    use crate::config::mining::{Config, MinerAddressSetting};
     use crate::methods::types::get_block_template::MinerParamsError;
 
     let network = pq_coinbase_regtest(8, 20, Some(40));
@@ -1163,57 +1138,75 @@ fn miner_params_read_the_pq_miner_address() {
     assert!(address.starts_with("rqf"), "{address}");
     assert_eq!(decode_pq_miner_address(&network, &address), Some(key));
 
-    let legacy: zcash_address::ZcashAddress =
-        transparent::Address::from_pub_key_hash(network.t_addr_kind(), [0x7e; 20])
-            .to_string()
-            .parse()
-            .expect("a Ycash address");
-    let both = MinerParams::new(
+    // The setting parses a post-quantum address and an address `ZcashAddress` knows, keeps
+    // each as written, and reads it back from a config file under the one key.
+    let setting: MinerAddressSetting = address.parse().expect("a post-quantum address");
+    assert_eq!(setting, MinerAddressSetting::Pq(address.clone()));
+    assert_eq!(setting.to_string(), address);
+    let legacy =
+        transparent::Address::from_pub_key_hash(network.t_addr_kind(), [0x7e; 20]).to_string();
+    let legacy_setting: MinerAddressSetting = legacy.parse().expect("a Ycash address");
+    assert!(matches!(legacy_setting, MinerAddressSetting::Address(_)));
+    assert_eq!(legacy_setting.pq(), None);
+    let config: Config =
+        toml::from_str(&format!("miner_address = {address:?}")).expect("the one key");
+    assert_eq!(config.miner_address, Some(setting.clone()));
+    assert_eq!(
+        toml::from_str::<Config>(&toml::to_string(&config).expect("serializes"))
+            .expect("reads back"),
+        config
+    );
+    assert!(toml::from_str::<Config>(&format!("pq_miner_address = {address:?}")).is_err());
+
+    let legacy_params = MinerParams::new(
         &network,
         Config {
-            miner_address: Some(legacy),
-            pq_miner_address: Some(address.clone()),
+            miner_address: Some(legacy_setting),
             ..Default::default()
         },
     )
-    .expect("both addresses");
-    assert_eq!(both.pq_addr(), Some(key));
-    assert!(matches!(both.addr(), MinerAddress::Transparent(_)));
+    .expect("a legacy address");
+    assert_eq!(legacy_params.pq_addr(), None);
+    assert!(matches!(legacy_params.addr(), MinerAddress::Transparent(_)));
 
-    let alone = MinerParams::new(
+    let pq_params = MinerParams::new(
         &network,
         Config {
-            pq_miner_address: Some(address.clone()),
+            miner_address: Some(setting),
             ..Default::default()
         },
     )
-    .expect("a post-quantum address alone is a miner address");
-    assert_eq!(alone.addr(), &MinerAddress::Pq(key));
+    .expect("a post-quantum address is a miner address");
+    assert_eq!(pq_params.addr(), &MinerAddress::Pq(key));
+    assert_eq!(pq_params.pq_addr(), Some(key));
 
-    for refused in [
-        "smKfGwyRJhcNVEQL3ZC2Kitx3WhmHHGLxFR".to_owned(),
-        // the same key on mainnet
-        transparent::Address::PayToPqKeyHash {
-            network_kind: zakura_chain::parameters::NetworkKind::Mainnet,
-            scheme: key.scheme,
-            key_hash: key.key_hash,
-        }
-        .to_string(),
-    ] {
-        assert_eq!(decode_pq_miner_address(&network, &refused), None);
-        let error = MinerParams::new(
-            &network,
-            Config {
-                pq_miner_address: Some(refused.clone()),
-                ..Default::default()
-            },
-        )
-        .expect_err("refused");
-        assert!(
-            matches!(error, MinerParamsError::InvalidPqAddr(_)),
-            "{error}"
-        );
+    // The same key on mainnet is no address of this network.
+    let refused = transparent::Address::PayToPqKeyHash {
+        network_kind: zakura_chain::parameters::NetworkKind::Mainnet,
+        scheme: key.scheme,
+        key_hash: key.key_hash,
     }
+    .to_string();
+    assert_eq!(decode_pq_miner_address(&network, &refused), None);
+    let error = MinerParams::new(
+        &network,
+        Config {
+            miner_address: Some(MinerAddressSetting::Pq(refused.clone())),
+            ..Default::default()
+        },
+    )
+    .expect_err("refused");
+    assert!(
+        matches!(error, MinerParamsError::InvalidPqAddr(_)),
+        "{error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "Invalid address for mining.miner_address: Unable to parse '{refused}' as a Ycash \
+             address."
+        )
+    );
 }
 
 /// The node's optional fund share (`mining.ydf`) is a P2SH output: paid in the grace period,
@@ -1222,7 +1215,7 @@ fn miner_params_read_the_pq_miner_address() {
 fn the_optional_fund_share_ends_at_step2() {
     let network = pq_coinbase_regtest(8, 20, Some(40));
     let params = miner_params(None, None)
-        .with_pq_addr(Some(pq_miner_key(1)))
+        .with_addr(MinerAddress::Pq(pq_miner_key(1)))
         .with_ydf_percentage(5);
     let values = |height| -> Vec<i64> {
         coinbase_outputs(&network, height, &params)
@@ -1278,7 +1271,7 @@ fn step2_is_never_below_the_end_of_the_fund_mandate() {
         );
     }
     let network = pq_coinbase_regtest(2, 2, Some(5));
-    let params = miner_params(None, None).with_pq_addr(Some(pq_miner_key(1)));
+    let params = miner_params(None, None).with_addr(MinerAddress::Pq(pq_miner_key(1)));
     // The mandated fund output in the grace period, none from step 2.
     assert_eq!(
         coinbase_outputs(&network, 4, &params)
@@ -1309,7 +1302,8 @@ fn a_pq_coinbase_at_step2_carries_the_price_tag() {
             payee,
             ..cxx_quote_tag(50_000)
         };
-        let params = miner_params(None, Some(miner_with(tag))).with_pq_addr(Some(pq_miner_key(2)));
+        let params =
+            miner_params(None, Some(miner_with(tag))).with_addr(MinerAddress::Pq(pq_miner_key(2)));
         let template =
             TransactionTemplate::new_coinbase(&network, Height(40), &params, Amount::zero(), None)
                 .expect("builds");
@@ -1331,7 +1325,7 @@ fn a_pq_coinbase_at_step2_carries_the_price_tag() {
 fn a_pq_coinbase_carries_the_record_run() {
     let network = pq_coinbase_regtest(8, 20, Some(40));
     let key = pq_miner_key(1);
-    let params = miner_params(None, None).with_pq_addr(Some(key));
+    let params = miner_params(None, None).with_addr(MinerAddress::Pq(key));
     let prover = pq_miner_script(&pq_miner_key(2))
         .expect("registered")
         .as_raw_bytes()

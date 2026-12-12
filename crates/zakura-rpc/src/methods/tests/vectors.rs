@@ -3858,7 +3858,7 @@ async fn zip234_mining_rpcs_include_the_reissuance_bonus() {
             let (rpc, _) = TestRpcImpl::new_for_tests(
                 network.clone(),
                 crate::config::mining::Config {
-                    miner_address: Some(miner_address.clone()),
+                    miner_address: Some(miner_address.clone().into()),
                     extra_coinbase_data: None,
                     miner_memo: None,
                     internal_miner: true,
@@ -3867,8 +3867,6 @@ async fn zip234_mining_rpcs_include_the_reissuance_bonus() {
                     yellowback_payout_default: true,
                     #[cfg(feature = "ycash")]
                     yellowback_payout_address: None,
-                    #[cfg(feature = "ycash")]
-                    pq_miner_address: None,
                     #[cfg(feature = "ycash")]
                     block_unpaid_action_limit: None,
                     #[cfg(feature = "ycash")]
@@ -4018,10 +4016,9 @@ async fn check_template_rejection_recovery(reject_before_poll: bool) {
     let (rpc, queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -4167,7 +4164,7 @@ async fn gbt_with(net: Network, addr: ZcashAddress) {
     mock_sync_status.set_is_close_to_tip(true);
 
     let mining_conf = crate::config::mining::Config {
-        miner_address: Some(addr.clone()),
+        miner_address: Some(addr.clone().into()),
         extra_coinbase_data: None,
         miner_memo: None,
         internal_miner: true,
@@ -4176,8 +4173,6 @@ async fn gbt_with(net: Network, addr: ZcashAddress) {
         yellowback_payout_default: true,
         #[cfg(feature = "ycash")]
         yellowback_payout_address: None,
-        #[cfg(feature = "ycash")]
-        pq_miner_address: None,
         #[cfg(feature = "ycash")]
         block_unpaid_action_limit: None,
         #[cfg(feature = "ycash")]
@@ -5221,8 +5216,6 @@ async fn rpc_getdifficulty() {
         #[cfg(feature = "ycash")]
         yellowback_payout_address: None,
         #[cfg(feature = "ycash")]
-        pq_miner_address: None,
-        #[cfg(feature = "ycash")]
         block_unpaid_action_limit: None,
         #[cfg(feature = "ycash")]
         ydf: 0,
@@ -5768,10 +5761,9 @@ fn speculative_test_template(parent: Hash) -> BlockTemplateResponse {
     let miner_params = types::get_block_template::MinerParams::new(
         &network,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
     )
@@ -5884,10 +5876,9 @@ async fn a_stale_request_does_not_erase_the_current_parent_withdrawals() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6043,10 +6034,9 @@ async fn a_rejection_that_arrives_after_the_deadline_still_withdraws_the_templat
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6174,10 +6164,9 @@ async fn a_stale_preparation_holds_the_worker_until_it_finishes() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6271,10 +6260,9 @@ async fn a_timed_out_parent_is_not_speculated_on_again() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,

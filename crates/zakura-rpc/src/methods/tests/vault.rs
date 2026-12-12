@@ -38,10 +38,9 @@ fn template_after(network: &Network, tip: Height) -> BlockTemplateResponse {
     let miner_params = MinerParams::new(
         network,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Regtest,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Regtest, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
     )

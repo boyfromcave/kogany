@@ -1530,7 +1530,8 @@ fn a_legacy_record_run_is_refused_from_step2() {
 }
 
 /// The `pqcoinbase` object, ycashd's shape: the step at the height and the network's two
-/// heights, -1 for one that is not set. It is reported on every network.
+/// heights, -1 for one that is not set. It is reported only on a network that has a step 1
+/// height, as ycashd reports it.
 #[test]
 fn the_pqcoinbase_field_shape() {
     use super::super::ycash::PqCoinbaseInfo;
@@ -1549,12 +1550,18 @@ fn the_pqcoinbase_field_shape() {
         serde_json::to_value(PqCoinbaseInfo::at(&grace_only, Height(VAULT))).expect("serializes"),
         json!({ "step": 1, "step1height": VAULT, "step2height": -1 }),
     );
-    // No step height at all: step 0 at every height.
+    assert_eq!(
+        PqCoinbaseInfo::field(&network, Height(19)),
+        Some(PqCoinbaseInfo::at(&network, Height(19)))
+    );
+    assert!(PqCoinbaseInfo::field(&grace_only, Height(1)).is_some());
+    // No step height at all: step 0 at every height, and the field is not in the reply.
     for network in [Network::Mainnet, Network::new_regtest(Default::default())] {
         assert_eq!(
             serde_json::to_value(PqCoinbaseInfo::at(&network, Height(1_000_000)))
                 .expect("serializes"),
             json!({ "step": 0, "step1height": -1, "step2height": -1 }),
         );
+        assert_eq!(PqCoinbaseInfo::field(&network, Height(1_000_000)), None);
     }
 }

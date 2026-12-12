@@ -269,7 +269,7 @@ fn coinbase_tag_and_limit() {
         MinerParams::new(
             &net,
             Config {
-                miner_address: Some(addr.clone()),
+                miner_address: Some(addr.clone().into()),
                 extra_coinbase_data: extra,
                 ..Default::default()
             },
@@ -354,7 +354,7 @@ fn distinct_coinbase_tags_give_shared_address_miners_distinct_work() {
         let params = MinerParams::new(
             &net,
             Config {
-                miner_address: Some(addr.clone()),
+                miner_address: Some(addr.clone().into()),
                 extra_coinbase_data: tag
                     .map(|tag| ExtraCoinbaseData::try_from(tag.to_string()).expect("short tag")),
                 internal_miner: true,
@@ -432,7 +432,7 @@ fn miner_params_reject_malformed_unified_receivers() {
         let result = MinerParams::new(
             &Network::Mainnet,
             mining::Config {
-                miner_address: Some(miner_address),
+                miner_address: Some(miner_address.into()),
                 ..Default::default()
             },
         );

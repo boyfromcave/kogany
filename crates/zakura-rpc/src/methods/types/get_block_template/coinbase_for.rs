@@ -1003,6 +1003,6 @@ where
         txcount: reference.txids.len(),
         flags: hex::encode(&flags),
         sigops,
-        pqcoinbase: Some(super::ycash::PqCoinbaseInfo::at(&node.network, height)),
+        pqcoinbase: super::ycash::PqCoinbaseInfo::field(&node.network, height),
     })
 }

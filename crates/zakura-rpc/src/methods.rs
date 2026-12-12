@@ -4655,6 +4655,18 @@ where
 
             let height = chain_info.tip_height.next().map_misc_error()?;
 
+            // Ycash, the PQ coinbase rule: no template for a miner address its coinbase may not
+            // pay at this height, with ycashd's text (`CreateNewBlock`, RPC_MISC_ERROR).
+            #[cfg(feature = "ycash")]
+            if let Some(refusal) =
+                types::transaction::pq_miner_address_refusal(&self.network, height, miner_params)
+            {
+                return Err(ErrorObject::new(
+                    server::error::LegacyCode::Misc,
+                    format!("{}{refusal}", types::transaction::PQ_COINBASE_MINER_ADDRESS),
+                ));
+            }
+
             // Ycash (W8-a): the vault and YED template filter, asked about every candidate that
             // fits the block limits; selection is otherwise Zakura's.
             #[cfg(feature = "ycash")]

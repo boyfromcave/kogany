@@ -252,20 +252,46 @@ impl StartCmd {
         }
     }
 
-    /// The PQ coinbase rule (pqready plan PQ-D4, PQ-D5): a `mining.pq_miner_address` that is not
-    /// a plain-YEC post-quantum address of the network is refused at startup.
+    /// The PQ coinbase rule (pqready plan PQ-D4, PQ-D5), ycashd's start-up refusals of a
+    /// `-mineraddress` (`ycash6 src/init.cpp`) for `mining.miner_address`:
+    ///
+    /// - a post-quantum address of another network does not parse as an address of this one;
+    /// - a post-quantum address on a network with no step 1 height is never paid;
+    /// - where the next block (the chain tip's + 1) is under step 2, an address that is not
+    ///   post-quantum can never be paid again.
     #[cfg(feature = "ycash")]
-    fn validate_pq_miner_address(config: &ZakuradConfig) -> Result<(), Report> {
+    fn validate_pq_miner_address(
+        config: &ZakuradConfig,
+        tip_height: Option<block::Height>,
+    ) -> Result<(), Report> {
         use zakura_rpc::ycash_mining::decode_pq_miner_address;
-        match config.mining.pq_miner_address.as_deref() {
-            Some(address)
-                if decode_pq_miner_address(&config.network.network, address).is_none() =>
-            {
-                Err(eyre!(
-                    "mining.pq_miner_address must be a post-quantum address of this network: \
-                     '{address}'"
-                ))
+        let network = &config.network.network;
+        let Some(address) = config.mining.miner_address.as_ref() else {
+            return Ok(());
+        };
+        if let Some(encoded) = address.pq() {
+            if decode_pq_miner_address(network, encoded).is_none() {
+                return Err(eyre!(
+                    "Invalid address for mining.miner_address: Unable to parse '{encoded}' as a \
+                     Ycash address."
+                ));
             }
+            if network.pq_coinbase_step1_height().is_none() {
+                return Err(eyre!(
+                    "Invalid address for mining.miner_address: '{encoded}' (a post-quantum \
+                     address is paid from the post-quantum coinbase height, which this network \
+                     does not have; a transparent address must be P2PKH; P2SH is not supported)"
+                ));
+            }
+            return Ok(());
+        }
+        let next_height = block::Height(tip_height.map_or(0, |tip| tip.0.saturating_add(1)));
+        match network.pq_coinbase_step2_height() {
+            Some(step2) if network.pq_coinbase_step(next_height) >= 2 => Err(eyre!(
+                "Invalid address for mining.miner_address: '{address}' (from height {} a \
+                 coinbase pays post-quantum addresses only; set a post-quantum address)",
+                step2.0
+            )),
             _ => Ok(()),
         }
     }
@@ -440,7 +466,7 @@ impl StartCmd {
         #[cfg(feature = "ycash")]
         Self::validate_yellowback_payout_address(&config)?;
         #[cfg(feature = "ycash")]
-        Self::validate_pq_miner_address(&config)?;
+        Self::validate_pq_miner_address(&config, None)?;
         // kogany (Yugen M5, plan §2.12): the `[yugen]` section, before any verification.
         #[cfg(feature = "yugen")]
         zakura_consensus::configure_yugen(&config.network.network, &config.yugen)
@@ -577,6 +603,11 @@ impl StartCmd {
         Self::validate_falcon_payout_address(
             &config,
             read_only_state_service.yed_params().as_ref(),
+            zakura_chain::chain_tip::ChainTip::best_tip_height(&latest_chain_tip),
+        )?;
+        #[cfg(feature = "ycash")]
+        Self::validate_pq_miner_address(
+            &config,
             zakura_chain::chain_tip::ChainTip::best_tip_height(&latest_chain_tip),
         )?;
 
@@ -907,6 +938,7 @@ impl StartCmd {
                 .mining
                 .miner_address
                 .as_ref()
+                .and_then(|setting| setting.address())
                 .and_then(kogany_rpc::yed::live::p2pkh_payee),
         );
         // kogany S5 (F-S5-5): the extension's mempool reads (yed_getvault.spendPending,
@@ -1671,7 +1703,7 @@ impl StartCmd {
         #[cfg(feature = "ycash")]
         Self::validate_yellowback_payout_address(&config).map_err(config_error)?;
         #[cfg(feature = "ycash")]
-        Self::validate_pq_miner_address(&config).map_err(config_error)?;
+        Self::validate_pq_miner_address(&config, None).map_err(config_error)?;
         config.rpc.validate().map_err(config_error)?;
         #[cfg(feature = "ycash")]
         config.mempool.yed_node_policy().map_err(config_error)?;
@@ -1712,13 +1744,16 @@ mod tests {
     use zakura_network::P2pStack;
     use zakura_state::{PruningConfig, StorageMode};
 
-    /// The PQ coinbase rule: a `mining.pq_miner_address` that is not a plain-YEC post-quantum
-    /// address of the network is refused at startup; one of the network (both schemes) and none
-    /// are accepted.
+    /// The PQ coinbase rule, `mining.miner_address` at startup (ycashd's `-mineraddress`
+    /// refusals): a post-quantum address must be of the network, and the network must have a
+    /// step 1 height; where the next block is under step 2 any other address is refused.
     #[cfg(feature = "ycash")]
     #[test]
-    fn ycash_pq_miner_address_must_be_post_quantum_and_of_the_network() {
-        use zakura_chain::parameters::NetworkKind;
+    fn ycash_miner_address_under_the_pq_coinbase_rule() {
+        use zakura_chain::parameters::{
+            testnet::{ConfiguredActivationHeights, Parameters, RegtestParameters},
+            Network, NetworkKind,
+        };
         let pq = |network_kind: NetworkKind, scheme: u8| {
             zakura_chain::transparent::Address::PayToPqKeyHash {
                 network_kind,
@@ -1727,34 +1762,84 @@ mod tests {
             }
             .to_string()
         };
-        let with = |address: Option<&str>| {
-            let mut config = ZakuradConfig::default();
-            config.mining.pq_miner_address = address.map(str::to_owned);
-            StartCmd::validate_pq_miner_address(&config)
+        let regtest = |step2: Option<u32>| {
+            Network::new_configured_testnet(
+                Parameters::new_regtest(RegtestParameters {
+                    activation_heights: ConfiguredActivationHeights {
+                        overwinter: Some(1),
+                        sapling: Some(1),
+                        ycash: Some(1),
+                        blossom: Some(1),
+                        heartwood: Some(1),
+                        canopy: Some(1),
+                        pqready: Some(8),
+                        pq_coinbase_step2: step2,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .expect("a valid schedule"),
+            )
         };
-        assert!(with(None).is_ok());
-        for scheme in [1u8, 2] {
-            assert!(with(Some(&pq(NetworkKind::Mainnet, scheme))).is_ok());
-        }
-        for refused in [
-            // a transparent P2PKH and a P2SH address, a Sapling address
-            "s1WUAp94K9NPDh2S1GAYtWDRg7bzUSmZCNP".to_owned(),
-            "s2xZAA8goa4uw6xXmWhBWFFzn9382MuGiZS".to_owned(),
-            "ys1xl84ekz6stprmvrp39s77mf9t953nqjndwlcjtzfrr3cgjjez87639xm4u9pfuvylrhec336jlf"
-                .to_owned(),
-            // another network's post-quantum address, and no address at all
-            pq(NetworkKind::Testnet, 1),
-            pq(NetworkKind::Regtest, 2),
-            "not an address".to_owned(),
-        ] {
-            let error = with(Some(&refused))
-                .expect_err("refused at startup")
+        let with = |network: &Network, address: &str, tip: Option<u32>| {
+            let mut config = ZakuradConfig::default();
+            config.network.network = network.clone();
+            config.mining.miner_address = Some(address.parse().expect("an address"));
+            StartCmd::validate_pq_miner_address(&config, tip.map(block::Height))
+                .map_err(|error| error.to_string())
+        };
+        let stepped = regtest(Some(20));
+        assert_eq!(stepped.pq_coinbase_step1_height(), Some(block::Height(8)));
+        let legacy =
+            zakura_chain::transparent::Address::from_pub_key_hash(NetworkKind::Regtest, [7; 20])
                 .to_string();
-            assert!(
-                error.contains("mining.pq_miner_address must be a post-quantum address"),
-                "{refused}: {error}"
+
+        // A post-quantum address of the network, either scheme, at any tip.
+        for scheme in [1u8, 2] {
+            for tip in [None, Some(0), Some(18), Some(19), Some(500)] {
+                assert_eq!(
+                    with(&stepped, &pq(NetworkKind::Regtest, scheme), tip),
+                    Ok(())
+                );
+            }
+        }
+        // Another network's post-quantum address.
+        for other in [NetworkKind::Mainnet, NetworkKind::Testnet] {
+            let address = pq(other, 1);
+            assert_eq!(
+                with(&stepped, &address, None),
+                Err(format!(
+                    "Invalid address for mining.miner_address: Unable to parse '{address}' as a \
+                     Ycash address."
+                ))
             );
         }
+        // A network with no step 1 height never pays a post-quantum address.
+        let no_steps = Network::new_regtest(Default::default());
+        let address = pq(NetworkKind::Regtest, 1);
+        assert_eq!(
+            with(&no_steps, &address, None),
+            Err(format!(
+                "Invalid address for mining.miner_address: '{address}' (a post-quantum address \
+                 is paid from the post-quantum coinbase height, which this network does not \
+                 have; a transparent address must be P2PKH; P2SH is not supported)"
+            ))
+        );
+        // A legacy address: accepted while the next block is below step 2, refused from there.
+        for tip in [None, Some(0), Some(18)] {
+            assert_eq!(with(&stepped, &legacy, tip), Ok(()));
+        }
+        for tip in [19, 20, 500] {
+            assert_eq!(
+                with(&stepped, &legacy, Some(tip)),
+                Err(format!(
+                    "Invalid address for mining.miner_address: '{legacy}' (from height 20 a \
+                     coinbase pays post-quantum addresses only; set a post-quantum address)"
+                ))
+            );
+        }
+        // No step 2 height: never refused.
+        assert_eq!(with(&regtest(None), &legacy, Some(9_000)), Ok(()));
     }
 
     /// kogany S5 (MINER-2), beta4 D-T3: a `mining.yellowback_payout_address` that is neither a

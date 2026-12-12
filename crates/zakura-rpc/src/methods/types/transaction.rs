@@ -202,7 +202,7 @@ enum MinerRewardAddress {
     #[cfg(feature = "ycash")]
     Sapling(sapling_crypto::PaymentAddress),
     /// Ycash (pqready plan PQ-D4, PQ-D5): a post-quantum miner address, paid with one TX_PQPKH
-    /// output (`mining.pq_miner_address`).
+    /// output (a post-quantum `mining.miner_address`).
     #[cfg(feature = "ycash")]
     Pq(zakura_chain::transparent::PqKeyId),
 }
@@ -219,52 +219,51 @@ fn pq_miner_script(
     })
 }
 
-/// Ycash, the PQ coinbase rule's miner payout (pqready plan PQ-D4, PQ-D5): the post-quantum
-/// reward address of a template at `height`, `None` when the template pays
-/// [`MinerParams::addr`] as before. The rule is ycashd's `PQCoinbaseMinerAddressRefusal`
-/// (`ycash6 src/miner.cpp`), over kogany's two settings:
+/// Ycash, the PQ coinbase rule's miner payout (pqready plan PQ-D4, PQ-D5): why no template is
+/// built for the miner address at `height`, `None` when one is. ycashd's
+/// `PQCoinbaseMinerAddressRefusal` (`ycash6 src/miner.cpp`), its texts with
+/// `mining.miner_address` where ycashd names `-mineraddress`:
 ///
-/// - Step 2 in force: the coinbase must pay a post-quantum address. Without one the template is
-///   refused, with the step 2 height in the text.
-/// - Step 1 in force (the grace period): the post-quantum address when the node has one.
-/// - Before step 1: `mining.miner_address`. A node whose only miner address is post-quantum has
-///   none to pay yet, and is refused with the step 1 height (or the lack of one) in the text.
-///
-/// A refusal starts with ycashd's `pq-coinbase-miner-address: `.
+/// - Step 2 in force: the coinbase must pay a post-quantum address, so any other miner address
+///   is refused, with the step 2 height in the text. ycashd's text goes on to its wallet
+///   (`getnewaddress pq`, `minetolocalwallet`); kogany has none and names its own setting.
+/// - A post-quantum miner address is paid from step 1 and not before: below it the refusal
+///   names the step 1 height, or says the network has none.
 #[cfg(feature = "ycash")]
-fn pq_miner_reward_address(
+pub(crate) fn pq_miner_address_refusal(
     net: &Network,
     height: Height,
     miner_params: &MinerParams,
-) -> Result<Option<MinerRewardAddress>, TransactionError> {
-    let refusal = |text: String| {
-        Err(TransactionError::CoinbaseConstruction(format!(
-            "pq-coinbase-miner-address: {text}"
-        )))
-    };
+) -> Option<String> {
     let step = net.pq_coinbase_step(height);
-    let only_pq = matches!(miner_params.addr(), MinerAddress::Pq(_));
-    match (miner_params.pq_addr(), net.pq_coinbase_step1_height()) {
-        (Some(key), _) if step >= 1 => Ok(Some(MinerRewardAddress::Pq(key))),
-        (None, _) if step >= 2 => refusal(format!(
+    let pq = miner_params.pq_addr().is_some();
+    if step >= 2 && !pq {
+        return Some(format!(
             "from height {} a coinbase pays post-quantum addresses only (the post-quantum-only \
-             coinbase height, step 2): the miner address must be a post-quantum address; set \
-             mining.pq_miner_address=<post-quantum address>",
+             coinbase height, step 2), and mining.miner_address is not a post-quantum address. \
+             Put miner_address = \"<post-quantum address>\" in the [mining] section of the \
+             configuration file and restart the node",
             net.pq_coinbase_step2_height().map_or(0, |h| h.0)
-        )),
-        (Some(_), None) if only_pq => refusal(
-            "the post-quantum mining.pq_miner_address cannot be used: this network has no \
-             post-quantum coinbase height (step 1)"
-                .to_string(),
-        ),
-        (Some(_), Some(step1)) if only_pq => refusal(format!(
-            "the post-quantum mining.pq_miner_address is paid from height {} (the post-quantum \
-             coinbase height, step 1); the next block is {}",
-            step1.0, height.0
-        )),
-        _ => Ok(None),
+        ));
     }
+    if pq && step < 1 {
+        return Some(match net.pq_coinbase_step1_height() {
+            None => "the post-quantum mining.miner_address cannot be used: this network has no \
+                     post-quantum coinbase height (step 1)"
+                .to_string(),
+            Some(step1) => format!(
+                "the post-quantum mining.miner_address is paid from height {} (the post-quantum \
+                 coinbase height, step 1); the next block is {}",
+                step1.0, height.0
+            ),
+        });
+    }
+    None
 }
+
+/// ycashd's prefix of a template refused by [`pq_miner_address_refusal`].
+#[cfg(feature = "ycash")]
+pub(crate) const PQ_COINBASE_MINER_ADDRESS: &str = "pq-coinbase-miner-address: ";
 
 /// Fee-independent outputs that determine a coinbase transaction's shape.
 struct CoinbasePlan {
@@ -280,10 +279,13 @@ impl CoinbasePlan {
         block_subsidy: Amount<NonNegative>,
     ) -> Result<Self, TransactionError> {
         let upgrade = NetworkUpgrade::current(net, height);
-        // Ycash: the PQ coinbase rule decides first whether the template pays the node's
-        // post-quantum address, and refuses a height where the node has no payable address.
+        // Ycash: the PQ coinbase rule refuses a height where the miner address is not payable.
         #[cfg(feature = "ycash")]
-        let pq_reward_address = pq_miner_reward_address(net, height, miner_params)?;
+        if let Some(refusal) = pq_miner_address_refusal(net, height, miner_params) {
+            return Err(TransactionError::CoinbaseConstruction(format!(
+                "{PQ_COINBASE_MINER_ADDRESS}{refusal}"
+            )));
+        }
         let miner_reward_address = match miner_params.addr() {
             MinerAddress::Unified {
                 orchard,
@@ -326,13 +328,11 @@ impl CoinbasePlan {
                     "Address not supported for miner rewards".to_string(),
                 ));
             }
-            // A node with only a post-quantum address: `pq_miner_reward_address` has already
-            // refused a height where it is not payable.
+            // A post-quantum miner address: `pq_miner_address_refusal` has already refused a
+            // height where it is not payable.
             #[cfg(feature = "ycash")]
             MinerAddress::Pq(key) => MinerRewardAddress::Pq(*key),
         };
-        #[cfg(feature = "ycash")]
-        let miner_reward_address = pq_reward_address.unwrap_or(miner_reward_address);
 
         let mut funding_stream_outputs = funding_stream_values(height, net, block_subsidy)?
             .into_iter()
