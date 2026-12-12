@@ -110,7 +110,7 @@ re-runs its consumers.
 | | `audit dormancy` | no upstream test deleted | yes | yes | 1 min |
 | | `audit workflows` | classification, placement, the trigger policy | yes | yes | 1 min |
 | | `audit cross-line (c)` | `qa/yellowback-cross-line.py --this-line kogany` against ycash6 at `YCASH6_REV` (and `testdata/yellowback/PIN` naming that commit) | yes | yes | 1 min |
-| | `audit vault-params (d)` | `cargo run -p zakura-chain --features ycash --example kogany_vault_params`, ycash6's `qa/yellowback-vault-params.py extract` at `YCASH6_REV`, `qa/kogany_vault_params.py compare` (the Vault heights and every network's `ydf_mandate_end_height`, which kogany must print: the release-candidate cut gate of beta3 item 5) | yes | yes | 15 / 5 min |
+| | `audit vault-params (d)` | `cargo run -p zakura-chain --features ycash --example kogany_vault_params`, ycash6's `qa/yellowback-vault-params.py extract` at `YCASH6_REV`, `qa/kogany_vault_params.py compare` (the Vault heights, the PQREADY heights and branch ids once the pinned ycash6 extractor prints them, and every network's `ydf_mandate_end_height`, which kogany must print: the release-candidate cut gate of beta3 item 5) | yes | yes | 15 / 5 min |
 | `kogany-build` | `check (ycash feature off)`, `check (… on)` | `cargo check -p kogany --all-targets` | yes | each | 25 / 8 min |
 | | `clippy kogany-pure`, `kogany-rpc`, `zakura-chain`, `zakura-consensus`, `zakura-state`, `zakura-rpc-network`, `zakurad` | `cargo clippy --all-targets -D warnings`, ycash feature on (feature off is `lint.yml`'s) | yes | each | 5–35 / 3–10 min |
 | | `rustfmt (kogany crates)` | `cargo fmt --check` over `kogany-*` | yes | yes | 1 min |
