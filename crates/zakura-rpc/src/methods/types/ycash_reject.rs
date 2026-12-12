@@ -235,8 +235,8 @@ pub fn transaction_reject(error: &TransactionError, context: Context) -> CxxReje
         }
         E::CoinbaseOutputsNotDecryptable => CxxReject::invalid("bad-cb-output-desc-invalid-ct"),
         // PQ coinbase step 2 (pqready plan PQ-D5; ycashd ContextualCheckTransaction).
-        E::CoinbaseOutputNotPq { .. } => CxxReject::invalid("bad-cb-output-not-pq"),
-        E::CoinbaseHasShieldedOutputPqStep2 => CxxReject::invalid("bad-cb-shielded-output"),
+        E::CoinbaseOutputNotPq { .. } => CxxReject::invalid("bad-cb-pq-only-output-not-pq"),
+        E::CoinbaseHasShieldedOutputPqStep2 => CxxReject::invalid("bad-cb-pq-only-shielded-output"),
         // main.cpp:1986 (mempool, CheckFinalTx) and 6220 (block, ContextualCheckBlock).
         E::LockedUntilAfterBlockHeight { .. } | E::LockedUntilAfterBlockTime { .. } => {
             if mempool {

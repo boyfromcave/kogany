@@ -547,11 +547,11 @@ pub fn coinbase_outputs_are_decryptable(
 ///
 /// - the coinbase has no shielded output, else
 ///   [`TransactionError::CoinbaseHasShieldedOutputPqStep2`] (reject reason
-///   `bad-cb-shielded-output`);
+///   `bad-cb-pq-only-shielded-output`);
 /// - every transparent output with a non-zero value pays a coinbase-eligible post-quantum
 ///   script ([`transparent::Script::is_pq_coinbase_eligible`]: an eligible shape, TX_PQPKH, with
 ///   a registered scheme), else [`TransactionError::CoinbaseOutputNotPq`] with the index of the
-///   first one that does not (reject reason `bad-cb-output-not-pq`).
+///   first one that does not (reject reason `bad-cb-pq-only-output-not-pq`).
 ///
 /// The shielded outputs are asked first, as ycashd's `ContextualCheckTransaction` asks them, so
 /// a coinbase that breaks both is refused under the same rule on both lines. There are no
