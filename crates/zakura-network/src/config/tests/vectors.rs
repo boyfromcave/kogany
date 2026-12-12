@@ -1843,6 +1843,159 @@ fn regtest_pq_falcon_height_parses_and_roundtrips() {
     }
 }
 
+/// kogany: the PQ coinbase step heights are `activation_heights.pq_coinbase_step1_height` and
+/// `activation_heights.pq_coinbase_step2_height`, and Regtest's forced-shielding switch is
+/// `params.regtest_shield_coinbase` (ycashd's `-regtestshieldcoinbase`). They survive a
+/// serialization round trip, an unset step 1 on Regtest is the PQREADY height, and a refused
+/// schedule fails the configuration with the builder's text.
+#[cfg(feature = "ycash")]
+#[test]
+fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let toml_text = |params: &str, steps: &str| {
+        format!(
+            "[network]\n\
+             initial_testnet_peers = []\n\
+             [network.network]\n\
+             regtest = true\n\
+             [network.network.params]\n\
+             {params}\n\
+             [network.network.params.activation_heights]\n\
+             Overwinter = 1\n\
+             Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
+             PQReady = 10\n\
+             {steps}\n"
+        )
+    };
+    let shield = "regtest_shield_coinbase = true";
+    let both = "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 30";
+
+    for (params, steps, step1, step2, shielded) in [
+        ("", "", Some(10), None, false),
+        (shield, "", Some(10), None, true),
+        (
+            "",
+            "pq_coinbase_step2_height = 30",
+            Some(10),
+            Some(30),
+            false,
+        ),
+        (shield, both, Some(12), Some(30), true),
+        (
+            "regtest_shield_coinbase = false",
+            "pq_coinbase_step1_height = 10",
+            Some(10),
+            None,
+            false,
+        ),
+    ] {
+        let outer: Outer = toml::from_str(&toml_text(params, steps)).expect("the shape parses");
+        let network = &outer.network.network;
+        assert!(network.is_regtest(), "{params} {steps}");
+        assert_eq!(network.pq_coinbase_step1_height(), step1.map(Height));
+        assert_eq!(network.pq_coinbase_step2_height(), step2.map(Height));
+        assert_eq!(network.should_allow_unshielded_coinbase_spends(), !shielded);
+
+        let serialized = toml::to_string(&outer).expect("serializes");
+        assert_eq!(
+            serialized.contains("pq_coinbase_step1_height"),
+            step1 != Some(10),
+            "{serialized}"
+        );
+        assert_eq!(
+            serialized.contains("pq_coinbase_step2_height"),
+            step2.is_some()
+        );
+        assert_eq!(serialized.contains("regtest_shield_coinbase"), shielded);
+        let back: Outer = toml::from_str(&serialized).expect("round-trips");
+        assert_eq!(outer, back);
+    }
+
+    // The schedule refusals reach the operator with the builder's text (ycashd's).
+    const STEP1_BELOW_PQREADY: &str =
+        "The post-quantum coinbase height (step 1) requires PQREADY active at or below it";
+    const STEP2_WITHOUT_STEP1: &str = "The post-quantum-only coinbase height (step 2) requires a post-quantum coinbase height (step 1)";
+    const STEP2_NOT_ABOVE_STEP1: &str = "The post-quantum-only coinbase height (step 2) must be above the post-quantum coinbase height (step 1)";
+    const STEP2_BELOW_MANDATE_END: &str = "The post-quantum-only coinbase height (step 2) must not be below the end of the development-fund mandate";
+    for (steps, text) in [
+        ("pq_coinbase_step1_height = 9", STEP1_BELOW_PQREADY),
+        ("pq_coinbase_step2_height = 10", STEP2_NOT_ABOVE_STEP1),
+        (
+            "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 12",
+            STEP2_NOT_ABOVE_STEP1,
+        ),
+    ] {
+        let error = toml::from_str::<Outer>(&toml_text("", steps))
+            .expect_err("the schedule is refused")
+            .to_string();
+        assert!(error.contains(text), "{steps}: {error}");
+    }
+
+    // A configured testnet (a magic of its own: its fund mandate ends at 900,000): step 2 needs
+    // an explicit step 1 and is not below the end of the mandate, and the Regtest switch is
+    // refused.
+    let testnet = |params: &str, steps: &str| {
+        toml::from_str::<Outer>(&format!(
+            "[network]\n\
+             initial_testnet_peers = []\n\
+             [network.network]\n\
+             network_name = \"PqCoinbaseTest\"\n\
+             network_magic = [9, 8, 7, 6]\n\
+             {params}\n\
+             [network.network.activation_heights]\n\
+             Overwinter = 1\n\
+             Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
+             PQReady = 10\n\
+             {steps}\n"
+        ))
+    };
+    let testnet_both = "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 1000000";
+    for (params, steps, text) in [
+        (
+            "",
+            "pq_coinbase_step2_height = 1000000",
+            STEP2_WITHOUT_STEP1,
+        ),
+        ("", both, STEP2_BELOW_MANDATE_END),
+        (shield, "", "regtest_shield_coinbase is for regtest only"),
+    ] {
+        let error = testnet(params, steps)
+            .expect_err("refused on a configured testnet")
+            .to_string();
+        assert!(error.contains(text), "{params} {steps}: {error}");
+    }
+    match testnet("", testnet_both) {
+        Ok(outer) => {
+            let network = &outer.network.network;
+            assert!(!network.is_regtest());
+            assert_eq!(network.pq_coinbase_step1_height(), Some(Height(12)));
+            assert_eq!(network.pq_coinbase_step2_height(), Some(Height(1_000_000)));
+            let serialized = toml::to_string(&outer).expect("serializes");
+            let back: Outer = toml::from_str(&serialized).expect("round-trips");
+            assert_eq!(
+                back.network.network.pq_coinbase_step1_height(),
+                Some(Height(12))
+            );
+            assert_eq!(
+                back.network.network.pq_coinbase_step2_height(),
+                Some(Height(1_000_000))
+            );
+        }
+        Err(error) => panic!("a configured testnet takes both heights: {error}"),
+    }
+}
+
 /// kogany (Yugen, free movement): the Regtest pool cap schedule is
 /// `params.yugen_test_value_cap` in ycashd's `-yugentestvaluecap` form, TEST ONLY; it survives a
 /// serialization round trip, a malformed one is refused with ycashd's start-up text, and no

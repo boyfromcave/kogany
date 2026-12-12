@@ -372,6 +372,8 @@ fn build_regtest() -> Result<Network, String> {
         vault: None,
         yugen: None,
         pq_falcon: None,
+        pq_coinbase_step1: None,
+        pq_coinbase_step2: None,
         blossom: one,
         heartwood: one,
         canopy: one,

@@ -628,6 +628,53 @@ impl Network {
         }
     }
 
+    /// kogany: the PQ coinbase step 1 height on this network (pqready plan PQ-D4, PQ-D22;
+    /// ycash6 `Consensus::Params::nPQCoinbaseHeight`), `None` when step 1 never applies.
+    ///
+    /// Not a network upgrade. No public network has one: Mainnet and every built-in testnet
+    /// return `None`. A configured Testnet or Regtest sets it with
+    /// `activation_heights.pq_coinbase_step1_height`; Regtest reads an unset one as the PQREADY
+    /// height.
+    pub fn pq_coinbase_step1_height(&self) -> Option<block::Height> {
+        match self {
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.pq_coinbase_step1_height(),
+        }
+    }
+
+    /// kogany: the PQ coinbase step 2 height on this network (pqready plan PQ-D5, PQ-D22;
+    /// ycash6 `Consensus::Params::nPQCoinbaseOnlyHeight`), `None` when step 2 is never enforced.
+    ///
+    /// Not a network upgrade. No public network has one. A configured Testnet or Regtest sets
+    /// it with `activation_heights.pq_coinbase_step2_height`; it has no default anywhere.
+    pub fn pq_coinbase_step2_height(&self) -> Option<block::Height> {
+        match self {
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.pq_coinbase_step2_height(),
+        }
+    }
+
+    /// kogany: the PQ coinbase step in force at `height`: 0 before the step 1 height (or with
+    /// none), 1 from the step 1 height (the grace period), 2 from the step 2 height.
+    ///
+    /// - Step 1: a transaction that spends a coinbase output paying a coinbase-eligible
+    ///   post-quantum script ([`transparent::Script::is_pq_coinbase_eligible`]) is exempt from
+    ///   the forced-shielding rule.
+    /// - Step 2: every coinbase output with a non-zero value pays such a script, a coinbase has
+    ///   no Sapling output, and no coinbase output is under the forced-shielding rule.
+    ///
+    /// [`transparent::Script::is_pq_coinbase_eligible`]: crate::transparent::Script::is_pq_coinbase_eligible
+    pub fn pq_coinbase_step(&self, height: block::Height) -> u8 {
+        let from = |step: Option<block::Height>| step.is_some_and(|step| height >= step);
+        if from(self.pq_coinbase_step2_height()) {
+            2
+        } else if from(self.pq_coinbase_step1_height()) {
+            1
+        } else {
+            0
+        }
+    }
+
     /// Returns `true` if the Vault upgrade's rules apply at `height` on this network: Vault is
     /// **present** in [`Network::activation_list`] and `height` is at or above its key.
     ///

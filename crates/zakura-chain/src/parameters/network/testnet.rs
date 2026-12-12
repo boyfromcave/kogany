@@ -624,6 +624,79 @@ fn check_pqready_schedule(
     Ok(())
 }
 
+/// kogany: the PQ coinbase steps' schedule refusals (pqready plan PQ-D22, decision record
+/// "mining rewards move to post-quantum transparent addresses", section 1):
+///
+/// - a step 1 height needs PQREADY at or below it (the exemption names a script that only
+///   PQREADY makes spendable);
+/// - a step 2 height needs a step 1 height, strictly below it (the span between them is the
+///   grace period, and it is never empty).
+///
+/// `pqready` is the PQREADY height as [`check_pqready_schedule`] accepted it. On Regtest an
+/// unset step 1 has already been read as the PQREADY height
+/// ([`Parameters::new_regtest`]). The texts are ycashd's `InitError` texts
+/// (`ycash6 src/init.cpp`). A fourth refusal needs the network:
+/// [`check_pq_coinbase_step2_after_ydf_mandate`].
+fn check_pq_coinbase_schedule(
+    step1: Option<u32>,
+    step2: Option<u32>,
+    pqready: Option<u32>,
+) -> Result<(), ParametersBuilderError> {
+    if let Some(step1) = step1 {
+        if !pqready.is_some_and(|pqready| pqready <= step1) {
+            return Err(ParametersBuilderError::PqCoinbaseStep1BelowPqReady);
+        }
+    }
+    if let Some(step2) = step2 {
+        let Some(step1) = step1 else {
+            return Err(ParametersBuilderError::PqCoinbaseStep2WithoutStep1);
+        };
+        if step2 <= step1 {
+            return Err(ParametersBuilderError::PqCoinbaseStep2NotAboveStep1);
+        }
+    }
+    Ok(())
+}
+
+/// kogany: Regtest only (pqready plan PQ-D22, ycashd `init.cpp`): an unset PQ coinbase step 1
+/// height is the PQREADY height. Step 2 has no default on any network. A Zcash build has no step
+/// heights and gets none here.
+fn with_regtest_pq_coinbase_step1(
+    heights: ConfiguredActivationHeights,
+) -> ConfiguredActivationHeights {
+    #[cfg(feature = "ycash")]
+    {
+        ConfiguredActivationHeights {
+            pq_coinbase_step1: heights.pq_coinbase_step1.or(heights.pqready),
+            ..heights
+        }
+    }
+    #[cfg(not(feature = "ycash"))]
+    {
+        heights
+    }
+}
+
+/// kogany: the fourth PQ coinbase schedule refusal (ycashd `InitError`, `ycash6 src/init.cpp`):
+/// a step 2 height is not below the end of the development-fund mandate. Below it the consensus
+/// rules ask every coinbase for a fund output that pays a P2SH or P2PKH script
+/// (`ydf_reward_is_valid`), which step 2 refuses, so no coinbase would be valid at such a height.
+/// Every public network's mandate has ended. A Zcash build has no fund and no step heights.
+fn check_pq_coinbase_step2_after_ydf_mandate(
+    network: &Network,
+) -> Result<(), ParametersBuilderError> {
+    #[cfg(feature = "ycash")]
+    if network
+        .pq_coinbase_step2_height()
+        .is_some_and(|step2| step2 < crate::parameters::ycash::ydf::ydf_mandate_end_height(network))
+    {
+        return Err(ParametersBuilderError::PqCoinbaseStep2BelowYdfMandateEnd);
+    }
+    #[cfg(not(feature = "ycash"))]
+    let _ = network;
+    Ok(())
+}
+
 /// kogany (Yugen M5 Y2): Yugen's anchor grid (yugen-spec 0.5.1 section 2, ycash6
 /// `yugen::ANCHOR_GRID`); the activation height must lie on it.
 const YUGEN_ANCHOR_GRID: u32 = 16;
@@ -706,6 +779,28 @@ pub struct ConfiguredActivationHeights {
         skip_serializing_if = "Option::is_none"
     )]
     pub pq_falcon: Option<u32>,
+    /// kogany: the PQ coinbase step 1 height (pqready plan PQ-D4, PQ-D22), from which a
+    /// transaction that spends a coinbase output paying a coinbase-eligible post-quantum script
+    /// is exempt from the forced-shielding rule. Not a network upgrade: no branch ID, no place in
+    /// the upgrade order. Never below the PQREADY height. `None` on Regtest reads as the PQREADY
+    /// height; `None` on any other network is never. Only a `ycash` build accepts one.
+    #[serde(
+        rename = "pq_coinbase_step1_height",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pq_coinbase_step1: Option<u32>,
+    /// kogany: the PQ coinbase step 2 height (pqready plan PQ-D5, PQ-D22), from which every
+    /// coinbase output with a non-zero value pays a coinbase-eligible post-quantum script, a
+    /// coinbase has no Sapling output, and no coinbase output is under the forced-shielding rule.
+    /// Not a network upgrade. Strictly above the step 1 height, and refused without one. `None`
+    /// is never, on every network. Only a `ycash` build accepts one.
+    #[serde(
+        rename = "pq_coinbase_step2_height",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pq_coinbase_step2: Option<u32>,
     /// Activation height for `NU5` network upgrade.
     #[serde(rename = "NU5")]
     pub nu5: Option<u32>,
@@ -747,6 +842,8 @@ impl ConfiguredActivationHeights {
             vault,
             yugen,
             pq_falcon,
+            pq_coinbase_step1,
+            pq_coinbase_step2,
             nu5,
             nu6,
             nu6_1,
@@ -885,6 +982,8 @@ impl ConfiguredActivationHeights {
             vault,
             yugen,
             pq_falcon,
+            pq_coinbase_step1,
+            pq_coinbase_step2,
             nu5,
             nu6,
             nu6_1,
@@ -939,6 +1038,8 @@ impl ConfiguredActivationHeights {
             vault: self.vault.or(base.vault),
             yugen: self.yugen.or(base.yugen),
             pq_falcon: self.pq_falcon.or(base.pq_falcon),
+            pq_coinbase_step1: self.pq_coinbase_step1.or(base.pq_coinbase_step1),
+            pq_coinbase_step2: self.pq_coinbase_step2.or(base.pq_coinbase_step2),
             nu5: self.nu5.or(base.nu5),
             nu6: self.nu6.or(base.nu6),
             nu6_1: self.nu6_1.or(base.nu6_1),
@@ -1064,6 +1165,10 @@ pub struct ParametersBuilder {
     initial_nsm_value_balance: Option<Amount<NonNegative>>,
     /// kogany: the Falcon height, see [`Parameters::pq_falcon_height`].
     pq_falcon_height: Option<Height>,
+    /// kogany: the PQ coinbase step 1 height, see [`Parameters::pq_coinbase_step1_height`].
+    pq_coinbase_step1_height: Option<Height>,
+    /// kogany: the PQ coinbase step 2 height, see [`Parameters::pq_coinbase_step2_height`].
+    pq_coinbase_step2_height: Option<Height>,
     /// kogany: the Yugen pool cap schedule, see [`Parameters::yugen_pool_cap_schedule`].
     yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
@@ -1135,6 +1240,10 @@ impl Default for ParametersBuilder {
             pq_falcon_height: Some(Height(0)),
             #[cfg(not(feature = "ycash"))]
             pq_falcon_height: None,
+            // kogany: no network has a PQ coinbase step height unless one is configured
+            // (pqready plan PQ-D22); Regtest reads an unset step 1 as the PQREADY height.
+            pq_coinbase_step1_height: None,
+            pq_coinbase_step2_height: None,
             // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
             yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
         }
@@ -1220,6 +1329,8 @@ impl ParametersBuilder {
             vault,
             yugen,
             pq_falcon,
+            pq_coinbase_step1,
+            pq_coinbase_step2,
             nu5,
             nu6,
             nu6_1,
@@ -1245,6 +1356,12 @@ impl ParametersBuilder {
         // kogany: the Falcon height is a Ycash parameter (W3-c finding F-1).
         #[cfg(not(feature = "ycash"))]
         if pq_falcon.is_some() {
+            return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
+        }
+
+        // kogany: so are the PQ coinbase step heights (pqready plan PQ-D22).
+        #[cfg(not(feature = "ycash"))]
+        if pq_coinbase_step1.is_some() || pq_coinbase_step2.is_some() {
             return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
         }
 
@@ -1292,6 +1409,9 @@ impl ParametersBuilder {
         // kogany: Yugen's start-up refusals (ycashd init.cpp), before any upgrade can be
         // collapsed away.
         check_yugen_schedule(yugen, vault)?;
+
+        // kogany: the PQ coinbase steps' start-up refusals (pqready plan PQ-D22).
+        check_pq_coinbase_schedule(pq_coinbase_step1, pq_coinbase_step2, pqready)?;
 
         // # Correctness
         //
@@ -1357,6 +1477,12 @@ impl ParametersBuilder {
         self.activation_heights.extend(activation_heights);
         if let Some(pq_falcon) = pq_falcon {
             self.pq_falcon_height = Some(Height(pq_falcon));
+        }
+        if let Some(step1) = pq_coinbase_step1 {
+            self.pq_coinbase_step1_height = Some(Height(step1));
+        }
+        if let Some(step2) = pq_coinbase_step2 {
+            self.pq_coinbase_step2_height = Some(Height(step2));
         }
 
         Ok(self)
@@ -1650,6 +1776,8 @@ impl ParametersBuilder {
             test_nsm_reissuance_height,
             initial_nsm_value_balance,
             pq_falcon_height,
+            pq_coinbase_step1_height,
+            pq_coinbase_step2_height,
             yugen_pool_cap,
         } = self;
         let mut parameters = Parameters {
@@ -1674,6 +1802,8 @@ impl ParametersBuilder {
             nsm_reissuance_crossing_height: DerivedHeight::default(),
             initial_nsm_value_balance,
             pq_falcon_height,
+            pq_coinbase_step1_height,
+            pq_coinbase_step2_height,
             yugen_pool_cap,
         };
 
@@ -1718,6 +1848,8 @@ impl ParametersBuilder {
         }
 
         check_founders_reward_is_exact(&network)?;
+        // kogany: a PQ coinbase step 2 height is not below the end of the fund mandate.
+        check_pq_coinbase_step2_after_ydf_mandate(&network)?;
         check_lockbox_disbursements(&self.lockbox_disbursements)?;
         check_derived_nsm_seed_schedule(&network)?;
 
@@ -1759,6 +1891,8 @@ impl ParametersBuilder {
                 test_nsm_reissuance_height: _,
             initial_nsm_value_balance: _,
             pq_falcon_height,
+            pq_coinbase_step1_height,
+            pq_coinbase_step2_height,
             // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
             yugen_pool_cap: _,
         } = Self::default();
@@ -1780,6 +1914,8 @@ impl ParametersBuilder {
             && self.lockbox_disbursements == lockbox_disbursements
             && self.initial_nsm_value_balance == Some(testnet::INITIAL_NSM_VALUE_BALANCE)
             && self.pq_falcon_height == pq_falcon_height
+            && self.pq_coinbase_step1_height == pq_coinbase_step1_height
+            && self.pq_coinbase_step2_height == pq_coinbase_step2_height
     }
 }
 
@@ -1829,6 +1965,10 @@ pub struct RegtestParameters {
     /// `-yugentestvaluecap`; Regtest's supply cannot reach 1,000,000 YEC). A malformed schedule
     /// is refused. No other network can set it.
     pub yugen_test_value_cap: Option<Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>>,
+    /// kogany, Regtest only: turns the forced-shielding rule for coinbase outputs on, as
+    /// ycashd's `-regtestshieldcoinbase` (`fCoinbaseMustBeShielded`). Off by default: Regtest
+    /// lets a transaction with transparent outputs spend a coinbase output.
+    pub shield_coinbase: bool,
 }
 
 impl From<ConfiguredActivationHeights> for RegtestParameters {
@@ -1886,6 +2026,12 @@ pub struct Parameters {
     /// kogany: the Falcon height (ycash6 `Consensus::Params::pqFalconHeight`), `None` when
     /// Falcon never activates.
     pq_falcon_height: Option<Height>,
+    /// kogany: the PQ coinbase step 1 height (pqready plan PQ-D4, PQ-D22), `None` when the
+    /// exemption never applies.
+    pq_coinbase_step1_height: Option<Height>,
+    /// kogany: the PQ coinbase step 2 height (pqready plan PQ-D5, PQ-D22), `None` when step 2 is
+    /// never enforced.
+    pq_coinbase_step2_height: Option<Height>,
     /// kogany: the Yugen pool cap schedule (ycash6 `Consensus::Params::vYugenPoolCap`), well
     /// formed by construction.
     yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
@@ -1960,6 +2106,7 @@ impl Parameters {
             test_nsm_reissuance_height,
             initial_nsm_value_balance,
             yugen_test_value_cap,
+            shield_coinbase,
         }: RegtestParameters,
     ) -> Result<Self, ParametersBuilderError> {
         let mut parameters = Self::build()
@@ -1967,7 +2114,9 @@ impl Parameters {
             // This value is chosen to match zcashd, see: <https://github.com/zcash/zcash/blob/master/src/chainparams.cpp#L654>
             .with_target_difficulty_limit(U256::from_big_endian(&[0x0f; 32]))?
             .with_disable_pow(true)
-            .with_unshielded_coinbase_spends(true)
+            // kogany: unless `shield_coinbase` (ycashd's -regtestshieldcoinbase) turns the
+            // forced-shielding rule on.
+            .with_unshielded_coinbase_spends(!shield_coinbase)
             .with_slow_start_interval(Height::MIN)
             // Like the default Testnet activation heights stripped below, the default Testnet's
             // temporary Orchard-disabling soft fork does not apply to Regtest.
@@ -1977,7 +2126,10 @@ impl Parameters {
             .with_pq_falcon_height(None)
             // Removes default Testnet activation heights if not configured,
             // most network upgrades are disabled by default for Regtest in zcashd
-            .with_activation_heights(activation_heights.for_regtest())?
+            // kogany: and an unset PQ coinbase step 1 height is the PQREADY height.
+            .with_activation_heights(with_regtest_pq_coinbase_step1(
+                activation_heights.for_regtest(),
+            ))?
             .with_halving_interval(PRE_BLOSSOM_REGTEST_HALVING_INTERVAL)?
             .with_funding_streams(funding_streams.unwrap_or_default())
             .with_lockbox_disbursements(lockbox_disbursements.unwrap_or_default())
@@ -2020,6 +2172,10 @@ impl Parameters {
         };
         check_derived_nsm_seed_schedule(&Network::new_configured_testnet(parameters.clone()))?;
         check_checkpoint_coverage(&Network::new_configured_testnet(parameters.clone()))?;
+        // kogany: a PQ coinbase step 2 height is not below the end of the fund mandate.
+        check_pq_coinbase_step2_after_ydf_mandate(&Network::new_configured_testnet(
+            parameters.clone(),
+        ))?;
         Ok(parameters)
     }
 
@@ -2049,7 +2205,9 @@ impl Parameters {
             // Maximum-time activation is a configurable local Regtest policy, not network
             // identity.
             max_block_time_start_height: _,
-            should_allow_unshielded_coinbase_spends,
+            // kogany: Regtest can turn the forced-shielding rule on, as ycashd's
+            // -regtestshieldcoinbase ([`RegtestParameters::shield_coinbase`]).
+            should_allow_unshielded_coinbase_spends: _,
             pre_blossom_halving_interval,
             post_blossom_halving_interval,
             lockbox_disbursements: _,
@@ -2065,6 +2223,9 @@ impl Parameters {
             initial_nsm_value_balance: _,
             // kogany: the Falcon height is configurable on Regtest, as ycashd's -pqfalconheight.
             pq_falcon_height: _,
+            // kogany: so are the PQ coinbase step heights.
+            pq_coinbase_step1_height: _,
+            pq_coinbase_step2_height: _,
             // kogany: so is the Yugen pool cap schedule, as ycashd's -yugentestvaluecap.
             yugen_pool_cap: _,
         } = default_regtest();
@@ -2075,8 +2236,6 @@ impl Parameters {
             && self.slow_start_shift == *slow_start_shift
             && self.target_difficulty_limit == *target_difficulty_limit
             && self.disable_pow == *disable_pow
-            && self.should_allow_unshielded_coinbase_spends
-                == *should_allow_unshielded_coinbase_spends
             && self.pre_blossom_halving_interval == *pre_blossom_halving_interval
             && self.post_blossom_halving_interval == *post_blossom_halving_interval
     }
@@ -2178,6 +2337,21 @@ impl Parameters {
     /// Vault is active (ycash6 `Consensus::Params::pqFalconHeight`), `None` when it never does.
     pub fn pq_falcon_height(&self) -> Option<Height> {
         self.pq_falcon_height
+    }
+
+    /// kogany: the PQ coinbase step 1 height (pqready plan PQ-D4, PQ-D22): from it, a
+    /// transaction that spends a coinbase output paying a coinbase-eligible post-quantum script
+    /// is exempt from the forced-shielding rule. `None`: never. Regtest's is the PQREADY height
+    /// unless `activation_heights.pq_coinbase_step1_height` sets another.
+    pub fn pq_coinbase_step1_height(&self) -> Option<Height> {
+        self.pq_coinbase_step1_height
+    }
+
+    /// kogany: the PQ coinbase step 2 height (pqready plan PQ-D5, PQ-D22): from it, a coinbase
+    /// pays value only to coinbase-eligible post-quantum scripts and has no Sapling output, and
+    /// no coinbase output is under the forced-shielding rule. `None`: never enforced.
+    pub fn pq_coinbase_step2_height(&self) -> Option<Height> {
+        self.pq_coinbase_step2_height
     }
 
     /// kogany: the Yugen pool cap schedule (yugen-spec 0.6.0 §13.3.6; ycash6
