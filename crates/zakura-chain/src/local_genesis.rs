@@ -433,6 +433,9 @@ fn configured_activation_heights(
         // implicit predecessor.
         // Yugen needs Vault at or below it, so a Yugen genesis schedules both at one height
         // (they collapse into Yugen's key; the builder checks the grid and the `yugen` build).
+        // PQREADY: at or below Vault, so a Vault or Yugen genesis schedules it at the same height.
+        pqready: matches!(latest_network_upgrade, PqReady | Vault | Yugen)
+            .then_some(activation_height),
         vault: matches!(latest_network_upgrade, Vault | Yugen).then_some(activation_height),
         yugen: (latest_network_upgrade == Yugen).then_some(activation_height),
         // kogany: no Falcon height (a local genesis is a Zcash-style chain).

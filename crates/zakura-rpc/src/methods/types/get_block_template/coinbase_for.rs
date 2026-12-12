@@ -314,12 +314,12 @@ impl Payout {
         }
     }
 
-    /// Row 8 of the contract: a post-quantum script is payable from the Vault upgrade on, a
+    /// Row 8 of the contract: a post-quantum script is payable from the PQREADY upgrade on, a
     /// Sapling output in a coinbase from Heartwood on (ZIP 213).
     fn check_payable_at(&self, network: &Network, height: Height) -> RpcResult<()> {
         let payable = match self {
             Self::P2pkh(_) | Self::P2sh(_) => true,
-            Self::Pq(_) => network.is_vault_active(height),
+            Self::Pq(_) => network.is_pqready_active(height),
             Self::Sapling(_) => NetworkUpgrade::Heartwood
                 .activation_height(network)
                 .is_some_and(|activation| height >= activation),

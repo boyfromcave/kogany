@@ -960,6 +960,7 @@ fn modern_rollback_network() -> Network {
         .with_activation_heights(ConfiguredActivationHeights {
             shadow: None,
             ycash: None,
+            pqready: None,
             vault: None,
             yugen: None,
             pq_falcon: None,

@@ -17,6 +17,11 @@ lacks is a difference. The rest (the protocol version, the Falcon height, the se
 branch ids, the shadow split, the YED columns) are not kogany's yet and are listed as "not
 compared". ycash6's own `compare` is strict on both key sets, so it cannot take a kogany document.
 
+The PQREADY keys (`pqready_activation_height`, `pqready_branch_id`) are compared like Vault's:
+ycash6's extractor prints them (its `network_params`), so `PENDING_CXX_KEYS` is empty and a C++
+document without them is a difference. The pinned ycash6 revision of the audit leg
+(`YCASH6_REV`, kogany-audit.yml) must be one whose extractor prints them.
+
 `release TAG` is the release guard of `kogany-release.yml` (ycash6's rule R9, `release_problems`
 and `r9_applies` in its `qa/yellowback-vault-params.py`): a `-ycash.rcN` or final tag, and a
 `-ycash.betaN` tag from v1.8.0-ycash.beta3 on, is refused while testnet-yb-fast's YDF mandate end
@@ -40,6 +45,12 @@ import sys
 # The C++ keys kogany must print as well (the last component of a flattened key): a key ycash6
 # prints and kogany lacks fails the comparison instead of being "not compared".
 REQUIRED_KEYS = ("ydf_mandate_end_height",)
+
+# The keys kogany prints that a C++ extractor may not print yet: compared when the C++ document has
+# them, "not compared" when it does not. Empty: ycash6 prints the PQREADY slot's height and branch id
+# (`pqready_activation_height`, `pqready_branch_id`, named as it names Vault's). A new kogany key goes
+# here only until the pinned ycash6 extractor prints it.
+PENDING_CXX_KEYS = ()
 
 # testnet-yb-fast's mandate end in kogany (beta3 item 5, B3-D4), and the provisional value the tree
 # carries until the release-candidate cut (ycash6 qa/yellowback-vault-params.py, the same name).
@@ -78,18 +89,21 @@ def compare(kogany, cxx):
     if not ours:
         raise ValueError("the kogany document has no keys")
     bad = []
+    skipped = []
     for key, value in sorted(ours.items()):
         if key not in theirs:
-            bad.append("%s: %r on kogany, missing on the C++ line" % (key, value))
+            if key.rsplit(".", 1)[-1] in PENDING_CXX_KEYS:
+                skipped.append(key)
+            else:
+                bad.append("%s: %r on kogany, missing on the C++ line" % (key, value))
         elif theirs[key] != value:
             bad.append("%s: %r != %r" % (key, value, theirs[key]))
-    skipped = []
     for key in sorted(set(theirs) - set(ours)):
         if key.rsplit(".", 1)[-1] in REQUIRED_KEYS:
             bad.append("%s: %r on the C++ line, missing on kogany" % (key, theirs[key]))
         else:
             skipped.append(key)
-    return bad, skipped
+    return bad, sorted(skipped)
 
 
 def stage_of(tag):

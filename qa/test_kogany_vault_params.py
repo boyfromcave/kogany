@@ -38,6 +38,36 @@ class VaultParamsTest(unittest.TestCase):
         self.assertEqual(len(bad), 1)
         self.assertIn("missing on the C++ line", bad[0])
 
+    def test_pqready_keys_compare_where_the_cxx_line_prints_them(self):
+        kogany = {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT",
+                           "pqready_activation_height": "NO_ACTIVATION_HEIGHT", "pqready_branch_id": "50515231"},
+                  "test": {"fast": {"vault_activation_height": 510400, "pqready_activation_height": 510400,
+                                    "pqready_branch_id": "50515231"},
+                           "slow": {"vault_activation_height": 3_100_000, "pqready_activation_height": 3_100_000,
+                                    "pqready_branch_id": "ca64035f"}}}
+        # A C++ extractor from before PQREADY: every missing key is a difference (PENDING_CXX_KEYS is empty).
+        self.assertEqual(vault_params.PENDING_CXX_KEYS, ())
+        old = {net: {"vault_activation_height": v["vault_activation_height"]} for net, v in kogany["test"].items()}
+        bad, skipped = vault_params.compare(kogany, {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT"},
+                                                     "test": old})
+        self.assertEqual(skipped, [])
+        self.assertEqual([b.split(":")[0] for b in bad],
+                         ["main.pqready_activation_height", "main.pqready_branch_id",
+                          "test.fast.pqready_activation_height", "test.fast.pqready_branch_id",
+                          "test.slow.pqready_activation_height", "test.slow.pqready_branch_id"])
+        for b in bad:
+            self.assertIn("missing on the C++ line", b)
+        # One that prints them: equal values pass, a different height or id is a difference.
+        cxx = json.loads(json.dumps(kogany))
+        self.assertEqual(vault_params.compare(kogany, cxx), ([], []))
+        cxx["test"]["fast"]["pqready_activation_height"] = 510_300
+        cxx["test"]["slow"]["pqready_branch_id"] = "50515231"
+        bad, skipped = vault_params.compare(kogany, cxx)
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(bad), 2)
+        self.assertIn("test.fast.pqready_activation_height: 510400 != 510300", bad[0])
+        self.assertIn("test.slow.pqready_branch_id", bad[1])
+
     def test_main_exit_codes(self):
         d = tempfile.mkdtemp()
         a, b = os.path.join(d, "a.json"), os.path.join(d, "b.json")

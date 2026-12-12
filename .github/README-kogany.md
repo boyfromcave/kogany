@@ -16,8 +16,8 @@ keeps to this policy, and the `workflows` leg of `kogany-audit.yml` fails when o
 
 | Event | Allowed |
 | --- | --- |
-| `push` | only with a `branches:` filter within `upgrade/vault`, `upgrade/yugen` and `vaults/**`; no `branches-ignore`, no tag pushes, except `kogany-release.yml`: tags `v*-ycash.*` only, no branch |
-| `pull_request` | only with a `branches:` filter (the base) within `upgrade/vault`, `upgrade/yugen`, `vaults/**` and `kc/**` (agent branches are pushed without CI and tested by their pull request) |
+| `push` | only with a `branches:` filter within `upgrade/vault`, `upgrade/yugen`, `upgrade/pqready` and `vaults/**`; no `branches-ignore`, no tag pushes, except `kogany-release.yml`: tags `v*-ycash.*` only, no branch |
+| `pull_request` | only with a `branches:` filter (the base) within `upgrade/vault`, `upgrade/yugen`, `upgrade/pqready`, `vaults/**` and `kc/**` (agent branches are pushed without CI and tested by their pull request) |
 | `schedule` | yes: GitHub runs it from the default branch, `upgrade/vault`, only |
 | `workflow_dispatch`, `workflow_call` | yes (`workflow_call` only on `called` and `kogany` workflows) |
 | anything else | no: in particular no `create` or `delete` (the inherited-branch cleanup deletes hundreds of branches), no `merge_group` (kogany has no merge queue), no `pull_request_target`, no `workflow_run` |
@@ -26,6 +26,10 @@ keeps to this policy, and the `workflows` leg of `kogany-audit.yml` fails when o
 package Y0): every kogany workflow that runs on `upgrade/vault` runs on it too, and its pushes save
 the Rust cache; merges flow `upgrade/vault` → `upgrade/yugen` only. Scheduled runs stay on the
 default branch, `upgrade/vault`.
+
+`upgrade/pqready` is the integration branch of the PQREADY activation slot, cut from `upgrade/yugen`:
+the same push and pull-request triggers as `upgrade/yugen`, except the code-scanning dismissal sync;
+its pushes do not save the Rust cache.
 
 So a push to a `kc/*` branch, to one of the ~600 inherited upstream branches, or a branch
 deletion starts nothing. The leg's tests (`qa/test_kogany_audit.py`, `TriggerPolicyTest`) pin
@@ -110,7 +114,7 @@ re-runs its consumers.
 | | `audit dormancy` | no upstream test deleted | yes | yes | 1 min |
 | | `audit workflows` | classification, placement, the trigger policy | yes | yes | 1 min |
 | | `audit cross-line (c)` | `qa/yellowback-cross-line.py --this-line kogany` against ycash6 at `YCASH6_REV` (and `testdata/yellowback/PIN` naming that commit) | yes | yes | 1 min |
-| | `audit vault-params (d)` | `cargo run -p zakura-chain --features ycash --example kogany_vault_params`, ycash6's `qa/yellowback-vault-params.py extract` at `YCASH6_REV`, `qa/kogany_vault_params.py compare` (the Vault heights and every network's `ydf_mandate_end_height`, which kogany must print: the release-candidate cut gate of beta3 item 5) | yes | yes | 15 / 5 min |
+| | `audit vault-params (d)` | `cargo run -p zakura-chain --features ycash --example kogany_vault_params`, ycash6's `qa/yellowback-vault-params.py extract` at `YCASH6_REV`, `qa/kogany_vault_params.py compare` (the Vault heights, the PQREADY heights and branch ids once the pinned ycash6 extractor prints them, and every network's `ydf_mandate_end_height`, which kogany must print: the release-candidate cut gate of beta3 item 5) | yes | yes | 15 / 5 min |
 | `kogany-build` | `check (ycash feature off)`, `check (… on)` | `cargo check -p kogany --all-targets` | yes | each | 25 / 8 min |
 | | `clippy kogany-pure`, `kogany-rpc`, `zakura-chain`, `zakura-consensus`, `zakura-state`, `zakura-rpc-network`, `zakurad` | `cargo clippy --all-targets -D warnings`, ycash feature on (feature off is `lint.yml`'s) | yes | each | 5–35 / 3–10 min |
 | | `rustfmt (kogany crates)` | `cargo fmt --check` over `kogany-*` | yes | yes | 1 min |

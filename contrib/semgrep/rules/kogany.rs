@@ -9,7 +9,9 @@ fn second_definition() -> u32 {
     let vault = 0x6d5b_7a31;
     // ruleid: kogany.consensus.ycash-branch-id-literal-outside-definition
     let ycash = 0x374D694Fu32;
-    vault ^ ycash
+    // ruleid: kogany.consensus.ycash-branch-id-literal-outside-definition
+    let pqready = 0x5051_5231;
+    vault ^ ycash ^ pqready
 }
 
 fn named_in_prose() -> u32 {

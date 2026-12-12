@@ -8,11 +8,14 @@
 //!
 //! Prints the keys kogany defines: `main`, `regtest`, `test.fast`, `test.slow` and `test.legacy`,
 //! each with `vault_activation_height` (a height, or `"NO_ACTIVATION_HEIGHT"` as ycashd spells
-//! `Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT`) and `ydf_mandate_end_height`
+//! `Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT`), `pqready_activation_height` (the height
+//! the PQREADY rules start at: Vault's where the network names no PQREADY height of its own, as
+//! ycash6 compiles it), `pqready_branch_id` (eight hex digits, as ycash6 prints
+//! `vault_branch_id`; testnet-yb-slow has its own) and `ydf_mandate_end_height`
 //! (`nYdfMandateEndHeight`, the first height without a mandatory development-fund output; the
 //! fast profile's is the release-candidate cut gate of beta3 item 5). The protocol version, Falcon
-//! height, set maturity, branch ids, shadow split and YED columns are other chunks' (W1-Y5, W3,
-//! W4, W5). Only a `ycash` build has Ycash networks, so a Zcash build exits 2.
+//! height, set maturity, the other branch ids, shadow split and YED columns are other chunks'
+//! (W1-Y5, W3, W4, W5). Only a `ycash` build has Ycash networks, so a Zcash build exits 2.
 
 // An extractor's output is its purpose.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
@@ -20,16 +23,31 @@
 #[cfg(feature = "ycash")]
 fn main() {
     use serde_json::{json, Map, Value};
-    use zakura_chain::parameters::{ycash::ydf::ydf_mandate_end_height, Network};
+    use zakura_chain::{
+        block::Height,
+        parameters::{ycash::ydf::ydf_mandate_end_height, Network, NetworkUpgrade},
+    };
 
-    fn height(network: &Network) -> Value {
-        network
-            .vault_activation_height()
-            .map_or_else(|| json!("NO_ACTIVATION_HEIGHT"), |height| json!(height.0))
+    fn height(height: Option<Height>) -> Value {
+        height.map_or_else(|| json!("NO_ACTIVATION_HEIGHT"), |height| json!(height.0))
     }
     fn entry(network: &Network) -> Value {
         let mut fields = Map::new();
-        fields.insert("vault_activation_height".to_owned(), height(network));
+        fields.insert(
+            "vault_activation_height".to_owned(),
+            height(network.vault_activation_height()),
+        );
+        fields.insert(
+            "pqready_activation_height".to_owned(),
+            height(network.pqready_activation_height()),
+        );
+        let pqready_branch_id = NetworkUpgrade::PqReady
+            .branch_id_on(network)
+            .expect("PQREADY has a branch id");
+        fields.insert(
+            "pqready_branch_id".to_owned(),
+            json!(format!("{:08x}", u32::from(pqready_branch_id))),
+        );
         fields.insert(
             "ydf_mandate_end_height".to_owned(),
             json!(ydf_mandate_end_height(network).0),

@@ -298,7 +298,7 @@ fn an_address_kind_is_payable_from_its_upgrade_on() {
             let height = Height(height);
             let want = match payout {
                 Payout::Sapling(_) => height >= heartwood,
-                Payout::Pq(_) => network.is_vault_active(height),
+                Payout::Pq(_) => network.is_pqready_active(height),
                 _ => true,
             };
             if matches!(payout, Payout::Pq(_)) {
@@ -319,6 +319,40 @@ fn an_address_kind_is_payable_from_its_upgrade_on() {
                     )
                 );
             }
+        }
+    }
+}
+
+/// A post-quantum payout is payable from PQREADY, before Vault where the two heights differ.
+#[test]
+fn a_pq_payout_is_payable_from_pqready() {
+    use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+
+    const PQREADY: u32 = 50;
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            pqready: Some(PQREADY),
+            vault: Some(VAULT),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    for kind in [PQ_FN, PQ_SLH] {
+        let payout = payout(kind);
+        assert!(matches!(payout, Payout::Pq(_)));
+        for height in [1, PQREADY - 1] {
+            assert!(payout.check_payable_at(&network, Height(height)).is_err());
+        }
+        for height in [PQREADY, PQREADY + 1, VAULT - 1, VAULT, VAULT + 1] {
+            assert!(
+                payout.check_payable_at(&network, Height(height)).is_ok(),
+                "{kind} at {height}"
+            );
         }
     }
 }

@@ -153,6 +153,9 @@ pub(crate) fn min_specified_for_upgrade(
         (Mainnet, Nu6_1) => 270_140,
         (Testnet(_), Nu6_1) => 270_130,
         (_, Nu6_2) => 270_150,
+        // `UPGRADE_PQREADY.nProtocolVersion` on every network: Vault's
+        // (`ycash6 src/chainparams.cpp`; no peer cut-off of its own).
+        (_, PqReady) => 270_200,
         // `UPGRADE_VAULT.nProtocolVersion` on every network (`ycash6 src/chainparams.cpp:154,463,
         // 766`), as the W2-b row of the upstream table says.
         (_, Vault) => 270_200,

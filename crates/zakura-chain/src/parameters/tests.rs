@@ -233,6 +233,16 @@ fn branch_id_consistent(network: Network) {
         if !network.is_kogany_upgrade_scheduled(network_upgrade) {
             continue;
         }
+        // kogany: a PQREADY collapsed into Vault's height (the fast testnet) has no key of its
+        // own; Vault's branch ID is current there.
+        if network_upgrade == NetworkUpgrade::PqReady
+            && !network
+                .activation_list()
+                .values()
+                .any(|scheduled| *scheduled == NetworkUpgrade::PqReady)
+        {
+            continue;
+        }
 
         let height = network_upgrade.activation_height(&network);
 
@@ -277,6 +287,8 @@ const NETWORK_UPGRADES_IN_ORDER: &[NetworkUpgrade] = &[
     Canopy,
     // kogany: the shadow testnets' split upgrade, between Canopy and Vault.
     Shadow,
+    // kogany: the PQREADY upgrade, right before Vault.
+    PqReady,
     // kogany: the Vault upgrade, between Canopy and NU5 (plan K-1).
     Vault,
     // kogany: the Yugen upgrade, right after Vault (Yugen M5 Y2).

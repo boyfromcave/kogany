@@ -342,6 +342,13 @@ fn vault_schedule_accept_refuse_table_equals_ycashd() {
         ),
     ];
     for (name, heights, want) in rows {
+        // The rows are ycashd `-nuparams` lists, where a Vault height implies PQREADY's (regtest
+        // only). The builder refuses a Vault without a PQREADY height, so it is named here; Vault's
+        // refusals come first, as in ycashd.
+        let heights = ConfiguredActivationHeights {
+            pqready: heights.vault,
+            ..heights
+        };
         let got = match testnet::Parameters::build().with_activation_heights(heights) {
             Ok(_) => Accept,
             Err(error) if error.to_string() == WITHOUT_SAPLING => WithoutSapling,
@@ -393,6 +400,7 @@ fn vault_below_canopy_is_out_of_order() {
         overwinter: Some(1),
         sapling: Some(1),
         canopy: Some(10),
+        pqready: Some(5),
         vault: Some(5),
         ..Default::default()
     };
@@ -490,7 +498,8 @@ fn vault_takes_canopy_behaviour_in_every_match() {
     // kogany (Yugen M5 Y2): Yugen sits between Vault and NU5.
     assert_eq!(Vault.next_upgrade(), Some(Yugen));
     assert_eq!(Canopy.next_upgrade(), Some(Shadow));
-    assert_eq!(Shadow.next_upgrade(), Some(Vault));
+    assert_eq!(Shadow.next_upgrade(), Some(PqReady));
+    assert_eq!(PqReady.next_upgrade(), Some(Vault));
     assert_eq!(Shadow.target_spacing(), Canopy.target_spacing());
     assert_eq!(
         NetworkUpgrade::from(zcash_protocol::consensus::NetworkUpgrade::Vault),

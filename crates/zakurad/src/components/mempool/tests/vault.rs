@@ -77,3 +77,53 @@ fn the_vault_grace_period_names_canopy_as_ycashd_s_previous_epoch() {
         Some(peer)
     );
 }
+
+/// PQREADY below Vault: each activation has its own grace period, naming the epoch before it.
+/// With Vault one block after PQREADY, the PQREADY grace period is one block long and Vault's
+/// names PQREADY; at one height there is one grace period, naming Canopy.
+#[test]
+fn the_grace_periods_across_pqready_and_vault() {
+    let regtest = |pqready: Option<u32>, vault: u32| {
+        Network::new_regtest(
+            ConfiguredActivationHeights {
+                pqready,
+                vault: Some(vault),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
+                ..Default::default()
+            }
+            .into(),
+        )
+    };
+    let grace =
+        |network: &Network, height: u32| upgrade_grace_period(network, block::Height(height));
+
+    let one_block = regtest(Some(VAULT), VAULT + 1);
+    assert_eq!(grace(&one_block, VAULT - 1), None);
+    assert_eq!(grace(&one_block, VAULT), Some(NetworkUpgrade::Canopy));
+    assert_eq!(grace(&one_block, VAULT + 1), Some(NetworkUpgrade::PqReady));
+    assert_eq!(grace(&one_block, VAULT + 40), Some(NetworkUpgrade::PqReady));
+    assert_eq!(grace(&one_block, VAULT + 41), None);
+
+    let ten_blocks = regtest(Some(VAULT), VAULT + 10);
+    assert_eq!(grace(&ten_blocks, VAULT), Some(NetworkUpgrade::Canopy));
+    assert_eq!(grace(&ten_blocks, VAULT + 9), Some(NetworkUpgrade::Canopy));
+    assert_eq!(
+        grace(&ten_blocks, VAULT + 10),
+        Some(NetworkUpgrade::PqReady)
+    );
+    assert_eq!(
+        grace(&ten_blocks, VAULT + 49),
+        Some(NetworkUpgrade::PqReady)
+    );
+    assert_eq!(grace(&ten_blocks, VAULT + 50), None);
+
+    for same in [regtest(Some(VAULT), VAULT), regtest(None, VAULT)] {
+        assert_eq!(grace(&same, VAULT), Some(NetworkUpgrade::Canopy));
+        assert_eq!(grace(&same, VAULT + 39), Some(NetworkUpgrade::Canopy));
+        assert_eq!(grace(&same, VAULT + 40), None);
+    }
+}

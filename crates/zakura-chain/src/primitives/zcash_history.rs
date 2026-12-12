@@ -439,6 +439,7 @@ impl Version for zakura_mmr_tree::V1 {
             NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen
             | NetworkUpgrade::Nu5

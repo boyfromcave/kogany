@@ -11,10 +11,11 @@
 //! the `AcceptToMemoryPool` hooks in `src/main.cpp`:
 //!
 //! - [`is_standard_tx`] (`IsStandardTx`, at the next block's height): the scriptSig bound
-//!   becomes [`MAX_STANDARD_PQ_SCRIPTSIG`] from Vault (every input; [`are_inputs_standard`]
+//!   becomes [`MAX_STANDARD_PQ_SCRIPTSIG`] from PQREADY (every input; [`are_inputs_standard`]
 //!   re-checks [`MAX_STANDARD_SCRIPTSIG`] for non-PQ prevouts, F-6); a `YV` act `OP_RETURN` may
-//!   carry up to [`MAX_VAULT_ACT_BYTES`] from Vault (the carrier limit is height-dependent); V,
-//!   I, TX_PQPKH and TX_PQCHANNEL outputs are standard only from Vault, and scheme-2 (Falcon) ones
+//!   carry up to [`MAX_VAULT_ACT_BYTES`] from Vault (the carrier limit is height-dependent); V
+//!   and I outputs are standard only from Vault, TX_PQPKH and TX_PQCHANNEL outputs only from
+//!   PQREADY, and scheme-2 (Falcon) ones
 //!   only from the Falcon height (A-1); TX_PQPKH / TX_PQCHANNEL dust prices the real PQ spend
 //!   ([`pq_dust_threshold`], review A F8); bare multisig up to x-of-3 is standard
 //!   (`-permitbaremultisig` defaults to true on ycashd, where Zakura refuses it);
@@ -307,7 +308,8 @@ impl TxOutType {
         }
     }
 
-    /// The post-quantum kinds (TX_PQPKH, TX_PQCHANNEL, V, I): standard only from Vault, and the
+    /// The post-quantum kinds (TX_PQPKH, TX_PQCHANNEL, V, I): TX_PQPKH and TX_PQCHANNEL are
+    /// standard from PQREADY, V and I from Vault. Also the
     /// spends that may carry [`MAX_STANDARD_PQ_SCRIPTSIG`].
     pub fn is_pq(&self) -> bool {
         !matches!(self, TxOutType::Solver(_))
@@ -497,14 +499,15 @@ impl NonStandardReason {
 }
 
 /// `IsStandardTx`'s scriptSig rules for every input at `height`: at most
-/// [`MAX_STANDARD_PQ_SCRIPTSIG`] bytes from Vault ([`MAX_STANDARD_SCRIPTSIG`] before), push-only.
+/// [`MAX_STANDARD_PQ_SCRIPTSIG`] bytes from PQREADY ([`MAX_STANDARD_SCRIPTSIG`] before),
+/// push-only.
 /// Returns the failing input's index and the reason.
 pub fn standard_script_sigs(
     tx: &Transaction,
     network: &Network,
     height: Height,
 ) -> Result<(), (usize, NonStandardReason)> {
-    let limit = if network.is_vault_active(height) {
+    let limit = if network.is_pqready_active(height) {
         MAX_STANDARD_PQ_SCRIPTSIG
     } else {
         MAX_STANDARD_SCRIPTSIG
@@ -567,6 +570,7 @@ pub fn is_standard_tx(
 ) -> Result<(), NonStandardReason> {
     standard_script_sigs(tx, network, height).map_err(|(_, reason)| reason)?;
 
+    let pqready_active = network.is_pqready_active(height);
     let vault_active = network.is_vault_active(height);
     let falcon_active = zakura_script::is_pq_falcon_active(network, height);
 
@@ -578,7 +582,13 @@ pub fn is_standard_tx(
             continue;
         }
         let kind = is_standard_output_script(&output.lock_script, policy)?;
-        if kind.is_pq() && !vault_active {
+        // TX_PQPKH and TX_PQCHANNEL are standard from PQREADY; V and I from Vault.
+        let kind_active = match kind {
+            TxOutType::Solver(_) => true,
+            TxOutType::PqPubKeyHash(_) | TxOutType::PqChannel(_) => pqready_active,
+            TxOutType::Vault(_) | TxOutType::Intent(_) => vault_active,
+        };
+        if !kind_active {
             return Err(NonStandardReason::ScriptPubKey);
         }
         // No new scheme-2 (FN-DSA-512) PQPKH, V or I output before Falcon is active (A-1).
@@ -835,9 +845,12 @@ pub fn mempool_standard_checks(
 ///
 /// Returns the first failing input and its error.
 ///
-/// The input spending a vault template (V/I) is skipped: its scripts read the set state at the
-/// tip, which this check does not have, and the transaction verifier has already run it with the
-/// standard flags and that state (kogany W6-c, `vault_mempool::check_template_input`).
+/// From Vault, the input spending a vault template (V/I) is skipped: its scripts read the set
+/// state at the tip, which this check does not have, and the transaction verifier has already
+/// run it with the standard flags and that state (kogany W6-c,
+/// `vault_mempool::check_template_input`). Before Vault there is no set state and the verifier
+/// makes no such check, so a V- or I-shaped coin is checked here like any other, as ycashd's
+/// `ContextualCheckInputs` does at every height.
 pub fn standard_script_check(
     tx: Arc<Transaction>,
     spent_outputs: Arc<Vec<transparent::Output>>,
@@ -849,11 +862,15 @@ pub fn standard_script_check(
     }
     let nu = NetworkUpgrade::current(network, height);
     let inputs = tx.inputs().len();
-    let template_input = find_vault_template_input(
-        spent_outputs
-            .iter()
-            .map(|o| Some(o.lock_script.as_raw_bytes())),
-    );
+    let template_input = if network.is_vault_active(height) {
+        find_vault_template_input(
+            spent_outputs
+                .iter()
+                .map(|o| Some(o.lock_script.as_raw_bytes())),
+        )
+    } else {
+        None
+    };
     let cached = zakura_script::CachedFfiTransaction::new_on(network, tx, spent_outputs, nu)
         .map_err(|error| (0, error))?;
     let context =

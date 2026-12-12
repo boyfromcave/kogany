@@ -133,6 +133,7 @@ fn vault_testnet() -> Network {
             blossom: Some(1),
             heartwood: Some(1),
             canopy: Some(1),
+            pqready: Some(VAULT_HEIGHT),
             vault: Some(VAULT_HEIGHT),
             ..Default::default()
         })
@@ -305,7 +306,7 @@ impl VectorSets {
 #[test]
 fn flags_follow_the_height_never_the_version() {
     let base = Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY;
-    let vault = base | Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
+    let vault = base | Flags::Pq | Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
 
     // Zcash networks never schedule Vault: upstream's constant at every height.
     for network in [Network::Mainnet, Network::new_regtest(Default::default())] {
@@ -348,7 +349,7 @@ fn flags_follow_the_height_never_the_version() {
 #[test]
 fn regtest_falcon_height_is_configurable() {
     let base = Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY;
-    let vault = base | Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
+    let vault = base | Flags::Pq | Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
 
     // -pqfalcon=1 (height 0): Falcon follows Vault exactly, as on mainnet and testnet.
     let falcon0 = vault_regtest_with_falcon(0);
@@ -708,6 +709,351 @@ fn pq_vectors_spends_through_the_ycash_checker() {
     schemes.sort_unstable();
     schemes.dedup();
     assert_eq!(schemes, [1, 2], "both schemes are exercised");
+}
+
+// ---- PQREADY before Vault -------------------------------------------------------------------
+
+/// The PQREADY height of the split test networks; Vault follows `gap` blocks later.
+const PQREADY_HEIGHT: u32 = 10;
+
+/// A configured (non-regtest) testnet with PQREADY at `PQREADY_HEIGHT` and, if `gap` is given,
+/// Vault `gap` blocks above it. Falcon follows PQREADY there (`pqFalconHeight = 0`).
+fn split_testnet(gap: Option<u32>) -> Network {
+    testnet::Parameters::build()
+        .with_activation_heights(ConfiguredActivationHeights {
+            before_overwinter: Some(1),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            pqready: Some(PQREADY_HEIGHT),
+            vault: gap.map(|gap| PQREADY_HEIGHT + gap),
+            ..Default::default()
+        })
+        .expect("a valid PQREADY schedule")
+        .clear_funding_streams()
+        .to_network()
+        .expect("a valid configured testnet")
+}
+
+/// The flags of each epoch: nothing new before PQREADY, the post-quantum flags alone between
+/// PQREADY and Vault, the union from Vault. A shared height is the union at once, and a Vault
+/// without a PQREADY key reads PQREADY as active from Vault's height.
+#[test]
+fn flags_split_between_pqready_and_vault() {
+    let base = Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY;
+    let pq = base | Flags::Pq | Flags::PqFalcon;
+    let vault = pq | Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
+
+    for gap in [1, 10] {
+        let network = split_testnet(Some(gap));
+        let vault_height = PQREADY_HEIGHT + gap;
+        assert_eq!(script_flags(&network, Height(PQREADY_HEIGHT - 1)), base);
+        assert!(!is_pq_falcon_active(&network, Height(PQREADY_HEIGHT - 1)));
+        for height in PQREADY_HEIGHT..vault_height {
+            assert_eq!(script_flags(&network, Height(height)), pq, "gap {gap}");
+            assert!(is_pq_falcon_active(&network, Height(height)));
+        }
+        assert_eq!(script_flags(&network, Height(vault_height)), vault);
+        assert_eq!(script_flags(&network, Height(SPEND_HEIGHT)), vault);
+    }
+
+    // PQREADY alone: the post-quantum flags at every height from it, never Vault's.
+    let alone = split_testnet(None);
+    assert_eq!(script_flags(&alone, Height(PQREADY_HEIGHT - 1)), base);
+    for height in [PQREADY_HEIGHT, SPEND_HEIGHT, Height::MAX.0] {
+        assert_eq!(script_flags(&alone, Height(height)), pq);
+    }
+
+    // The same height: one step from nothing to the union.
+    let same = split_testnet(Some(0));
+    assert_eq!(script_flags(&same, Height(PQREADY_HEIGHT - 1)), base);
+    assert_eq!(script_flags(&same, Height(PQREADY_HEIGHT)), vault);
+    // A network that names only Vault is the same schedule.
+    let vault_only = vault_testnet();
+    assert_eq!(VAULT_HEIGHT, PQREADY_HEIGHT);
+    for height in [0, PQREADY_HEIGHT - 1, PQREADY_HEIGHT, SPEND_HEIGHT] {
+        assert_eq!(
+            script_flags(&vault_only, Height(height)),
+            script_flags(&same, Height(height))
+        );
+    }
+
+    // A regtest has no Falcon height unless configured: PQREADY admits SLH-DSA only.
+    let regtest = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        pqready: Some(PQREADY_HEIGHT),
+        vault: Some(PQREADY_HEIGHT + 10),
+        ..Default::default()
+    }));
+    assert_eq!(
+        script_flags(&regtest, Height(PQREADY_HEIGHT)),
+        base | Flags::Pq
+    );
+    assert_eq!(
+        script_flags(&regtest, Height(PQREADY_HEIGHT + 10)),
+        base | Flags::Pq | Flags::CHECKSEQUENCEVERIFY | Flags::Vault
+    );
+}
+
+/// `OP_CHECKPQSIG` before and after PQREADY: the `pq_vectors` spends are bad opcodes below the
+/// PQREADY height and verify from it, before Vault and after.
+#[test]
+fn pq_spends_verify_from_pqready() {
+    let pq = load_pinned("pq_vectors.json");
+    let vault = load_pinned("vault_vectors.json");
+    let transaction: Transaction = hex_field(&vault["ownerSpends"][0], "tx")
+        .zcash_deserialize_into()
+        .expect("the vector transaction parses");
+    let keys = pq["keys"].as_array().expect("keys");
+    let spends = pq["spends"].as_array().expect("spends");
+    let mut verified = 0;
+
+    for gap in [1, 10] {
+        let network = split_testnet(Some(gap));
+        let vault_height = PQREADY_HEIGHT + gap;
+        for spend in spends {
+            let scheme = int_field(spend, "scheme");
+            let key = &keys[usize::try_from(int_field(spend, "key")).expect("a key index")];
+            let msg: [u8; 32] = hex_field(key, "msg").try_into().expect("a 32-byte message");
+            let raw = script::Raw::from_raw_parts(
+                hex_field(spend, "scriptSig"),
+                hex_field(spend, "scriptPubKey"),
+            );
+            let eval = |height: u32| {
+                let sighash =
+                    move |_: &script::Code, _: &zcash_script::signature::HashType| Some(msg);
+                let base = CallbackTransactionSignatureChecker {
+                    sighash: &sighash,
+                    lock_time: 0,
+                    is_final: true,
+                };
+                let ctx = context(&network, height, None);
+                let checker = YcashSignatureChecker::new(base, &transaction, 0, &ctx)
+                    .expect("input 0 spends a prevout");
+                raw.eval(ctx.flags(), &checker)
+            };
+
+            let before = eval(PQREADY_HEIGHT - 1);
+            assert!(
+                matches!(
+                    before,
+                    Err((
+                        _,
+                        script::Error::Interpreter(_, interpreter::Error::BadOpcode)
+                    ))
+                ),
+                "scheme {scheme}: a bad opcode before PQREADY: {before:?}"
+            );
+            for height in (PQREADY_HEIGHT..vault_height).chain([vault_height, SPEND_HEIGHT]) {
+                assert_eq!(eval(height), Ok(true), "scheme {scheme} at {height}");
+                verified += 1;
+            }
+        }
+    }
+    assert!(verified > 0);
+}
+
+/// Loads `testdata/pqready/pqready_spend_vectors.json`: TX_PQPKH spends signed outside this tree
+/// (kogany only verifies) by ycash6's test framework, for the Ycash Canopy, the PQREADY and the
+/// Vault branch ID, with the framework's ZIP-243 digest of each
+/// (`testdata/pqready/gen_pqready_spend_vectors.py`).
+fn load_pqready_spends() -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/pqready/pqready_spend_vectors.json");
+    let bytes = std::fs::read(path).expect("the PQREADY spend vectors are present");
+    let vectors: Value = serde_json::from_slice(&bytes).expect("the vector file is JSON");
+    assert_eq!(vectors["format"], "kogany-pqready-spend-vectors-1");
+    vectors
+}
+
+/// A signed post-quantum spend in a PQREADY-only epoch: the v4 signature hash under branch ID
+/// `0x50515231` is the one ycash6's test framework computed, and a TX_PQPKH spend signed over it
+/// (SLH-DSA and Falcon) verifies through the script verifier at every height of the PQREADY
+/// epoch and at no other. The same spend signed for Canopy or for Vault fails there; the one
+/// signed for Vault verifies from the Vault height.
+#[test]
+fn pqready_epoch_spends_verify_under_the_pqready_branch_id() {
+    use zakura_chain::transaction::HashType;
+
+    let vectors = load_pqready_spends();
+    let pinned = load_pinned("pq_vectors.json");
+    let spends = vectors["spends"].as_array().expect("spends");
+    let (mut digests, mut verified, mut refused, mut schemes) = (0, 0, 0, Vec::new());
+
+    for gap in [1, 10] {
+        let network = split_testnet(Some(gap));
+        let vault_height = PQREADY_HEIGHT + gap;
+        // Each epoch: its name in the vectors, its upgrade and the heights checked.
+        let epochs = [
+            ("canopy", NetworkUpgrade::Canopy, vec![PQREADY_HEIGHT - 1]),
+            (
+                "pqready",
+                NetworkUpgrade::PqReady,
+                (PQREADY_HEIGHT..vault_height).collect(),
+            ),
+            (
+                "vault",
+                NetworkUpgrade::Vault,
+                vec![vault_height, vault_height + 1, SPEND_HEIGHT],
+            ),
+        ];
+        for (name, nu, heights) in &epochs {
+            let id = nu.branch_id_on(&network).expect("a branch id");
+            assert_eq!(
+                vectors["branchIds"][*name],
+                format!("{:08x}", u32::from(id)),
+                "{name}"
+            );
+            for &height in heights {
+                assert_eq!(NetworkUpgrade::current(&network, Height(height)), *nu);
+            }
+        }
+        assert_eq!(vectors["branchIds"]["pqready"], "50515231");
+
+        for spend in spends {
+            let scheme = int_field(spend, "scheme");
+            let signed_for = spend["branch"].as_str().expect("a branch name");
+            let label = format!("scheme {scheme} signed for {signed_for}, gap {gap}");
+            // The key is the pinned vector's, and the spent output is its TX_PQPKH.
+            let key = &pinned["keys"][usize::try_from(int_field(spend, "key")).expect("an index")];
+            let lock = hex_field(spend, "scriptPubKey");
+            let mut pqpkh = vec![0x20];
+            pqpkh.extend_from_slice(&hex_field(key, "keyhash"));
+            pqpkh.extend_from_slice(&[0x50 + u8::try_from(scheme).expect("a scheme"), 0xc2]);
+            assert_eq!(lock, pqpkh, "{label}");
+
+            let transaction: Arc<Transaction> = hex_field(spend, "tx")
+                .zcash_deserialize_into()
+                .expect("the vector transaction parses");
+            let input = n_in(spend);
+            let outputs = Arc::new(vec![transparent::Output {
+                value: Amount::try_from(int_field(spend, "amount")).expect("a valid amount"),
+                lock_script: transparent::Script::new(&lock),
+            }]);
+
+            for (name, nu, heights) in &epochs {
+                // The digest kogany computes for this epoch against the framework's.
+                let digest = transaction
+                    .sighasher_on(&network, *nu, outputs.clone())
+                    .expect("a v4 transaction has a signature hash in every epoch")
+                    .sighash(HashType::ALL, Some((input, lock.clone())));
+                assert_eq!(
+                    hex::encode(digest.0) == spend["sighash"].as_str().expect("a sighash"),
+                    *name == signed_for,
+                    "{label}: the {name} digest"
+                );
+                digests += 1;
+
+                let cached = CachedFfiTransaction::new_on(
+                    &network,
+                    transaction.clone(),
+                    outputs.clone(),
+                    *nu,
+                )
+                .expect("a v4 transaction is valid in every epoch");
+                for &height in heights {
+                    let result = cached.is_valid_in(input, &context(&network, height, None));
+                    if *name == "canopy" {
+                        // No OP_CHECKPQSIG before PQREADY, whatever the signature commits to.
+                        assert_eq!(
+                            interpreter_error(result),
+                            Some(interpreter::Error::BadOpcode),
+                            "{label} at {height}"
+                        );
+                    } else if *name == signed_for {
+                        assert_eq!(result, Ok(()), "{label} at {height}");
+                        if *name == "pqready" {
+                            verified += 1;
+                            schemes.push(scheme);
+                        }
+                    } else {
+                        let error = result.expect_err("a signature for another epoch fails");
+                        assert!(error.is_script_failure(), "{label} at {height}: {error:?}");
+                        refused += 1;
+                    }
+                }
+            }
+        }
+    }
+    schemes.sort_unstable();
+    schemes.dedup();
+    assert_eq!(
+        schemes,
+        [1, 2],
+        "both schemes verified in the PQREADY epoch"
+    );
+    // Six spends, three epochs, two schedules; the PQREADY epoch is 1 and 10 blocks long.
+    assert_eq!((digests, verified, refused), (36, 22, 68));
+}
+
+/// The vault opcodes between PQREADY and Vault: `OP_CHECKSETSIG` is a bad opcode there, as
+/// before any upgrade, and 0xb2 is still `OP_NOP3`. Both take their Vault meaning at the Vault
+/// height.
+#[test]
+fn vault_opcodes_are_refused_between_pqready_and_vault() {
+    let vectors = load_pinned("vault_vectors.json");
+    let sets = VectorSets::new(&vectors);
+    let spends = vectors["spends"].as_array().expect("spends");
+
+    for gap in [1, 10] {
+        let network = split_testnet(Some(gap));
+        let vault_height = PQREADY_HEIGHT + gap;
+        for spend in spends {
+            let name = name_of(spend);
+            let tx = prepared(spend, &network, 0);
+            let input = n_in(spend);
+            for height in (PQREADY_HEIGHT - 1)..vault_height {
+                assert_eq!(
+                    interpreter_error(
+                        tx.is_valid_in(input, &context(&network, height, Some(sets.state())))
+                    ),
+                    Some(interpreter::Error::BadOpcode),
+                    "{name} at {height}, gap {gap}"
+                );
+            }
+        }
+        // 0xb2 is OP_NOP3 until Vault: any sequence passes.
+        let at = |height| context(&network, height, None);
+        for height in (PQREADY_HEIGHT - 1)..vault_height {
+            for sequence in [0, 143, u32::MAX] {
+                assert_eq!(csv_spend(sequence).is_valid_in(0, &at(height)), Ok(()));
+            }
+        }
+        assert_eq!(
+            interpreter_error(csv_spend(0).is_valid_in(0, &at(vault_height))),
+            Some(interpreter::Error::UnsatisfiedLockTime)
+        );
+        assert_eq!(csv_spend(144).is_valid_in(0, &at(vault_height)), Ok(()));
+    }
+
+    // PQREADY alone: the set opcodes stay bad opcodes at every height.
+    let alone = split_testnet(None);
+    let spend = &spends[0];
+    let transaction: Arc<Transaction> = hex_field(spend, "tx")
+        .zcash_deserialize_into()
+        .expect("the vector transaction parses");
+    let lock_script = transparent::Script::new(&hex_field(spend, "scriptCode"));
+    let outputs = (0..transaction.inputs().len())
+        .map(|_| transparent::Output {
+            value: Amount::try_from(int_field(spend, "amount")).expect("a valid amount"),
+            lock_script: lock_script.clone(),
+        })
+        .collect();
+    let tx = CachedFfiTransaction::new(transaction, Arc::new(outputs), NetworkUpgrade::PqReady)
+        .expect("a v4 transaction is valid under PQREADY");
+    assert_eq!(
+        interpreter_error(tx.is_valid_in(
+            n_in(spend),
+            &context(&alone, SPEND_HEIGHT, Some(sets.state()))
+        )),
+        Some(interpreter::Error::BadOpcode)
+    );
 }
 
 // ---- OP_CHECKSEQUENCEVERIFY from nSequence --------------------------------------------------

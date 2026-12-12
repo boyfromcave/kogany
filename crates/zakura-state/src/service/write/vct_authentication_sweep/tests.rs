@@ -105,6 +105,7 @@ fn parameters(checkpoint_blocks: Option<&[Arc<Block>]>) -> Network {
         .with_activation_heights(ConfiguredActivationHeights {
             shadow: None,
             ycash: None,
+            pqready: None,
             vault: None,
             yugen: None,
             pq_falcon: None,
@@ -194,6 +195,7 @@ fn generate_chain(network: &Network) -> Vec<Arc<Block>> {
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen => Transaction::V4 {
                 inputs: vec![input],
