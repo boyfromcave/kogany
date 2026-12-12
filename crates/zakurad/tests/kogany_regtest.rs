@@ -736,6 +736,197 @@ async fn kogany_regtest_pqready_one_block_epoch_then_vault() -> Result<()> {
     node.kill()
 }
 
+/// `testdata/pqready/pqready_spend_vectors.json`: TX_PQPKH spends signed by ycash6's test
+/// framework (kogany verifies post-quantum signatures and makes none), funded from this rig's
+/// first coinbase (`testdata/pqready/gen_pqready_spend_vectors.py`).
+fn pqready_spend_vectors() -> Result<Value> {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/pqready/pqready_spend_vectors.json");
+    let vectors: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+    if vectors["format"] != "kogany-pqready-spend-vectors-1" {
+        bail!("an unknown PQREADY spend vector format");
+    }
+    Ok(vectors)
+}
+
+/// `testdata/pqready/pqready_regtest_chain.json`: the first blocks of a chain this rig mined,
+/// recorded once. `generate` puts random data in every coinbase, so no two runs mine the same
+/// coinbase and a transaction signed ahead of time could never spend one; the test submits
+/// these blocks instead of mining its own, which makes the funding coinbase a constant.
+fn pqready_regtest_chain() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/pqready/pqready_regtest_chain.json")
+}
+
+/// The vector spend of `scheme` signed for `branch`.
+fn vector_spend(vectors: &Value, scheme: u64, branch: &str) -> Result<Transaction> {
+    let spend = vectors["spends"]
+        .as_array()
+        .ok_or_else(|| eyre!("spends"))?
+        .iter()
+        .find(|s| s["scheme"] == scheme && s["branch"] == branch)
+        .ok_or_else(|| eyre!("no vector spend of scheme {scheme} signed for {branch}"))?;
+    let tx: Transaction = hex::decode(str_of(&spend["tx"])?)?.zcash_deserialize_into()?;
+    if tx.hash().to_string() != str_of(&spend["txid"])? {
+        bail!("vector spend {scheme}/{branch}: the txid differs");
+    }
+    Ok(tx)
+}
+
+/// Signed post-quantum spends in a PQREADY-only epoch on a running koganyd: PQREADY at
+/// [`VAULT_HEIGHT`], Vault ten blocks later, Falcon from PQREADY. A TX_PQPKH output of each
+/// scheme (SLH-DSA, Falcon) is created in the PQREADY activation block and spent in the next
+/// one, by a transaction ycash6's test framework signed over its ZIP-243 digest under branch ID
+/// `50515231`: the mempool admits both and the node mines and validates them while the PQREADY
+/// ID rules the tip. The same spend signed for Vault or for Canopy is refused there.
+///
+/// The blocks below PQREADY are the recorded ones ([`pqready_regtest_chain`]). To record them
+/// again (a change to the regtest rules below PQREADY, or to the coinbase), run this test with
+/// `KOGANY_PQREADY_RECORD=1`, then `testdata/pqready/gen_pqready_spend_vectors.py`.
+#[tokio::test(flavor = "multi_thread")]
+async fn kogany_regtest_pq_spends_in_the_pqready_epoch() -> Result<()> {
+    let _init_guard = zakura_test::init();
+    let (pqready, vault) = (VAULT_HEIGHT, VAULT_HEIGHT + 10);
+    let net = Network::new_regtest(
+        ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            ycash: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            pqready: Some(pqready),
+            vault: Some(vault),
+            pq_falcon: Some(pqready),
+            ..Default::default()
+        }
+        .into(),
+    );
+    let vectors = pqready_spend_vectors()?;
+    let node = Node::start(&net).await?;
+
+    if std::env::var_os("KOGANY_PQREADY_RECORD").is_some() {
+        node.generate(pqready - 1).await?;
+        let mut blocks = Vec::new();
+        for height in 1..pqready {
+            let hex_block = node.ok("getblock", &format!(r#"["{height}", 0]"#)).await?;
+            blocks.push(str_of(&hex_block)?);
+        }
+        let (coin, value) = coinbase_coin(&node, 1).await?;
+        let chain = serde_json::json!({
+            "format": "kogany-pqready-regtest-chain-1",
+            "comment": "Blocks 1 to 104 of a kogany_regtest chain (Ycash regtest, every upgrade to \
+                        Canopy at 1), recorded by kogany_regtest_pq_spends_in_the_pqready_epoch \
+                        with KOGANY_PQREADY_RECORD=1; do not edit. 'coinbase' is the miner's \
+                        output of block 1, P2SH(OP_TRUE), txid in display order.",
+            "coinbase": { "txid": coin.hash.to_string(), "vout": coin.index, "value": value },
+            "blocks": blocks,
+        });
+        std::fs::write(
+            pqready_regtest_chain(),
+            serde_json::to_string_pretty(&chain)? + "\n",
+        )?;
+        node.kill()?;
+        bail!("recorded the chain; now regenerate the spend vectors and run the test again");
+    }
+
+    // The recorded blocks up to the one below PQREADY: the first coinbase is mature and the next
+    // block is PQREADY's.
+    let chain: Value = serde_json::from_slice(&std::fs::read(pqready_regtest_chain())?)?;
+    let blocks = chain["blocks"].as_array().ok_or_else(|| eyre!("blocks"))?;
+    assert_eq!(blocks.len(), usize::try_from(pqready - 1)?);
+    for (i, block) in blocks.iter().enumerate() {
+        let result = node
+            .ok("submitblock", &format!(r#"["{}"]"#, str_of(block)?))
+            .await?;
+        if !result.is_null() {
+            bail!("the recorded block {} was not accepted: {result}", i + 1);
+        }
+    }
+    assert_eq!(node.height().await?, pqready - 1);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["chaintip"], "19bd2d2f");
+    assert_eq!(info["consensus"]["nextblock"], PQREADY_BRANCH_ID_HEX);
+
+    // The vectors spend the recorded chain's first coinbase.
+    let (coin, value) = coinbase_coin(&node, 1).await?;
+    for wanted in [&chain["coinbase"], &vectors["coinbase"]] {
+        if (coin.hash.to_string(), u64::from(coin.index), value)
+            != (
+                str_of(&wanted["txid"])?,
+                wanted["vout"].as_u64().unwrap_or(u64::MAX),
+                wanted["value"].as_i64().unwrap_or(-1),
+            )
+        {
+            bail!(
+                "the PQREADY spend vectors fund from another coinbase than {}:{}:{value}: \
+                 regenerate them with testdata/pqready/gen_pqready_spend_vectors.py",
+                coin.hash,
+                coin.index
+            );
+        }
+    }
+
+    // The funding transaction pays one TX_PQPKH output per scheme (standard from PQREADY, the
+    // next block's height) and is mined in the PQREADY activation block.
+    let funding: Transaction =
+        hex::decode(str_of(&vectors["funding"]["tx"])?)?.zcash_deserialize_into()?;
+    assert_eq!(
+        funding.hash().to_string(),
+        str_of(&vectors["funding"]["txid"])?
+    );
+    node.mine_txs("the TX_PQPKH funding", &[&funding]).await?;
+    assert_eq!(node.height().await?, pqready);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["chaintip"], PQREADY_BRANCH_ID_HEX);
+    assert_eq!(info["consensus"]["nextblock"], PQREADY_BRANCH_ID_HEX);
+
+    // The next block is in the PQREADY epoch: a signature for another epoch's branch ID fails,
+    // with the reject texts ycash6's `pqready_then_vault.py` expects of ycashd at this point.
+    for scheme in [1, 2] {
+        for (branch, text) in [
+            ("vault", "mandatory-script-verify-flag-failed"),
+            (
+                "canopy",
+                "old-consensus-branch-id (Expected 50515231, found 19bd2d2f)",
+            ),
+        ] {
+            let refused = node.send(&vector_spend(&vectors, scheme, branch)?).await?;
+            let Err(message) = refused else {
+                bail!("scheme {scheme} signed for {branch} was accepted in the PQREADY epoch");
+            };
+            assert!(
+                message.contains(text),
+                "scheme {scheme} signed for {branch}: {message}"
+            );
+        }
+    }
+    // Signed for PQREADY: admitted, mined and validated, both schemes.
+    let slh = vector_spend(&vectors, 1, "pqready")?;
+    let falcon = vector_spend(&vectors, 2, "pqready")?;
+    let hash = node
+        .mine_txs("the PQREADY-signed spends", &[&slh, &falcon])
+        .await?;
+    assert_eq!(node.height().await?, pqready + 1);
+    assert_eq!(node.block(&hash).await?.transactions.len(), 3);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["chaintip"], PQREADY_BRANCH_ID_HEX);
+    assert_eq!(
+        upgrade_status(&info, VAULT_BRANCH_ID_HEX)?,
+        (u64::from(vault), "pending".to_owned())
+    );
+    // The chain carries on into the Vault epoch, and a restart restores it.
+    node.generate(vault - pqready).await?;
+    assert_eq!(node.height().await?, vault + 1);
+    let tip = node.best_hash().await?;
+    let node = node.restart().await?;
+    assert_eq!(node.best_hash().await?, tip);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["chaintip"], VAULT_BRANCH_ID_HEX);
+
+    node.kill()
+}
+
 /// The vault lifecycle on a running koganyd: set, members, lock, set-signed UNLOCK, undo by
 /// `invalidateblock`, redo by `reconsiderblock`, restart.
 #[tokio::test(flavor = "multi_thread")]
