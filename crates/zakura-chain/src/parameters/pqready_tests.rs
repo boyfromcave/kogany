@@ -174,6 +174,66 @@ fn fast_testnet_reads_pqready_from_the_vault_height() {
     }
 }
 
+/// What `getblockchaininfo.upgrades` lists where Vault is scheduled and PQREADY has no key: the
+/// RPC prints one entry per `full_activation_list` item, keyed by `branch_id_on`. A collapsed
+/// PQREADY is scheduled (at Vault's height), so it is listed: on the fast testnet an entry
+/// `50515231` at 510,400 directly before Vault's `6d5b7a31` at the same height, as ycashd lists
+/// its compiled `UPGRADE_PQREADY` height there. Mainnet, without Vault, lists neither.
+#[cfg(feature = "ycash")]
+#[test]
+fn a_collapsed_pqready_is_listed_at_the_vault_height() {
+    let listed = |network: &Network| -> Vec<(u32, NetworkUpgrade, Option<u32>)> {
+        network
+            .full_activation_list()
+            .into_iter()
+            .filter(|(_, upgrade)| matches!(upgrade, PqReady | Vault))
+            .map(|(height, upgrade)| {
+                (
+                    height.0,
+                    upgrade,
+                    upgrade.branch_id_on(network).map(u32::from),
+                )
+            })
+            .collect()
+    };
+
+    let fast = Network::new_default_testnet();
+    assert_eq!(
+        listed(&fast),
+        [
+            (510_400, PqReady, Some(PQREADY_BRANCH_ID)),
+            (510_400, Vault, Some(VAULT_BRANCH_ID)),
+        ]
+    );
+    // PQREADY sits directly before Vault in the list, and the list stays in height order.
+    let all = fast.full_activation_list();
+    let at = all
+        .iter()
+        .position(|(_, upgrade)| *upgrade == PqReady)
+        .expect("PQREADY is listed");
+    assert_eq!(all.get(at + 1).map(|(_, upgrade)| *upgrade), Some(Vault));
+    assert!(all.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+
+    // A regtest that names only Vault: the same two entries at Vault's height.
+    let regtest = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        vault: Some(105),
+        ..Default::default()
+    }));
+    assert_eq!(
+        listed(&regtest),
+        [
+            (105, PqReady, Some(PQREADY_BRANCH_ID)),
+            (105, Vault, Some(VAULT_BRANCH_ID)),
+        ]
+    );
+    assert_eq!(listed(&Network::Mainnet), []);
+}
+
 /// testnet-yb-slow has its own PQREADY id, as it has its own Vault id; the common fork knows it
 /// and reads PQREADY's rules under it.
 #[cfg(feature = "ycash")]

@@ -73,6 +73,9 @@ const VAULT_HEIGHT: u32 = 105;
 /// The Vault branch ID, `vault_getinfo.branchid` (ycash6 `NetworkUpgradeInfo[UPGRADE_VAULT]`).
 const VAULT_BRANCH_ID_HEX: &str = "6d5b7a31";
 
+/// The PQREADY branch ID (ycash6 `NetworkUpgradeInfo[UPGRADE_PQREADY]`, ASCII "PQR1").
+const PQREADY_BRANCH_ID_HEX: &str = "50515231";
+
 /// The fee every test transaction pays (ycash6's relay floor is 1,000 zatoshis at most).
 const FEE: i64 = 10_000;
 
@@ -536,6 +539,35 @@ async fn kogany_regtest_vault_activation() -> Result<()> {
         (u64::from(VAULT_HEIGHT), "pending".to_owned()),
         "Vault is scheduled, not active, two blocks below it"
     );
+    // The config names only Vault. PQREADY is collapsed into it at the same height and is listed
+    // as its own entry, directly before Vault's (ycashd lists `50515231` the same way: a Vault
+    // height implies PQREADY at that height).
+    assert_eq!(
+        upgrade_status(&info, PQREADY_BRANCH_ID_HEX)?,
+        (u64::from(VAULT_HEIGHT), "pending".to_owned()),
+        "PQREADY is listed at Vault's height"
+    );
+    assert_eq!(info["upgrades"][PQREADY_BRANCH_ID_HEX]["name"], "PQReady");
+    let listed: Vec<&str> = info["upgrades"]
+        .as_object()
+        .ok_or_else(|| eyre!("upgrades is an object"))?
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "5ba81b19",
+            "76b809bb",
+            "374d694f",
+            "8e471bd6",
+            "66314da3",
+            "19bd2d2f",
+            PQREADY_BRANCH_ID_HEX,
+            VAULT_BRANCH_ID_HEX
+        ],
+        "every scheduled upgrade, in activation order"
+    );
     assert_eq!(
         info["consensus"]["chaintip"], "19bd2d2f",
         "Ycash Canopy rules the tip"
@@ -555,6 +587,11 @@ async fn kogany_regtest_vault_activation() -> Result<()> {
     let info = node.ok("getblockchaininfo", "[]").await?;
     assert_eq!(
         upgrade_status(&info, VAULT_BRANCH_ID_HEX)?,
+        (u64::from(VAULT_HEIGHT), "active".to_owned())
+    );
+    // Both entries turn active with the one block; the PQREADY id never rules a tip here.
+    assert_eq!(
+        upgrade_status(&info, PQREADY_BRANCH_ID_HEX)?,
         (u64::from(VAULT_HEIGHT), "active".to_owned())
     );
     assert_eq!(info["consensus"]["chaintip"], VAULT_BRANCH_ID_HEX);
@@ -587,9 +624,6 @@ async fn kogany_regtest_vault_activation() -> Result<()> {
 
     node.kill()
 }
-
-/// The PQREADY branch ID (ycash6 `NetworkUpgradeInfo[UPGRADE_PQREADY]`, ASCII "PQR1").
-const PQREADY_BRANCH_ID_HEX: &str = "50515231";
 
 /// PQREADY at [`VAULT_HEIGHT`] and Vault one block later, on a running koganyd: the PQREADY
 /// epoch is ONE block long. The node mines the activation block of each (the block template's
