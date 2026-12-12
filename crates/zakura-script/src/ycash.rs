@@ -6,9 +6,10 @@
 //! script request carried neither, and its flags were a constant. This module is that context:
 //!
 //! - [`ScriptContext`]: the network, the spending height and the set-state snapshot;
-//! - [`script_flags`]: `P2SH | CHECKLOCKTIMEVERIFY` always, plus `CHECKSEQUENCEVERIFY | Vault`
-//!   where the Vault upgrade is active, plus `PqFalcon` from the Falcon height — never keyed on
-//!   the transaction version (a version-keyed shortcut would turn 0xb2 back into `OP_NOP3`);
+//! - [`script_flags`]: `P2SH | CHECKLOCKTIMEVERIFY` always, plus `Pq` where the PQREADY upgrade
+//!   is active (and `PqFalcon` from the Falcon height), plus `CHECKSEQUENCEVERIFY | Vault` where
+//!   the Vault upgrade is active — never keyed on the transaction version (a version-keyed
+//!   shortcut would turn 0xb2 back into `OP_NOP3`);
 //! - [`YcashSignatureChecker`]: the forked interpreter's five Ycash checker methods over
 //!   `kogany_pq::verify`, `kogany_vault::act::set_sig_msg` and the snapshot's
 //!   [`StateRead::threshold`] / [`StateRead::check_set_sigs`] / [`StateRead::is_released`].
@@ -134,24 +135,29 @@ pub fn standard_script_flags(network: &Network, height: Height) -> Flags {
 /// GetVaultScriptFlags(nHeight)`).
 ///
 /// Independent of the transaction version. On every Zcash network (and every Ycash network
-/// before Vault) this is upstream's constant `P2SH | CHECKLOCKTIMEVERIFY`.
+/// before PQREADY) this is upstream's constant `P2SH | CHECKLOCKTIMEVERIFY`. From PQREADY it
+/// adds the post-quantum flag (`OP_CHECKPQSIG`, and Falcon's from the Falcon height); from Vault
+/// it adds the relative lock and the set opcodes, so from Vault the result is the union.
 pub fn script_flags(network: &Network, height: Height) -> Flags {
     let mut flags = Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY;
-    if network.is_vault_active(height) {
-        flags |= Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
+    if network.is_pqready_active(height) {
+        flags |= Flags::Pq;
         if is_pq_falcon_active(network, height) {
             flags |= Flags::PqFalcon;
         }
     }
+    if network.is_vault_active(height) {
+        flags |= Flags::CHECKSEQUENCEVERIFY | Flags::Vault;
+    }
     flags
 }
 
-/// The height from which `OP_CHECKPQSIG` admits scheme 0x02 (FN-DSA-512), given Vault is active
+/// The height from which `OP_CHECKPQSIG` admits scheme 0x02 (FN-DSA-512), given PQREADY is active
 /// (ycash6 `Consensus::Params::pqFalconHeight`, `src/chainparams.cpp`).
 ///
 /// The network's [`Network::pq_falcon_height`] (W3-c finding F-1, resolved):
 ///
-/// - mainnet and an unconfigured testnet: 0, so Falcon follows the Vault upgrade exactly
+/// - mainnet and an unconfigured testnet: 0, so Falcon follows the PQREADY upgrade exactly
 ///   (quantum plan D-Q-2: mainnet and testnet `pqFalconHeight = 0`);
 /// - Regtest: none (ycash6's `NO_ACTIVATION_HEIGHT` default), unless
 ///   `network.params.activation_heights.pq_falcon_height` sets one (ycashd's
@@ -160,10 +166,10 @@ pub fn pq_falcon_height(network: &Network) -> Option<Height> {
     network.pq_falcon_height()
 }
 
-/// ycash6 `IsPQFalconActive`: Vault active at `height`, and `height` at or above the Falcon
+/// ycash6 `IsPQFalconActive`: PQREADY active at `height`, and `height` at or above the Falcon
 /// height.
 pub fn is_pq_falcon_active(network: &Network, height: Height) -> bool {
-    network.is_vault_active(height) && pq_falcon_height(network).is_some_and(|h| height >= h)
+    network.is_pqready_active(height) && pq_falcon_height(network).is_some_and(|h| height >= h)
 }
 
 /// The `SIGHASH_ALL | SIGHASH_ANYONECANPAY` hash type a set signature signs (ycash6
