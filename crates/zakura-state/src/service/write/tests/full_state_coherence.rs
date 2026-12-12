@@ -321,6 +321,7 @@ fn generated_nu5_graph_matches_full_state_before_finalization() {
             .with_activation_heights(ConfiguredActivationHeights {
                 shadow: None,
                 ycash: None,
+                pqready: None,
                 vault: None,
                 yugen: None,
                 pq_falcon: None,
