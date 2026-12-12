@@ -540,6 +540,63 @@ pub fn coinbase_outputs_are_decryptable(
     Ok(())
 }
 
+/// Ycash (kogany), PQ coinbase step 2 (pqready plan PQ-D5, PQ-D6, PQ-D11, PQ-D12, R-16).
+///
+/// Before the network's step 2 height, and on a network with none: returns `Ok`.
+/// From the step 2 height, for the coinbase transaction of a block at `height`:
+///
+/// - the coinbase has no shielded output, else
+///   [`TransactionError::CoinbaseHasShieldedOutputPqStep2`] (reject reason
+///   `bad-cb-shielded-output`);
+/// - every transparent output with a non-zero value pays a coinbase-eligible post-quantum
+///   script ([`transparent::Script::is_pq_coinbase_eligible`]: an eligible shape, TX_PQPKH, with
+///   a registered scheme), else [`TransactionError::CoinbaseOutputNotPq`] with the index of the
+///   first one that does not (reject reason `bad-cb-output-not-pq`).
+///
+/// The shielded outputs are asked first, as ycashd's `ContextualCheckTransaction` asks them, so
+/// a coinbase that breaks both is refused under the same rule on both lines. There are no
+/// exceptions: the miner's payout, a
+/// Yugen record run's prover payouts and a development-fund payment are coinbase outputs like
+/// any other. A zero-value output (a data output) is not examined, whatever its script.
+///
+/// # Consensus
+///
+/// This is a Ycash rule with no Zcash counterpart. It tightens what a coinbase may pay from one
+/// height on; blocks below the height are not examined by it.
+pub fn pq_coinbase_step2_outputs(
+    transaction: &Transaction,
+    network: &Network,
+    height: Height,
+) -> Result<(), TransactionError> {
+    if network.pq_coinbase_step(height) < 2 {
+        return Ok(());
+    }
+
+    // The passed tx should have been be a coinbase tx.
+    if !transaction.is_coinbase() {
+        return Err(TransactionError::NotCoinbase);
+    }
+
+    // ycashd: `tx.GetSaplingOutputsCount() > 0 || tx.GetOrchardBundle().IsPresent()`. (A
+    // JoinSplit in a coinbase is another rule's, `CoinbaseHasJoinSplit`.)
+    if transaction.sapling_outputs().next().is_some()
+        || transaction.has_orchard_shielded_data()
+        || transaction.has_ironwood_shielded_data()
+    {
+        return Err(TransactionError::CoinbaseHasShieldedOutputPqStep2);
+    }
+
+    if let Some(index) = transaction
+        .outputs()
+        .iter()
+        .position(|output| !output.value.is_zero() && !output.lock_script.is_pq_coinbase_eligible())
+    {
+        return Err(TransactionError::CoinbaseOutputNotPq { index });
+    }
+
+    Ok(())
+}
+
 /// Returns `Ok(())` if the expiry height for the coinbase transaction is valid
 /// according to specifications [7.1] and [ZIP-203].
 ///
@@ -743,6 +800,10 @@ pub fn standard_script_kind(lock_script: &transparent::Script) -> Option<solver:
 /// Ycash relay standardness before and from the Vault upgrade (kogany W6-a).
 #[cfg(feature = "ycash")]
 pub mod ycash_standard;
+
+// kogany: PQ coinbase step 2 (pqready plan PQ-D5).
+#[cfg(all(test, feature = "ycash"))]
+mod pq_coinbase_tests;
 
 /// Ycash (kogany): a standard script kind, the `zcash_script` solver's or a TX_PQPKH (ycash6
 /// `Solver`'s `TX_PQPKH`, quantum spec §2.1).

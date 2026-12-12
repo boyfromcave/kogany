@@ -59,6 +59,17 @@ pub enum TransactionError {
     #[error("coinbase transaction Sapling or Orchard outputs MUST be decryptable with an all-zero outgoing viewing key")]
     CoinbaseOutputsNotDecryptable,
 
+    /// Ycash (kogany), PQ coinbase step 2 (pqready plan PQ-D5, PQ-D11, PQ-D12).
+    #[error("coinbase transaction output {index} has a non-zero value and does not pay a coinbase-eligible post-quantum script (PQ coinbase step 2)")]
+    CoinbaseOutputNotPq {
+        /// The index of the first such output.
+        index: usize,
+    },
+
+    /// Ycash (kogany), PQ coinbase step 2 (pqready plan PQ-D5).
+    #[error("coinbase transaction MUST NOT have any shielded outputs from PQ coinbase step 2")]
+    CoinbaseHasShieldedOutputPqStep2,
+
     #[error("coinbase inputs MUST NOT exist in mempool")]
     CoinbaseInMempool,
 
@@ -533,6 +544,10 @@ impl TransactionError {
             Self::CoinbaseHasOrchardShieldedData => {
                 consensus("transaction.coinbase_has_orchard_shielded_data")
             }
+            Self::CoinbaseOutputNotPq { .. } => consensus("transaction.coinbase_output_not_pq"),
+            Self::CoinbaseHasShieldedOutputPqStep2 => {
+                consensus("transaction.coinbase_has_shielded_output_pq_step2")
+            }
             Self::CoinbaseOutputsNotDecryptable => {
                 consensus("transaction.coinbase_outputs_not_decryptable")
             }
@@ -686,6 +701,8 @@ impl TransactionError {
             | CoinbaseHasEnableSpendsIronwood
             | CoinbaseHasOrchardShieldedData
             | CoinbaseOutputsNotDecryptable
+            | CoinbaseOutputNotPq { .. }
+            | CoinbaseHasShieldedOutputPqStep2
             | CoinbaseInMempool
             | NonCoinbaseHasCoinbaseInput
             | CoinbaseExpiryBlockHeight { .. }
