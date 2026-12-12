@@ -295,6 +295,41 @@ pub enum StateInitError {
         /// The database directory without transparent indexes.
         path: PathBuf,
     },
+
+    /// kogany: the PQ coinbase rule's step heights differ from the ones this database's chain
+    /// was validated under, and the chain has blocks at or above a changed height (ycashd's
+    /// start-up refusal, which names `-reindex`; `service::pq_coinbase_guard`).
+    #[error(
+        "The heights of the post-quantum coinbase rule have changed (step 1: {step1}, was \
+         {step1_was}; step 2: {step2}, was {step2_was}) and this node's chain (height {height}) \
+         has blocks validated under the old ones. You need to rebuild the state database: stop \
+         the node, delete the state cache directory {path:?} and sync again"
+    )]
+    PqCoinbaseHeightsChanged {
+        /// The configured step 1 height, or `none`.
+        step1: String,
+        /// The recorded step 1 height, or `none`.
+        step1_was: String,
+        /// The configured step 2 height, or `none`.
+        step2: String,
+        /// The recorded step 2 height, or `none`.
+        step2_was: String,
+        /// The height of the highest block the node holds.
+        height: u32,
+        /// The state database's directory.
+        path: PathBuf,
+    },
+
+    /// kogany: the record of the PQ coinbase rule's step heights beside the state database
+    /// could not be read, parsed or written (ycashd: "Error writing the post-quantum coinbase
+    /// heights to the block database").
+    #[error("cannot read or write the post-quantum coinbase heights record at {path:?}: {source}")]
+    PqCoinbaseHeightsRecord {
+        /// The record's path.
+        path: PathBuf,
+        /// The I/O error, or what the record holds.
+        source: BoxError,
+    },
 }
 
 /// A transparent address or transparent spender query was sent to a state database that does not

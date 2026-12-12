@@ -191,7 +191,7 @@ pub(crate) fn refusal_path(db_path: &Path) -> PathBuf {
 /// Writes `contents` to `path` so that a crash leaves the old file or the new one, never a part
 /// of one: a temporary file beside it is written and synced, renamed over `path`, and the
 /// directory is synced.
-fn write_durably(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn write_durably(path: &Path, contents: &[u8]) -> io::Result<()> {
     let temporary = temporary_path(path)?;
 
     let mut file = fs::File::create(&temporary)?;
