@@ -51,11 +51,15 @@ pub use wallet::{
 #[cfg(not(feature = "yugen"))]
 pub const YED_RPC_VERSION: i64 = 11;
 
-/// `yed_getinfo.rpcversion` on the Yugen line: `13`, the free-movement release (the pool cap fields, the
+/// `yed_getinfo.rpcversion` on the Yugen line: `14`, the PQREADY slot and its coinbase rule
+/// (`getblocktemplate.pqcoinbase` and `getcoinbasetemplatefor.pqcoinbase` on a network with a step 1
+/// height, the `getblockchaininfo.upgrades` entry `50515231`, a post-quantum `mining.miner_address`,
+/// and from step 2 `getcoinbasetemplatefor` pays `pq` only with fund 0; no `yed_*`, `vault_*` or
+/// `set_*` shape change); `13` was the free-movement release (the pool cap fields, the
 /// coinbase template's record run; `fund` no longer includes it); `12` was the Yugen RPCs (`yugen_*`,
 /// `gettransferstatus`, `submittransfer`, `submitbundle`; kogany Yugen M5 Y11, decision Y-6).
 #[cfg(feature = "yugen")]
-pub const YED_RPC_VERSION: i64 = 13;
+pub const YED_RPC_VERSION: i64 = 14;
 
 /// The `yed_*` read and node-state methods over `state`, and the wallet refusals, for `network`.
 pub fn extension(state: Arc<dyn YedReadState>, network: &Network) -> RpcExtension {
