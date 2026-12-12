@@ -45,8 +45,9 @@ class VaultParamsTest(unittest.TestCase):
                                     "pqready_branch_id": "50515231"},
                            "slow": {"vault_activation_height": 3_100_000, "pqready_activation_height": 3_100_000,
                                     "pqready_branch_id": "ca64035f"}}}
-        # A C++ extractor from before PQREADY: every missing key is a difference (PENDING_CXX_KEYS is empty).
-        self.assertEqual(vault_params.PENDING_CXX_KEYS, ())
+        # A C++ extractor from before PQREADY: every missing PQREADY key is a difference (they are not pending).
+        self.assertNotIn("pqready_activation_height", vault_params.PENDING_CXX_KEYS)
+        self.assertNotIn("pqready_branch_id", vault_params.PENDING_CXX_KEYS)
         old = {net: {"vault_activation_height": v["vault_activation_height"]} for net, v in kogany["test"].items()}
         bad, skipped = vault_params.compare(kogany, {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT"},
                                                      "test": old})
@@ -67,6 +68,32 @@ class VaultParamsTest(unittest.TestCase):
         self.assertEqual(len(bad), 2)
         self.assertIn("test.fast.pqready_activation_height: 510400 != 510300", bad[0])
         self.assertIn("test.slow.pqready_branch_id", bad[1])
+
+    def test_pq_coinbase_step_heights_are_pending_on_the_cxx_line(self):
+        self.assertEqual(vault_params.PENDING_CXX_KEYS, ("pq_coinbase_step1_height", "pq_coinbase_step2_height"))
+        kogany = {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT",
+                           "pq_coinbase_step1_height": "NO_ACTIVATION_HEIGHT",
+                           "pq_coinbase_step2_height": "NO_ACTIVATION_HEIGHT"},
+                  "test": {"fast": {"vault_activation_height": 510400, "pq_coinbase_step1_height": 600000,
+                                    "pq_coinbase_step2_height": 700000}}}
+        # A C++ extractor that does not print them yet: not compared, and no difference.
+        cxx = {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT"},
+               "test": {"fast": {"vault_activation_height": 510400}}}
+        bad, skipped = vault_params.compare(kogany, cxx)
+        self.assertEqual(bad, [])
+        self.assertEqual(len(skipped), 4)
+        for key in ("main.pq_coinbase_step1_height", "test.fast.pq_coinbase_step2_height"):
+            self.assertTrue(any(key in s for s in skipped), skipped)
+        # One that prints them: equal values pass, a different height is a difference.
+        cxx = json.loads(json.dumps(kogany))
+        self.assertEqual(vault_params.compare(kogany, cxx), ([], []))
+        cxx["test"]["fast"]["pq_coinbase_step2_height"] = 700001
+        cxx["main"]["pq_coinbase_step1_height"] = 5
+        bad, skipped = vault_params.compare(kogany, cxx)
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(bad), 2)
+        self.assertIn("main.pq_coinbase_step1_height", bad[0])
+        self.assertIn("test.fast.pq_coinbase_step2_height: 700000 != 700001", bad[1])
 
     def test_main_exit_codes(self):
         d = tempfile.mkdtemp()
