@@ -490,6 +490,74 @@ fn pq_kinds_standard_from_pqready_vault_kinds_from_vault() {
     );
 }
 
+/// The standard script flags reach a template-shaped input until Vault. Before Vault an I-shaped
+/// coin is an ordinary script: its RELEASE branch (`OP_DROP <delay> OP_NOP3`) passes the
+/// consensus flags, so a block may spend it, and fails `DISCOURAGE_UPGRADABLE_NOPS`, so relay
+/// refuses the spend as ycashd does. From Vault the input is left to the verifier's check with
+/// the set state.
+#[test]
+fn template_input_runs_under_the_standard_flags_until_vault() {
+    let vp = params1();
+    let spent = Arc::new(vec![output(100_000, &intent_script(&vp))]);
+    let spend = Arc::new(tx(
+        vec![(u256(0x71), vec![op_n(1)])],
+        vec![(1000, p2pkh(4))],
+    ));
+    let error_of = |result: Result<(), zakura_script::Error>| match result {
+        Ok(()) => None,
+        Err(zakura_script::Error::Interpreter {
+            error: zcash_script::script::Error::Interpreter(_, error),
+            ..
+        }) => Some(error),
+        Err(other) => panic!("an interpreter error, not {other:?}"),
+    };
+    let standard = |network: &Network, height: u32| {
+        standard_script_check(spend.clone(), spent.clone(), network, Height(height)).map_err(
+            |(input, error)| {
+                assert_eq!(input, 0);
+                error
+            },
+        )
+    };
+    let consensus = |network: &Network, height: u32| {
+        let nu = NetworkUpgrade::current(network, Height(height));
+        zakura_script::CachedFfiTransaction::new_on(network, spend.clone(), spent.clone(), nu)
+            .expect("the spend is a valid v4 transaction")
+            .is_valid_in(
+                0,
+                &zakura_script::ScriptContext::new(network.clone(), Height(height), None),
+            )
+    };
+
+    // PQREADY at 10, Vault `gap` blocks later; then a network that names only Vault (at 10).
+    let mut windows = vec![(regtest_vault(), VAULT - 1, VAULT)];
+    for gap in [1, 10] {
+        windows.push((regtest_pqready(Some(gap)), VAULT - 1, VAULT + gap));
+    }
+    for (network, first, vault) in windows {
+        for height in first..vault {
+            assert_eq!(error_of(consensus(&network, height)), None, "at {height}");
+            assert_eq!(
+                error_of(standard(&network, height)),
+                Some(interpreter::Error::DiscourageUpgradableNOPs),
+                "at {height}, Vault at {vault}"
+            );
+        }
+        for height in [vault, vault + 1] {
+            assert_eq!(error_of(standard(&network, height)), None, "at {height}");
+        }
+    }
+    // PQREADY alone: Vault never activates, the standard flags always apply.
+    let alone = regtest_pqready(None);
+    for height in [VAULT - 1, VAULT, VAULT + 1_000] {
+        assert_eq!(
+            error_of(standard(&alone, height)),
+            Some(interpreter::Error::DiscourageUpgradableNOPs),
+            "at {height}"
+        );
+    }
+}
+
 #[test]
 fn pq_scriptsig_limits() {
     let network = regtest_vault();

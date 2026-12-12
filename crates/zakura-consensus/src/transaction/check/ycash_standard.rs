@@ -845,9 +845,12 @@ pub fn mempool_standard_checks(
 ///
 /// Returns the first failing input and its error.
 ///
-/// The input spending a vault template (V/I) is skipped: its scripts read the set state at the
-/// tip, which this check does not have, and the transaction verifier has already run it with the
-/// standard flags and that state (kogany W6-c, `vault_mempool::check_template_input`).
+/// From Vault, the input spending a vault template (V/I) is skipped: its scripts read the set
+/// state at the tip, which this check does not have, and the transaction verifier has already
+/// run it with the standard flags and that state (kogany W6-c,
+/// `vault_mempool::check_template_input`). Before Vault there is no set state and the verifier
+/// makes no such check, so a V- or I-shaped coin is checked here like any other, as ycashd's
+/// `ContextualCheckInputs` does at every height.
 pub fn standard_script_check(
     tx: Arc<Transaction>,
     spent_outputs: Arc<Vec<transparent::Output>>,
@@ -859,11 +862,15 @@ pub fn standard_script_check(
     }
     let nu = NetworkUpgrade::current(network, height);
     let inputs = tx.inputs().len();
-    let template_input = find_vault_template_input(
-        spent_outputs
-            .iter()
-            .map(|o| Some(o.lock_script.as_raw_bytes())),
-    );
+    let template_input = if network.is_vault_active(height) {
+        find_vault_template_input(
+            spent_outputs
+                .iter()
+                .map(|o| Some(o.lock_script.as_raw_bytes())),
+        )
+    } else {
+        None
+    };
     let cached = zakura_script::CachedFfiTransaction::new_on(network, tx, spent_outputs, nu)
         .map_err(|error| (0, error))?;
     let context =
