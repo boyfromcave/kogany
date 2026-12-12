@@ -11,8 +11,10 @@
 
 Regtest with the forced-shielding rule on (ycashd `-regtestshieldcoinbase`, kogany
 `regtest_shield_coinbase`): PQREADY at 190, Vault at 200, step 1 of the coinbase rule at 205,
-step 2 at 215. Three nodes, none of them peered; every block and every transaction is given to
-each node through its own RPC and the answers are compared:
+step 2 at 215, and the Falcon height at 217, so FN-DSA-512 is a registered scheme that is not
+active through the grace period and the first two blocks of step 2. Three nodes, none of them
+peered; every block and every transaction is given to each node through its own RPC and the
+answers are compared:
 
     ycashd   the C++ line: both step heights
     koganyd  the Rust line: both step heights, a post-quantum `mining.miner_address`
@@ -23,17 +25,34 @@ each node through its own RPC and the answers are compared:
 What is asked of both lines, in order:
 
     before 205   a post-quantum coinbase is mined (before PQREADY too: any script is a coinbase
-                 output); a mature post-quantum coinbase spent to a transparent output is
-                 refused, and so is a legacy one
+                 output), an FN-DSA-512 one and one with a post-quantum and a legacy output (a
+                 mixed-output coinbase) among them; a mature post-quantum coinbase spent to a
+                 transparent output is refused, and so is a legacy one
+    step 1       a reorg across the step 1 height on both nodes: the signed post-quantum
+                 coinbase spend held for the step 1 block leaves both mempools when the tip
+                 goes one block back, is refused there, and is taken again when the tip returns
     205 .. 214   legacy, Sapling and post-quantum coinbase blocks are accepted, the
                  post-quantum one solved from koganyd's own `getblocktemplate`; the signed spend
                  of the post-quantum coinbase to a transparent output is accepted and mined; the
                  legacy spend, and one spending a legacy and a post-quantum coinbase together,
-                 are refused
-    from 215     blocks whose coinbase pays a P2PKH, a P2SH or a P2PK script, or has a Sapling
-                 output, are refused with one reason on both lines; a post-quantum coinbase
-                 solved from koganyd's template is accepted; the legacy coinbase mined long
-                 before is spent to a transparent output and mined
+                 are refused, in the mempool and inside a block; the mixed-output coinbase is
+                 judged per output (its post-quantum output is spent, its legacy output is
+                 refused); an immature post-quantum coinbase spend is refused; a coinbase paying
+                 value to FN-DSA-512 (not active) is refused, one with a zero-value output to it
+                 is accepted
+    from 215     blocks whose coinbase pays a P2PKH, a P2SH or a P2PK script, a post-quantum
+                 shape that is not eligible (an unregistered scheme, a 31-byte hash, a trailing
+                 byte, a PUSHDATA1 push), or a legacy output beside a post-quantum one, or has a
+                 Sapling output, are refused with one reason on both lines; so is FN-DSA-512;
+                 coinbases that break two rules at once are refused on both lines and the reason
+                 each line gives is recorded; the legacy coinbase mined long before is accepted
+                 into both mempools while the next block is the step 2 block, a reorg across the
+                 step 2 height takes it out and puts it back on both nodes, and it is mined in
+                 the step 2 block; a block from ycashd's own template is accepted by koganyd; a
+                 coinbase with zero-value legacy and data outputs is accepted; from the Falcon
+                 height an FN-DSA-512 coinbase is accepted
+    restart      each node, restarted with another step 2 height, refuses to start (the
+                 changed-heights guard), and starts again on its tip with the old one
 
 At each stage `getcoinbasetemplatefor` is asked on both lines and its `pqcoinbase` object, its
 refusals and the coinbase it builds must be equal.
@@ -43,7 +62,10 @@ signer, imported read-only with the block solver and the transaction types); yca
 signs the legacy spends. Every answer is recorded (`--record`, JSON). The exit status is 1 when
 the two lines gave a different verdict or reason anywhere, or ended on different tips.
 
-Run by hand (it needs a ycashd and a koganyd), not in CI.
+It needs a ycashd with the rule and its review fixes (`bad-cb-pq-scheme-inactive`, the
+changed-heights guard). The mixed tier (.github/workflows/kogany-mixed.yml) has a step for it
+that is off until the tier's ycash6 pin (`YCASH6_REV`) is such a commit; until then it is run
+by hand. `--no-restart-guard` leaves the restart leg out (a ycashd without the guard).
 """
 
 import argparse
@@ -65,19 +87,24 @@ import record as r1  # noqa: E402
 AWARE = '-i-am-aware-zcashd-will-be-replaced-by-zebrad-and-zallet-in-2025'
 PQREADY_BRANCH, VAULT_BRANCH = '50515231', '6d5b7a31'
 PQREADY, VAULT, STEP1, STEP2 = 190, 200, 205, 215
+FALCON = STEP2 + 2                    # FN-DSA-512 is registered and not active below this height
 PQ_COINBASE_HEIGHTS = (101, 102)      # mature at step 1, mined before PQREADY
+MIXED_COINBASE_HEIGHT = 103           # a post-quantum and a legacy output in one coinbase
 FEE = 100000
 MUST_SHIELD = 'bad-txns-coinbase-spend-has-transparent-outputs'
+PREMATURE = 'bad-txns-premature-spend-of-coinbase'
 NOT_PQ = 'bad-cb-pq-only-output-not-pq'
 SHIELDED_OUT = 'bad-cb-pq-only-shielded-output'
+SCHEME_INACTIVE = 'bad-cb-pq-scheme-inactive'
+HEIGHTS_CHANGED = 'The heights of the post-quantum coinbase rule have changed'
 ACCEPT, REFUSE = 'accept', 'refuse'
 
 
-def kogany_toml(workdir, p2p, rpc, v2, miner):
+def kogany_toml(workdir, p2p, rpc, v2, miner, step2=STEP2):
     root = os.path.join(workdir, 'kogany')
     heights = '\n'.join(['%s = 1' % k for k in km.ACTIVATION_KEYS]
-                        + ['PQReady = %d' % PQREADY, 'Vault = %d' % VAULT, 'pq_falcon_height = 0',
-                           'pq_coinbase_step1_height = %d' % STEP1, 'pq_coinbase_step2_height = %d' % STEP2])
+                        + ['PQReady = %d' % PQREADY, 'Vault = %d' % VAULT, 'pq_falcon_height = %d' % FALCON,
+                           'pq_coinbase_step1_height = %d' % STEP1, 'pq_coinbase_step2_height = %d' % step2])
     return '''[network]
 listen_addr = "127.0.0.1:{p2p}"
 initial_testnet_peers = []
@@ -120,18 +147,19 @@ filter = "info"
 
 
 def start_ycashd(binary, workdir, name, port, rpcport, step2):
+    """`step2`: the node's step 2 height, or a false value for a node with step 1 only."""
     datadir = os.path.join(workdir, name)
     os.makedirs(datadir, exist_ok=True)
     with open(os.path.join(datadir, 'ycash.conf'), 'w') as f:
         f.write('regtest=1\nshowmetrics=0\nrpcuser=u\nrpcpassword=p\nport=%d\nrpcport=%d\n'
                 'listenonion=0\n' % (port, rpcport))
     args = [binary, '-datadir=' + datadir, '-discover=0', '-listen=0', '-connect=0', '-txindex',
-            '-experimentalfeatures', AWARE, '-pqfalcon', '-regtestshieldcoinbase',
+            '-experimentalfeatures', AWARE, '-pqfalconheight=%d' % FALCON, '-regtestshieldcoinbase',
             '-pqcoinbaseheight=%d' % STEP1]
     args += ['-nuparams=%s:1' % b for b in r1.NUPARAMS]
     args += ['-nuparams=%s:%d' % (PQREADY_BRANCH, PQREADY), '-nuparams=%s:%d' % (VAULT_BRANCH, VAULT)]
     if step2:
-        args.append('-pqcoinbaseonlyheight=%d' % STEP2)
+        args.append('-pqcoinbaseonlyheight=%d' % step2)
     log = open(os.path.join(workdir, name + '.out'), 'a')
     return subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT), args
 
@@ -139,7 +167,7 @@ def start_ycashd(binary, workdir, name, port, rpcport, step2):
 def reason_of(text):
     """The reject reason in an RPC answer or error text: the first `bad-...` word, else the text."""
     for word in str(text).replace('(', ' ').replace(')', ' ').replace(':', ' ').replace(',', ' ').split():
-        if word.startswith('bad-') or word.startswith('pq-coinbase-'):
+        if word.startswith('bad-') or word.startswith('pq-coinbase-') or word.startswith('cb-'):
             return word
     return str(text)
 
@@ -179,7 +207,7 @@ class Mixed:
 
     def start(self):
         a, pb, wd = self.args, self.args.port_base, self.workdir
-        proc, argv = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, True)
+        proc, argv = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, STEP2)
         self.procs.append(proc)
         self.rec['ycashd_args'] = argv[1:]
         self.y = r1.Node('ycashd', pb + 2)
@@ -284,18 +312,80 @@ class Mixed:
         tx.rehash()
         return tx.serialize().hex(), '%064x' % tx.sha256
 
-    def builder_block(self, stage, label, coinbase, expected, nodes=None):
-        """A block on the tip from the builder's template with `coinbase(gbt)` as its coinbase, given to
-        ycashd and koganyd (and the builder when it is expected to be accepted)."""
-        gbt = self.b.ok('getblocktemplate')
-        block = self.block_from(gbt, coinbase(gbt), [])
+    def builder_block(self, stage, label, coinbase, expected, source=None, txs=(), compare='reason'):
+        """A block on the tip from the builder's template (or `source`'s, once the builder is left
+        behind) with `coinbase(gbt)` as its coinbase and the transactions `txs`, given to ycashd and
+        koganyd (and the builder when it built the block and both accepted it)."""
+        source = source or self.b
+        gbt = source.ok('getblocktemplate')
+        block = self.block_from(gbt, coinbase(gbt), list(txs))
         answers = self.give_block(block, [self.y, self.k])
         self.row(stage, 'block %d: %s' % (gbt['height'], label), expected, answers['ycashd'], answers['koganyd'],
-                 compare='reason')
-        if answers['ycashd'][0] == ACCEPT and answers['koganyd'][0] == ACCEPT:
+                 compare=compare)
+        if answers['ycashd'][0] == ACCEPT and answers['koganyd'][0] == ACCEPT and source is self.b:
             self.give_block(block, [self.b])
             self.settle()
-        return block
+        return block, answers
+
+    def two_rules(self, stage, label, coinbase, source=None):
+        """A block whose coinbase breaks two rules at once: both lines must refuse it, and the reason each
+        gives is recorded (`two_rules` in the record), equal or not."""
+        _, answers = self.builder_block(stage, label, coinbase, (REFUSE,), source=source, compare='verdict')
+        self.rec.setdefault('two_rules', []).append(
+            {'stage': stage, 'what': label, 'ycashd': answers['ycashd'][1], 'koganyd': answers['koganyd'][1],
+             'same_reason': answers['ycashd'][1] == answers['koganyd'][1]})
+        print('               reasons: ycashd %s, koganyd %s' % (answers['ycashd'][1], answers['koganyd'][1]))
+
+    def with_outputs(self, coinbase_hex, first, extra=()):
+        """`coinbase_hex` with its value outputs replaced by `first` = [(share, script), ...] (shares of the
+        coinbase's whole value, the last one takes the rest), then `extra` = [(zat, script), ...] appended."""
+        fw = self.fw
+        tx = fw.CTransaction()
+        tx.deserialize(BytesIO(bytes.fromhex(coinbase_hex)))
+        total = sum(o.nValue for o in tx.vout)
+        kept = [o for o in tx.vout if not o.nValue]
+        made, left = [], total
+        for i, (share, script) in enumerate(first):
+            value = left if i == len(first) - 1 else total * share // 100
+            left -= value
+            made.append(fw.CTxOut(value, bytes(script)))
+        tx.vout = made + kept + [fw.CTxOut(zat, bytes(script)) for zat, script in extra]
+        tx.rehash()
+        return tx.serialize().hex(), '%064x' % tx.sha256
+
+    def reorg_across(self, stage, label, tx_hex, txid):
+        """`tx_hex` is in both mempools and valid only from the next block's height on. Take the tip one
+        block back on both nodes: the transaction leaves both mempools and is refused there. Put the tip
+        back: both nodes take the transaction again."""
+        nodes = (self.y, self.k)
+        tip = self.y.ok('getbestblockhash')
+        for node in nodes:
+            km.check(txid in node.ok('getrawmempool'), '%s holds %s before the reorg' % (node.name, txid))
+            node.ok('invalidateblock', tip)
+        for node in nodes:
+            r1.wait(lambda: node.ok('getbestblockhash') != tip, node.name + ' one block back', 60)
+        left = []
+        for node in nodes:
+            deadline = time.time() + 60
+            while txid in node.ok('getrawmempool') and time.time() < deadline:
+                time.sleep(0.5)
+            gone = txid not in node.ok('getrawmempool')
+            left.append((ACCEPT if gone else REFUSE, None, 'left the mempool' if gone else 'still in the mempool'))
+        self.row(stage, '%s: one block back, the spend leaves the mempool' % label, (ACCEPT,), left[0], left[1])
+        self.give_tx(stage, '%s: one block back, the spend is refused' % label, tx_hex, (REFUSE, MUST_SHIELD))
+        for node in nodes:
+            node.ok('reconsiderblock', tip)
+        for node in nodes:
+            r1.wait(lambda: node.ok('getbestblockhash') == tip, node.name + ' back on the tip', 60)
+        back = []
+        for node in nodes:
+            if txid in node.ok('getrawmempool'):
+                back.append((ACCEPT, None, 'in the mempool'))
+                continue
+            result, error = node.call('sendrawtransaction', tx_hex)
+            back.append((ACCEPT, None, result) if error is None
+                        else (REFUSE, reason_of(error.get('message')), '%s: %s' % (error.get('code'), error.get('message'))))
+        self.row(stage, '%s: the tip returns, the spend is taken again' % label, (ACCEPT,), back[0], back[1])
 
     def kogany_block(self, stage, label, want_txids=(), builder=True):
         """The next block solved from koganyd's own getblocktemplate, given to koganyd and ycashd, and to
@@ -403,8 +493,9 @@ class Mixed:
         self.solver = km.load_solver(self.args.ycash6_qa)
         self.k1 = v.pq_owner_secret('pq-coinbase-mixed-k1')
         self.k1_spk = pq.pqpkh_script_of(pq.SCHEME_SLH_DSA_SHA2_128S, bytes(self.k1)[32:64])
-        # koganyd's miner address
+        # koganyd's miner address, and an FN-DSA-512 address nobody holds the key of
         self.k_address, self.k2_spk = regtest_pq_address()
+        falcon_address, falcon_spk = regtest_pq_address(2)
         print('workdir %s' % self.workdir)
         self.start()
         y, k, b = self.y, self.k, self.b
@@ -417,6 +508,8 @@ class Mixed:
         p2sh_address = y.ok('addmultisigaddress', 1, [legacy_address])
         sapling_address = y.ok('z_getnewaddress', 'sapling')
         p2pk = bytes([33, 2]) + bytes([0x44] * 32) + bytes([0xac])
+        op_return = bytes([0x6a, 0x04, 1, 2, 3, 4])
+        own = lambda gbt: gbt['coinbasetxn']['data']  # noqa: E731 (the template's own coinbase)
 
         # ---- before step 1 ----
         stage = 'before step 1'
@@ -433,6 +526,20 @@ class Mixed:
             cb = v.tx_from_hex(made['hex'])
             k1_coins.append((made['txid'], 0, cb.vout[0].nValue))
         km.check(self.height() == PQ_COINBASE_HEIGHTS[-1], 'both post-quantum coinbase blocks are in')
+        # A mixed-output coinbase: half to the post-quantum key, the rest to a key of ycashd's wallet.
+        made = {}
+
+        def mixed_coinbase(gbt, made=made):
+            made['hex'], made['txid'] = self.with_outputs(own(gbt), [(50, self.k1_spk), (50, self.to_spk)])
+            return made['hex']
+        self.builder_block(stage, 'a coinbase with a post-quantum and a legacy output', mixed_coinbase, (ACCEPT,))
+        km.check(self.height() == MIXED_COINBASE_HEIGHT, 'the mixed-output coinbase block is in')
+        cb = v.tx_from_hex(made['hex'])
+        mixed_pq = (made['txid'], 0, cb.vout[0].nValue)
+        mixed_legacy = (made['txid'], 1, cb.vout[1].nValue)
+        # A registered scheme that is not active: below step 1 the coinbase is not examined.
+        self.builder_block(stage, 'an FN-DSA-512 coinbase (not active) below step 1',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (ACCEPT,))
         self.mine_to(STEP1 - 2)            # the next block is the last one before step 1
         print('   signing the post-quantum coinbase spends (pure-Python SLH-DSA) ...')
         pq_spend, pq_spend_id = self.k1_spend([k1_coins[0]])
@@ -440,10 +547,17 @@ class Mixed:
         legacy_spend = self.legacy_spend(legacy)
         other = self.legacy_coin(exclude={(legacy[0], legacy[1])})
         both_spend, _ = self.k1_spend([k1_coins[1]], extra=other)
+        mixed_pq_spend, mixed_pq_spend_id = self.k1_spend([mixed_pq])
+        mixed_legacy_spend = self.legacy_spend(mixed_legacy)
         self.coinbase_for(stage, legacy_address, 'p2pkh', 0)
         self.coinbase_for(stage, self.k_address, 'pq', 0)
+        self.coinbase_for(stage, falcon_address, 'pq (FN-DSA-512, not active)', 0)
         self.give_tx(stage, 'a mature post-quantum coinbase spent to a transparent output', pq_spend, (REFUSE, MUST_SHIELD))
         self.give_tx(stage, 'a mature legacy coinbase spent to a transparent output', legacy_spend, (REFUSE, MUST_SHIELD))
+        self.give_tx(stage, 'the post-quantum output of the mixed-output coinbase', mixed_pq_spend, (REFUSE, MUST_SHIELD))
+        self.give_tx(stage, 'the legacy output of the mixed-output coinbase', mixed_legacy_spend, (REFUSE, MUST_SHIELD))
+        self.builder_block(stage, 'a block that carries the legacy coinbase spend', own, (REFUSE, MUST_SHIELD),
+                           txs=[legacy_spend])
         for node in (y, k):
             result, error = node.call('getblocktemplate')
             self.rec.setdefault('getblocktemplate', []).append(
@@ -458,12 +572,17 @@ class Mixed:
         self.coinbase_for(stage, p2sh_address, 'p2sh', 1)
         self.coinbase_for(stage, self.k_address, 'pq', 1)
         self.coinbase_for(stage, sapling_address, 'sapling', 1)
+        self.coinbase_for(stage, falcon_address, 'pq (FN-DSA-512, not active)', 1)
         self.give_tx(stage, 'a mature legacy coinbase spent to a transparent output', legacy_spend, (REFUSE, MUST_SHIELD))
         self.give_tx(stage, 'a legacy and a post-quantum coinbase spent together to a transparent output', both_spend,
                      (REFUSE, MUST_SHIELD))
         self.give_tx(stage, 'the signed post-quantum coinbase spent to a transparent output', pq_spend, (ACCEPT,))
-        t = self.kogany_block(stage, 'a post-quantum coinbase, solved from koganyd\'s getblocktemplate, with the spend',
-                              [pq_spend_id])
+        self.reorg_across(stage, 'a reorg across step 1', pq_spend, pq_spend_id)
+        # The mixed-output coinbase, per output: the post-quantum one is exempt, the legacy one is not.
+        self.give_tx(stage, 'the post-quantum output of the mixed-output coinbase', mixed_pq_spend, (ACCEPT,))
+        self.give_tx(stage, 'the legacy output of the mixed-output coinbase', mixed_legacy_spend, (REFUSE, MUST_SHIELD))
+        t = self.kogany_block(stage, 'a post-quantum coinbase, solved from koganyd\'s getblocktemplate, with the spends',
+                              [pq_spend_id, mixed_pq_spend_id])
         self.rec.setdefault('getblocktemplate', []).append({'stage': stage, 'node': 'koganyd', 'pqcoinbase': t.get('pqcoinbase')})
         km.check(t.get('pqcoinbase') == {'step': 1, 'step1height': STEP1, 'step2height': STEP2}, 'koganyd\'s template says step 1: %r' % (t.get('pqcoinbase'),))
         gbt = y.ok('getblocktemplate')
@@ -477,6 +596,33 @@ class Mixed:
                            lambda gbt: b.ok('getcoinbasetemplatefor', sapling_address, {'previousblockhash': gbt['previousblockhash'], 'txids': []})['data'],
                            (ACCEPT,))
         self.builder_block(stage, 'a P2PK coinbase', lambda gbt: self.repaid(gbt['coinbasetxn']['data'], p2pk)[0], (ACCEPT,))
+        # Through a block: the spends the mempool refuses are refused inside a block too.
+        self.builder_block(stage, 'a block that carries the legacy coinbase spend', own, (REFUSE, MUST_SHIELD),
+                           txs=[legacy_spend])
+        self.builder_block(stage, 'a block that carries the legacy and post-quantum coinbase spend', own,
+                           (REFUSE, MUST_SHIELD), txs=[both_spend])
+        self.builder_block(stage, 'a block that carries the mixed-output coinbase\'s legacy output spend', own,
+                           (REFUSE, MUST_SHIELD), txs=[mixed_legacy_spend])
+        # A scheme that is not active: no coinbase value from step 1; a zero-value output is not examined.
+        self.builder_block(stage, 'an FN-DSA-512 coinbase (not active)',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (REFUSE, SCHEME_INACTIVE))
+        self.builder_block(stage, 'a coinbase with a post-quantum and an FN-DSA-512 output',
+                           lambda gbt: self.with_outputs(own(gbt), [(50, self.k1_spk), (50, falcon_spk)])[0],
+                           (REFUSE, SCHEME_INACTIVE))
+        self.builder_block(stage, 'a coinbase with a legacy and an FN-DSA-512 output',
+                           lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0],
+                           (REFUSE, SCHEME_INACTIVE))
+        made = {}
+
+        def grace_coinbase(gbt, made=made):
+            made['hex'], made['txid'] = self.with_outputs(own(gbt), [(100, self.k1_spk)], extra=[(0, falcon_spk)])
+            return made['hex']
+        self.builder_block(stage, 'a post-quantum coinbase with a zero-value FN-DSA-512 output', grace_coinbase, (ACCEPT,))
+        # That coinbase is exempt from forced shielding and one block old: maturity still binds it.
+        young = (made['txid'], 0, v.tx_from_hex(made['hex']).vout[0].nValue)
+        young_spend, _ = self.k1_spend([young])
+        self.give_tx(stage, 'an immature post-quantum coinbase spent to a transparent output', young_spend,
+                     (REFUSE, PREMATURE))
         self.mine_to(STEP2 - 2)
         self.give_tx(stage, 'a mature legacy coinbase spent to a transparent output (the last grace block)', legacy_spend,
                      (REFUSE, MUST_SHIELD))
@@ -490,6 +636,7 @@ class Mixed:
         self.coinbase_for(stage, legacy_address, 'p2pkh', 2)
         self.coinbase_for(stage, p2sh_address, 'p2sh', 2)
         self.coinbase_for(stage, sapling_address, 'sapling', 2)
+        self.coinbase_for(stage, falcon_address, 'pq (FN-DSA-512, not active)', 2)
         ref = lambda gbt: {'previousblockhash': gbt['previousblockhash'], 'txids': []}  # noqa: E731
         self.builder_block(stage, 'a legacy (P2PKH) coinbase',
                            lambda gbt: b.ok('getcoinbasetemplatefor', legacy_address, ref(gbt))['data'], (REFUSE, NOT_PQ))
@@ -499,25 +646,79 @@ class Mixed:
                            (REFUSE, NOT_PQ))
         self.builder_block(stage, 'a Sapling coinbase',
                            lambda gbt: b.ok('getcoinbasetemplatefor', sapling_address, ref(gbt))['data'], (REFUSE, SHIELDED_OUT))
+        # Shapes that are not the eligible one, a legacy output beside a post-quantum one, and a
+        # registered scheme that is not active.
+        key_hash = bytes(self.k1_spk)[1:33]
+        for label, script in [
+                ('a TX_PQPKH with an unregistered scheme (OP_3)', bytes([0x20]) + key_hash + bytes([0x53, 0xc2])),
+                ('a TX_PQPKH shape with a 31-byte hash', bytes([0x1f]) + key_hash[:31] + bytes([0x51, 0xc2])),
+                ('a TX_PQPKH with a trailing byte', bytes(self.k1_spk) + bytes([0x61])),
+                ('a TX_PQPKH pushed with PUSHDATA1', bytes([0x4c, 0x20]) + key_hash + bytes([0x51, 0xc2]))]:
+            self.builder_block(stage, label + ' in the coinbase',
+                               lambda gbt, script=script: self.repaid(own(gbt), script)[0], (REFUSE, NOT_PQ))
+        self.builder_block(stage, 'a coinbase with a post-quantum and a legacy output',
+                           lambda gbt: self.with_outputs(own(gbt), [(50, self.k1_spk), (50, self.to_spk)])[0],
+                           (REFUSE, NOT_PQ))
+        self.builder_block(stage, 'an FN-DSA-512 coinbase (not active)',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (REFUSE, SCHEME_INACTIVE))
+        # Two rules broken at once: both lines refuse; the reason each gives is recorded.
+        self.two_rules(stage, 'a coinbase with a legacy output, then an FN-DSA-512 output',
+                       lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0])
+        self.two_rules(stage, 'a coinbase with an FN-DSA-512 output, then a legacy output',
+                       lambda gbt: self.with_outputs(own(gbt), [(50, falcon_spk), (50, self.to_spk)])[0])
+        self.two_rules(stage, 'a Sapling coinbase with a legacy output added (its signature no longer holds)',
+                       lambda gbt: self.with_outputs(b.ok('getcoinbasetemplatefor', sapling_address, ref(gbt))['data'],
+                                                     [], extra=[(1, self.to_spk)])[0])
+        self.two_rules(stage, 'a legacy coinbase that pays one zatoshi too much',
+                       lambda gbt: self.with_outputs(own(gbt), [(100, self.to_spk)], extra=[(1, self.to_spk)])[0])
         km.check(self.height() == STEP2 - 1, 'nothing was accepted')
         for node in (y, k):
             result, error = node.call('getblocktemplate')
             self.rec.setdefault('getblocktemplate', []).append(
                 {'stage': stage, 'node': node.name, 'error': error, 'pqcoinbase': (result or {}).get('pqcoinbase')})
-        t = self.kogany_block(stage, 'a post-quantum coinbase, solved from koganyd\'s getblocktemplate')
-        km.check(t.get('pqcoinbase') == {'step': 2, 'step1height': STEP1, 'step2height': STEP2}, 'koganyd\'s template says step 2: %r' % (t.get('pqcoinbase'),))
-        km.check(self.height() == STEP2, 'the step 2 block is in')
-        self.builder_block(stage, 'a legacy (P2PKH) coinbase above the step 2 height',
-                           lambda gbt: b.ok('getcoinbasetemplatefor', legacy_address, ref(gbt))['data'], (REFUSE, NOT_PQ))
-        # The builder has no step 2: the block that spends a legacy coinbase to a transparent output is
-        # invalid under its rules, so it is left behind from here.
-        self.give_tx(stage, 'the old legacy coinbase spent to a transparent output', legacy_spend, (ACCEPT,))
+        # The next block is the step 2 block: the legacy coinbase mined long before is no longer under
+        # forced shielding, before that block exists. A reorg across the height takes the spend out of
+        # both mempools and puts it back.
         spent = v.tx_from_hex(legacy_spend)
         spent.rehash()
-        self.kogany_block(stage, 'a post-quantum coinbase from koganyd\'s template, with the legacy spend',
-                          ['%064x' % spent.sha256], builder=False)
-        mined = y.ok('getrawtransaction', '%064x' % spent.sha256, 1)
+        legacy_spend_id = '%064x' % spent.sha256
+        self.give_tx(stage, 'the old legacy coinbase spent to a transparent output (the next block is step 2)',
+                     legacy_spend, (ACCEPT,))
+        self.reorg_across(stage, 'a reorg across step 2', legacy_spend, legacy_spend_id)
+        # The builder has no step 2: the block that spends a legacy coinbase to a transparent output is
+        # invalid under its rules, so it is left behind from here and ycashd's template is the source.
+        t = self.kogany_block(stage, 'a post-quantum coinbase, solved from koganyd\'s getblocktemplate, with the legacy spend',
+                              [legacy_spend_id], builder=False)
+        km.check(t.get('pqcoinbase') == {'step': 2, 'step1height': STEP1, 'step2height': STEP2}, 'koganyd\'s template says step 2: %r' % (t.get('pqcoinbase'),))
+        km.check(self.height() == STEP2, 'the step 2 block is in')
+        mined = y.ok('getrawtransaction', legacy_spend_id, 1)
         km.check(mined.get('confirmations') == 1, 'the legacy coinbase spend is mined on ycashd')
+        self.builder_block(stage, 'a legacy (P2PKH) coinbase above the step 2 height',
+                           lambda gbt: self.repaid(own(gbt), self.to_spk)[0], (REFUSE, NOT_PQ), source=y)
+        self.builder_block(stage, 'an FN-DSA-512 coinbase (not active) above the step 2 height',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (REFUSE, SCHEME_INACTIVE), source=y)
+        # The legacy output of the mixed-output coinbase, released like every coinbase output.
+        spent = v.tx_from_hex(mixed_legacy_spend)
+        spent.rehash()
+        self.give_tx(stage, 'the legacy output of the mixed-output coinbase', mixed_legacy_spend, (ACCEPT,))
+        self.kogany_block(stage, 'a post-quantum coinbase from koganyd\'s template, with that spend',
+                          ['%064x' % spent.sha256], builder=False)
+        km.check(self.height() == FALCON - 1, 'the next block is at the Falcon height')
+        # From the Falcon height FN-DSA-512 is active: the coinbase and the call that builds it.
+        self.coinbase_for(stage, falcon_address, 'pq (FN-DSA-512, active)', 2)
+        self.builder_block(stage, 'an FN-DSA-512 coinbase at the Falcon height',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (ACCEPT,), source=y)
+        # A step 2 block from ycashd's own template and miner (its wallet's post-quantum address).
+        before = k.ok('getbestblockhash')
+        raw = y.ok('getblock', y.ok('generate', 1)[0], 0)
+        answer = self.give_block(raw, [k])['koganyd']
+        self.row(stage, 'block %d: built and mined by ycashd under step 2' % self.height(), (ACCEPT,),
+                 (ACCEPT, None, 'mined'), answer)
+        km.check(k.ok('getbestblockhash') != before, 'koganyd took ycashd\'s step 2 block')
+        self.builder_block(stage, 'a post-quantum coinbase with zero-value legacy and data outputs',
+                           lambda gbt: self.with_outputs(own(gbt), [(100, self.k1_spk)],
+                                                         extra=[(0, self.to_spk), (0, op_return)])[0],
+                           (ACCEPT,), source=y)
         self.coinbase_for(stage, self.k_address, 'pq', 2)
 
         tips = self.tips()
@@ -526,6 +727,56 @@ class Mixed:
         if tips['ycashd'] != tips['koganyd']:
             self.rec['disagreements'].append({'what': 'the tips', 'tips': tips})
         print('tips at %d: %s' % (self.rec['height'], json.dumps(tips, sort_keys=True)))
+        if not self.args.no_restart_guard:
+            self.restart_with_other_heights(tips)
+
+    def restart_with_other_heights(self, tips):
+        """The changed-heights guard (not a consensus rule): each node, restarted with a step 2 height
+        that differs at or below its tip, refuses to start and says so; with the old height it starts on
+        its tip. ycashd names -reindex, koganyd its state cache directory."""
+        stage = 'restart'
+        print('== %s' % stage)
+        a, pb, wd = self.args, self.args.port_base, self.workdir
+        other = STEP2 - 1
+
+        def stopped(node, proc):
+            try:
+                node.call('stop')
+            except Exception:  # noqa: BLE001 (the node closes the connection as it stops)
+                pass
+            proc.wait(120)
+
+        def refusal(proc, logs):
+            """(verdict, reason, text) of a start that must fail: the process ends and a log names the guard."""
+            try:
+                proc.wait(120)
+            except subprocess.TimeoutExpired:
+                r1.stop(proc)
+                return (ACCEPT, None, 'the node started')
+            for path in logs:
+                if os.path.exists(path):
+                    with open(path, errors='replace') as f:
+                        for line in f.read().splitlines():
+                            if HEIGHTS_CHANGED in line:
+                                return (REFUSE, HEIGHTS_CHANGED, line[line.index(HEIGHTS_CHANGED):])
+            return (REFUSE, 'exit %s' % proc.returncode, 'the node ended without naming the guard')
+
+        stopped(self.y, self.procs[0])
+        proc, _ = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, other)
+        cxx = refusal(proc, [os.path.join(wd, 'ycashd.out'), os.path.join(wd, 'ycashd', 'regtest', 'debug.log')])
+        stopped(self.k, self.procs[2])
+        proc = km.start_zakurad(a.koganyd, wd, kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address, other), False)
+        kog = refusal(proc, [os.path.join(wd, 'zakurad.out')])
+        self.row(stage, 'a start with step 2 at %d on a chain validated with %d' % (other, STEP2),
+                 (REFUSE, HEIGHTS_CHANGED), cxx, kog, compare='reason')
+        # The old heights: both start, on the tips they had.
+        self.procs[0], _ = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, STEP2)
+        r1.wait(lambda: self.y.ok('getbestblockhash') == tips['ycashd'], 'ycashd back on its tip')
+        self.procs[2] = km.start_zakurad(a.koganyd, wd, self.rec['koganyd_toml'], False)
+        km.wait_up(self.k, self.procs[2], 'koganyd')
+        r1.wait(lambda: self.k.ok('getbestblockhash') == tips['koganyd'], 'koganyd back on its tip')
+        back = [(ACCEPT, None, n.ok('getbestblockhash')) for n in (self.y, self.k)]
+        self.row(stage, 'a start with the old heights', (ACCEPT,), back[0], back[1])
 
 
 class Framework:
@@ -536,18 +787,21 @@ class Framework:
         sys.path.insert(0, qa_dir)
         from test_framework import pq, vault
         from test_framework.mininode import CBlock, CTransaction
-        self.pq, self.v, self.CBlock, self.CTransaction = pq, vault, CBlock, CTransaction
+        from test_framework.mininode import CTxOut
+        self.pq, self.v, self.CBlock, self.CTransaction, self.CTxOut = pq, vault, CBlock, CTransaction, CTxOut
 
 
-def regtest_pq_address():
-    """A regtest plain-YEC SLH-DSA address and its TX_PQPKH script, from the shared address vectors
-    (`testdata/yellowback/pq_address_vectors.json`). Nobody holds its key."""
+def regtest_pq_address(scheme=1):
+    """A regtest plain-YEC address of `scheme` (1 SLH-DSA-SHA2-128s, 2 FN-DSA-512) and its TX_PQPKH
+    script, from the shared address vectors (`testdata/yellowback/pq_address_vectors.json`). Nobody
+    holds its key."""
     path = os.path.join(HERE, '..', '..', '..', 'testdata', 'yellowback', 'pq_address_vectors.json')
     with open(path, encoding='utf8') as f:
         for vector in json.load(f)['valid']:
-            if (vector['network'], vector['coin'], vector['scheme']) == ('regtest', 'yec', 1) and int(vector['keyhash'], 16):
-                return vector['address'], bytes([0x20]) + bytes.fromhex(vector['keyhash']) + bytes([0x51, 0xc2])
-    raise km.Failure('no regtest SLH-DSA address in the shared vectors')
+            if (vector['network'], vector['coin'], vector['scheme']) == ('regtest', 'yec', scheme) and int(vector['keyhash'], 16):
+                return (vector['address'],
+                        bytes([0x20]) + bytes.fromhex(vector['keyhash']) + bytes([0x50 + scheme, 0xc2]))
+    raise km.Failure('no regtest address of scheme %d in the shared vectors' % scheme)
 
 
 def main(argv=None):
@@ -559,6 +813,8 @@ def main(argv=None):
     ap.add_argument('--port-base', type=int, default=36200)
     ap.add_argument('--record')
     ap.add_argument('--sign-processes', type=int, default=2)
+    ap.add_argument('--no-restart-guard', action='store_true',
+                    help='leave the restart leg out (a ycashd without the changed-heights guard)')
     args = ap.parse_args(argv)
     run = Mixed(args, Framework(os.path.abspath(args.ycash6_qa)))
     failure = None
