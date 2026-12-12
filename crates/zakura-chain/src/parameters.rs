@@ -33,6 +33,8 @@ pub use transaction::*;
 pub use constants::MAX_NON_FINALIZED_CHAIN_FORKS;
 
 #[cfg(test)]
+mod pq_coinbase_tests;
+#[cfg(test)]
 mod pqready_tests;
 #[cfg(test)]
 mod tests;
