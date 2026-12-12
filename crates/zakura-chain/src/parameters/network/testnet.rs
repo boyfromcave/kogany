@@ -1997,7 +1997,8 @@ pub struct RegtestParameters {
     pub yugen_test_value_cap: Option<Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>>,
     /// kogany, Regtest only: turns the forced-shielding rule for coinbase outputs on, as
     /// ycashd's `-regtestshieldcoinbase` (`fCoinbaseMustBeShielded`). Off by default: Regtest
-    /// lets a transaction with transparent outputs spend a coinbase output.
+    /// lets a transaction with transparent outputs spend a coinbase output. Read in a `ycash`
+    /// build only: a Zcash build's Regtest is upstream's, whatever this says.
     pub shield_coinbase: bool,
 }
 
@@ -2139,6 +2140,8 @@ impl Parameters {
             shield_coinbase,
         }: RegtestParameters,
     ) -> Result<Self, ParametersBuilderError> {
+        // kogany: the switch is a Ycash one (ycashd's -regtestshieldcoinbase).
+        let shield_coinbase = cfg!(feature = "ycash") && shield_coinbase;
         let mut parameters = Self::build()
             .with_genesis_hash(REGTEST_GENESIS_HASH)?
             // This value is chosen to match zcashd, see: <https://github.com/zcash/zcash/blob/master/src/chainparams.cpp#L654>

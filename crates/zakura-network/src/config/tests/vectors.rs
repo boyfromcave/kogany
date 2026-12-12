@@ -2073,3 +2073,24 @@ fn regtest_yugen_test_value_cap_parses_and_is_regtest_only() {
         "{elsewhere}"
     );
 }
+
+/// kogany: `regtest_shield_coinbase` is ycashd's `-regtestshieldcoinbase`. A Zcash build
+/// (feature `ycash` off) has no such setting and refuses the key instead of ignoring it.
+#[cfg(not(feature = "ycash"))]
+#[test]
+fn regtest_shield_coinbase_is_refused_in_a_zcash_build() {
+    let _init_guard = zakura_test::init();
+
+    for value in ["true", "false"] {
+        let error = toml::from_str::<Config>(&format!(
+            "network = \"Regtest\"\n\n[testnet_parameters]\nregtest_shield_coinbase = {value}\n"
+        ))
+        .expect_err("the key is refused");
+        assert!(
+            error.to_string().contains(
+                "regtest_shield_coinbase is a Ycash setting: this build does not read it"
+            ),
+            "{error}"
+        );
+    }
+}

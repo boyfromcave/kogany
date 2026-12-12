@@ -1031,7 +1031,7 @@ struct DTestnetParameters {
     /// kogany, Regtest only: `true` turns the forced-shielding rule for coinbase outputs on
     /// (ycashd `-regtestshieldcoinbase`): a transaction with a transparent output cannot spend
     /// a coinbase output, as on Mainnet and Testnet. Off by default. Refused on any other
-    /// network, where the rule is always on.
+    /// network, where the rule is always on, and in a Zcash build (feature `ycash` off).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     regtest_shield_coinbase: Option<bool>,
     /// The Regtest form's `params` table. Read here so `network` needs no buffering, and
@@ -1769,6 +1769,13 @@ where
         regtest_shield_coinbase,
         ..
     } = params;
+
+    // kogany: the switch is ycashd's; a Zcash build has no such setting.
+    if regtest_shield_coinbase.is_some() && !cfg!(feature = "ycash") {
+        return Err(de::Error::custom(
+            "regtest_shield_coinbase is a Ycash setting: this build does not read it",
+        ));
+    }
 
     // kogany, TEST ONLY: ycashd's regtest-only -yugentestvaluecap, with its start-up refusal.
     let yugen_test_value_cap = yugen_test_value_cap
