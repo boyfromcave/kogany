@@ -588,6 +588,120 @@ async fn kogany_regtest_vault_activation() -> Result<()> {
     node.kill()
 }
 
+/// The PQREADY branch ID (ycash6 `NetworkUpgradeInfo[UPGRADE_PQREADY]`, ASCII "PQR1").
+const PQREADY_BRANCH_ID_HEX: &str = "50515231";
+
+/// PQREADY at [`VAULT_HEIGHT`] and Vault one block later, on a running koganyd: the PQREADY
+/// epoch is ONE block long. The node mines the activation block of each (the block template's
+/// chain history commitment is over the previous epoch's tree, a one-leaf PQREADY tree for the
+/// Vault activation block), validates them, lists both upgrades, undoes and redoes the two
+/// activation blocks, and restarts on the same tip.
+#[tokio::test(flavor = "multi_thread")]
+async fn kogany_regtest_pqready_one_block_epoch_then_vault() -> Result<()> {
+    let _init_guard = zakura_test::init();
+    let (pqready, vault) = (VAULT_HEIGHT, VAULT_HEIGHT + 1);
+    let net = Network::new_regtest(
+        ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            ycash: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            pqready: Some(pqready),
+            vault: Some(vault),
+            ..Default::default()
+        }
+        .into(),
+    );
+    let node = Node::start(&net).await?;
+
+    node.generate(pqready - 2).await?;
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(
+        upgrade_status(&info, PQREADY_BRANCH_ID_HEX)?,
+        (u64::from(pqready), "pending".to_owned())
+    );
+    assert_eq!(info["upgrades"][PQREADY_BRANCH_ID_HEX]["name"], "PQReady");
+    assert_eq!(
+        upgrade_status(&info, VAULT_BRANCH_ID_HEX)?,
+        (u64::from(vault), "pending".to_owned())
+    );
+    assert_eq!(info["consensus"]["chaintip"], "19bd2d2f");
+    assert_eq!(info["consensus"]["nextblock"], "19bd2d2f");
+
+    // The block below PQREADY: the next block is the PQREADY activation block.
+    node.generate(1).await?;
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["chaintip"], "19bd2d2f");
+    assert_eq!(info["consensus"]["nextblock"], PQREADY_BRANCH_ID_HEX);
+
+    // The PQREADY activation block, the only block of its epoch.
+    let pqready_block = node
+        .generate(1)
+        .await?
+        .pop()
+        .ok_or_else(|| eyre!("one hash"))?;
+    assert_eq!(node.height().await?, pqready);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(
+        upgrade_status(&info, PQREADY_BRANCH_ID_HEX)?,
+        (u64::from(pqready), "active".to_owned())
+    );
+    assert_eq!(
+        upgrade_status(&info, VAULT_BRANCH_ID_HEX)?,
+        (u64::from(vault), "pending".to_owned())
+    );
+    assert_eq!(info["consensus"]["chaintip"], PQREADY_BRANCH_ID_HEX);
+    assert_eq!(info["consensus"]["nextblock"], VAULT_BRANCH_ID_HEX);
+
+    // The Vault activation block: its commitment is the root of the one-leaf PQREADY tree.
+    node.generate(1).await?;
+    assert_eq!(node.height().await?, vault);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(
+        upgrade_status(&info, VAULT_BRANCH_ID_HEX)?,
+        (u64::from(vault), "active".to_owned())
+    );
+    assert_eq!(info["consensus"]["chaintip"], VAULT_BRANCH_ID_HEX);
+    assert_eq!(info["consensus"]["nextblock"], VAULT_BRANCH_ID_HEX);
+    let vault_info = node.vault_info().await?;
+    assert_eq!(vault_info["branchid"], VAULT_BRANCH_ID_HEX);
+
+    // The Vault epoch keeps growing.
+    node.generate(3).await?;
+    assert_eq!(node.height().await?, vault + 3);
+    let tip = node.best_hash().await?;
+
+    // Undo both activation blocks and redo them: the same chain is validated again.
+    let parent = node
+        .block(&pqready_block)
+        .await?
+        .header
+        .previous_block_hash
+        .to_string();
+    node.ok("invalidateblock", &format!(r#"["{pqready_block}"]"#))
+        .await?;
+    wait_for(&node, |h| h == parent).await?;
+    assert_eq!(node.height().await?, pqready - 1);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["nextblock"], PQREADY_BRANCH_ID_HEX);
+    node.ok("reconsiderblock", &format!(r#"["{pqready_block}"]"#))
+        .await?;
+    wait_for(&node, |h| h == tip).await?;
+    assert_eq!(node.height().await?, vault + 3);
+
+    // A restart restores the tip, and the node mines on it.
+    let node = node.restart().await?;
+    assert_eq!(node.best_hash().await?, tip);
+    node.generate(2).await?;
+    assert_eq!(node.height().await?, vault + 5);
+    let info = node.ok("getblockchaininfo", "[]").await?;
+    assert_eq!(info["consensus"]["chaintip"], VAULT_BRANCH_ID_HEX);
+
+    node.kill()
+}
+
 /// The vault lifecycle on a running koganyd: set, members, lock, set-signed UNLOCK, undo by
 /// `invalidateblock`, redo by `reconsiderblock`, restart.
 #[tokio::test(flavor = "multi_thread")]

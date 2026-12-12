@@ -99,6 +99,15 @@ fn pqready_sits_between_shadow_and_vault() {
         PQREADY_BRANCH_ID,
         "the common fork and kogany agree on the id"
     );
+    // getblockchaininfo's `upgrades[..].name` and the config key: ycashd's name.
+    assert_eq!(
+        serde_json::to_value(PqReady).expect("serializes"),
+        serde_json::json!("PQReady")
+    );
+    let configured: ConfiguredActivationHeights =
+        serde_json::from_value(serde_json::json!({ "PQReady": 7, "Vault": 9 }))
+            .expect("the config keys parse");
+    assert_eq!((configured.pqready, configured.vault), (Some(7), Some(9)));
 }
 
 /// No built-in network has a PQREADY key. Mainnet and the networks without Vault have no
