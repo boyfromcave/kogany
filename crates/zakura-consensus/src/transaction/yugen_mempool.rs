@@ -154,13 +154,14 @@ pub fn fits_template_budget(size: u64, proof_bytes: u64, run: u64) -> bool {
 }
 
 /// Does every script of the bundle's payee table pass `pred` (ycashd `TxRunScriptsAll(tx,
-/// pred)`)? `true` for a transaction that is no bundle; `false` for a bundle that does not
-/// decode.
+/// pred)`)? `true` for a transaction that is no bundle, and, as on ycashd, for a bundle whose
+/// payee table cannot be read: that bundle is another rule's to refuse, with that rule's
+/// reason and score, not this policy's.
 fn payees_all(tx: &UnminedTx, pred: impl Fn(&zakura_chain::transparent::Script) -> bool) -> bool {
     let Some(field) = tx.transaction().yugen().filter(|f| f.is_bundle()) else {
         return true;
     };
-    kogany_yugen::bundle::decode(&field.transfer).is_ok_and(|bundle| {
+    kogany_yugen::bundle::decode(&field.transfer).map_or(true, |bundle| {
         bundle
             .tree
             .payees()
