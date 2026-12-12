@@ -390,6 +390,54 @@ mod tests {
         ));
     }
 
+    /// The previous epoch around PQREADY and Vault (ycashd `PrevEpochBranchId`): with separate
+    /// heights Vault's previous epoch is PQREADY and PQREADY's is Canopy; at one height PQREADY
+    /// never was an epoch and Vault's previous epoch is Canopy.
+    #[test]
+    fn previous_epoch_across_pqready_and_vault() {
+        use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+
+        let regtest = |pqready: Option<u32>, vault: u32| {
+            Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+                pqready,
+                vault: Some(vault),
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
+                ..Default::default()
+            }))
+        };
+        for gap in [1, 10] {
+            let network = regtest(Some(20), 20 + gap);
+            // Canopy activates at height 1 on Genesis, which has no branch ID.
+            assert_eq!(previous_epoch(&network, Height(19)), None);
+            for height in 20..20 + gap {
+                assert_eq!(
+                    previous_epoch(&network, Height(height)),
+                    Some(NetworkUpgrade::Canopy),
+                    "gap {gap} height {height}"
+                );
+            }
+            for height in [20 + gap, 20 + gap + 1, 1_000] {
+                assert_eq!(
+                    previous_epoch(&network, Height(height)),
+                    Some(NetworkUpgrade::PqReady),
+                    "gap {gap} height {height}"
+                );
+            }
+        }
+        for network in [regtest(Some(20), 20), regtest(None, 20)] {
+            for height in [20, 21, 1_000] {
+                assert_eq!(
+                    previous_epoch(&network, Height(height)),
+                    Some(NetworkUpgrade::Canopy)
+                );
+            }
+        }
+    }
+
     #[test]
     fn shadow_epoch_previous_is_canopy() {
         let height = zakura_chain::parameters::ycash::SHADOW_ACTIVATION_HEIGHT;

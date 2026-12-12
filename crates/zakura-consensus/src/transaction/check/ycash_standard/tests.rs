@@ -2,7 +2,7 @@
 //! (kogany W6-a). The relay policy of the vault primitive and the post-quantum outputs: the V
 //! and I templates are standard from Vault, a `YV` act may carry up to 1,200 bytes from Vault,
 //! a template input's scriptSig is checked for its exact shape, TX_PQPKH is standard from
-//! Vault and scheme 2 only from Falcon, PQ inputs may carry up to 9,000 bytes of scriptSig, PQ
+//! PQREADY (Vault's height where a network names only Vault) and scheme 2 only from Falcon, PQ inputs may carry up to 9,000 bytes of scriptSig, PQ
 //! dust prices the real spend, and the set-state classification of a template input's error.
 //!
 //! The C++ `Key(seed)` derives a secp256k1 key; nothing here verifies a signature, so a
@@ -387,6 +387,107 @@ fn pqpkh_standard_from_activation_and_falcon_gate() {
         }
         assert!(!zakura_script::is_pq_falcon_active(&falcon, Height(9)));
     }
+}
+
+/// Regtest with PQREADY at height 10 and Vault `gap` blocks later (no Vault for `None`).
+fn regtest_pqready(gap: Option<u32>) -> Network {
+    Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        pqready: Some(VAULT),
+        vault: gap.map(|gap| VAULT + gap),
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        ..Default::default()
+    }))
+}
+
+/// Between PQREADY and Vault: TX_PQPKH and TX_PQCHANNEL outputs and the 9,000-byte scriptSig
+/// are standard; the V and I templates and a relayable act are not, until Vault.
+#[test]
+fn pq_kinds_standard_from_pqready_vault_kinds_from_vault() {
+    let vp = params1();
+    let slh = pqpkh(PQ_SCHEME_SLH_DSA_SHA2_128S, u256(0xab));
+    let channel = kogany_yellowback::codecs::script::pq_channel_script(
+        &kogany_yellowback::codecs::script::PqChannelParams {
+            client: PqOwner {
+                scheme: PQ_SCHEME_SLH_DSA_SHA2_128S,
+                hash: u256(0xcd),
+            },
+            server: {
+                // The generator point: a compressed key on the curve.
+                let mut k = [0u8; 33];
+                k.copy_from_slice(
+                    &hex::decode(
+                        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+                    )
+                    .expect("valid hex"),
+                );
+                PubKeyBytes(k)
+            },
+            refund_height: 500,
+        },
+    )
+    .expect("a valid channel");
+    assert_eq!(
+        solver(&transparent::Script::new(&channel))
+            .expect("a channel")
+            .as_str(),
+        "pqchannel"
+    );
+    let act = act_script(3);
+    let big_sig = pq_args(PQ_SCHEME_SLH_DSA_SHA2_128S, None, 0);
+    let big_spend = tx(vec![(u256(0x61), big_sig)], vec![(1000, p2pkh(4))]);
+
+    for gap in [1, 10] {
+        let network = regtest_pqready(Some(gap));
+        let vault = VAULT + gap;
+        for spk in [slh.clone(), channel.clone()] {
+            let t = tx_out(vec![(100_000, spk)]);
+            assert_eq!(reason(std_tx(&t, &network, VAULT - 1)), "scriptpubkey");
+            for height in VAULT..=vault {
+                assert_eq!(reason(std_tx(&t, &network, height)), "", "gap {gap}");
+            }
+        }
+        assert_eq!(
+            reason(std_tx(&big_spend, &network, VAULT - 1)),
+            "scriptsig-size"
+        );
+        assert_eq!(reason(std_tx(&big_spend, &network, VAULT)), "");
+
+        for spk in [vault_script(&vp), intent_script(&vp)] {
+            let t = tx_out(vec![(100_000, spk)]);
+            for height in (VAULT - 1)..vault {
+                assert_eq!(
+                    reason(std_tx(&t, &network, height)),
+                    "scriptpubkey",
+                    "gap {gap} height {height}"
+                );
+            }
+            assert_eq!(reason(std_tx(&t, &network, vault)), "");
+        }
+        let t = tx_out(vec![(0, act.clone())]);
+        for height in (VAULT - 1)..vault {
+            assert_eq!(reason(std_tx(&t, &network, height)), "scriptpubkey");
+        }
+        assert_eq!(reason(std_tx(&t, &network, vault)), "");
+    }
+
+    // PQREADY alone: the post-quantum kinds from it, the vault kinds never.
+    let alone = regtest_pqready(None);
+    assert_eq!(
+        reason(std_tx(&tx_out(vec![(100_000, slh)]), &alone, VAULT)),
+        ""
+    );
+    assert_eq!(
+        reason(std_tx(
+            &tx_out(vec![(100_000, vault_script(&vp))]),
+            &alone,
+            VAULT + 1_000
+        )),
+        "scriptpubkey"
+    );
 }
 
 #[test]

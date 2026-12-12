@@ -1142,6 +1142,7 @@ mod tests {
             .expect("mainnet genesis vector hash parses")
             .with_activation_heights(ConfiguredActivationHeights {
                 ycash: None,
+                pqready: None,
                 vault: None,
                 yugen: None,
                 pq_falcon: None,

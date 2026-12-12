@@ -4767,6 +4767,7 @@ fn configured_network_with_nu7(nu7: Option<Height>) -> Network {
         .with_activation_heights(ConfiguredActivationHeights {
             shadow: None,
             ycash: None,
+            pqready: None,
             vault: None,
             yugen: None,
             pq_falcon: None,
