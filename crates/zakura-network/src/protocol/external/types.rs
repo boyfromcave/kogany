@@ -117,6 +117,9 @@ impl Version {
             (Testnet(_), Canopy) => 170_012,
             (Mainnet, Canopy) => 170_013,
             (_, Shadow) => 270_013,
+            // PQREADY: Vault's version until ycashd fixes `UPGRADE_PQREADY.nProtocolVersion`
+            // (no peer cut-off of its own). Only a network that schedules PQREADY reaches it.
+            (_, PqReady) => 270_200,
             // ycashd's `UPGRADE_VAULT.nProtocolVersion` on every network
             // (`ycash6 src/chainparams.cpp:154,463,766`). Only a network that schedules Vault
             // reaches it; W1-Y5 owns the rest of this table.

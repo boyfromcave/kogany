@@ -68,6 +68,18 @@ pub enum ParametersBuilderError {
     #[non_exhaustive]
     VaultWithNu5OrLater,
 
+    #[error("The PQREADY upgrade requires Sapling active at or below its height (quantum spec R-A3: OP_CHECKPQSIG is defined for v4 transactions only)")]
+    #[non_exhaustive]
+    PqReadyWithoutSapling,
+
+    #[error("NU5..NU6.2 cannot be scheduled together with the PQREADY upgrade (quantum spec R-A3; this node builds V1 history-tree leaves in the PQREADY epoch)")]
+    #[non_exhaustive]
+    PqReadyWithNu5OrLater,
+
+    #[error("The Vault upgrade requires PQREADY active at or below its height (vault owners are post-quantum keys)")]
+    #[non_exhaustive]
+    VaultWithoutPqReady,
+
     #[error("the Yugen network upgrade can only be scheduled in a `yugen` build")]
     #[non_exhaustive]
     YugenUpgradeNeedsYugenBuild,

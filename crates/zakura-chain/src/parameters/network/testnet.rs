@@ -193,6 +193,7 @@ impl From<&BTreeMap<Height, NetworkUpgrade>> for ConfiguredActivationHeights {
                 NetworkUpgrade::Heartwood => &mut configured_activation_heights.heartwood,
                 NetworkUpgrade::Canopy => &mut configured_activation_heights.canopy,
                 NetworkUpgrade::Shadow => &mut configured_activation_heights.shadow,
+                NetworkUpgrade::PqReady => &mut configured_activation_heights.pqready,
                 NetworkUpgrade::Vault => &mut configured_activation_heights.vault,
                 NetworkUpgrade::Yugen => &mut configured_activation_heights.yugen,
                 NetworkUpgrade::Nu5 => &mut configured_activation_heights.nu5,
@@ -214,6 +215,9 @@ impl From<&BTreeMap<Height, NetworkUpgrade>> for ConfiguredActivationHeights {
         if configured_activation_heights.vault.is_none() {
             configured_activation_heights.vault = configured_activation_heights.yugen;
         }
+        // kogany: a PQREADY collapsed into Vault's height is not written back as a key: it is
+        // read as active there through `Network::pqready_activation_height`, and a second key at
+        // one height would fail the overlay's uniqueness check below.
 
         configured_activation_heights
     }
@@ -584,6 +588,39 @@ fn check_vault_schedule(
     Ok(())
 }
 
+/// kogany: the PQREADY upgrade's schedule refusals, ycashd's start-up check for
+/// `UPGRADE_PQREADY`.
+///
+/// PQREADY carries what Vault's two refusals protect: `OP_CHECKPQSIG` is defined over the
+/// ZIP-243 sighash of v4 transactions, and the epoch's history-tree leaves are V1. So with
+/// PQREADY scheduled, Sapling must be active at or below it and no upgrade from NU5 on may be
+/// scheduled. And Vault needs PQREADY at or below its height (vault owners are post-quantum
+/// keys): a PQREADY above Vault is refused. A Vault with no PQREADY height is not refused here:
+/// PQREADY is then collapsed into Vault at the same height
+/// ([`Network::pqready_activation_height`](crate::parameters::Network::pqready_activation_height)),
+/// which is what a configured network that names only Vault means.
+fn check_pqready_schedule(
+    pqready: Option<u32>,
+    vault: Option<u32>,
+    sapling_to_canopy: &[Option<u32>],
+    nu5_and_later: &[Option<u32>],
+) -> Result<(), ParametersBuilderError> {
+    let Some(pqready) = pqready else {
+        return Ok(());
+    };
+    let sapling = sapling_to_canopy.iter().find_map(|&height| height);
+    if !sapling.is_some_and(|sapling| sapling <= pqready) {
+        return Err(ParametersBuilderError::PqReadyWithoutSapling);
+    }
+    if nu5_and_later.iter().any(Option::is_some) {
+        return Err(ParametersBuilderError::PqReadyWithNu5OrLater);
+    }
+    if vault.is_some_and(|vault| vault < pqready) {
+        return Err(ParametersBuilderError::VaultWithoutPqReady);
+    }
+    Ok(())
+}
+
 /// kogany (Yugen M5 Y2): Yugen's anchor grid (yugen-spec 0.5.1 section 2, ycash6
 /// `yugen::ANCHOR_GRID`); the activation height must lie on it.
 const YUGEN_ANCHOR_GRID: u32 = 16;
@@ -639,6 +676,11 @@ pub struct ConfiguredActivationHeights {
     /// Only testnet-yb-slow and testnet-legacy set it. The branch id is per network, not this height.
     #[serde(rename = "Shadow", default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<u32>,
+    /// Activation height for the Ycash `PQREADY` network upgrade (branch ID `0x50515231`,
+    /// ycashd's `-nuparams=50515231:<h>`). Default `None`: Regtest never back-fills it. Where
+    /// Vault is configured and this is not, PQREADY is active from Vault's height.
+    #[serde(rename = "PQReady", default, skip_serializing_if = "Option::is_none")]
+    pub pqready: Option<u32>,
     /// Activation height for the Ycash `Vault` network upgrade (branch ID `0x6d5b7a31`, ycashd's
     /// `-nuparams=6d5b7a31:<h>`). Default `None`: Regtest never back-fills it.
     #[serde(rename = "Vault", default, skip_serializing_if = "Option::is_none")]
@@ -650,7 +692,7 @@ pub struct ConfiguredActivationHeights {
     pub yugen: Option<u32>,
     /// kogany: the post-quantum Falcon height (ycashd `-pqfalconheight=<h>`, `-pqfalcon=1` = 0;
     /// ycash6 `Consensus::Params::pqFalconHeight`), from which `OP_CHECKPQSIG` admits scheme 0x02
-    /// (FN-DSA-512) where Vault is active. Not a network upgrade: no branch ID, no place in the
+    /// (FN-DSA-512) where PQREADY is active. Not a network upgrade: no branch ID, no place in the
     /// upgrade order, and 0 is a valid value. The toml key is the harness's
     /// (`activation_heights.pq_falcon_height`). `None` keeps the network's default: 0 on a
     /// configured Testnet (a `ycash` build), never on Regtest. Only a `ycash` build accepts one.
@@ -697,6 +739,7 @@ impl ConfiguredActivationHeights {
             heartwood,
             canopy,
             shadow,
+            pqready,
             vault,
             yugen,
             pq_falcon,
@@ -711,23 +754,26 @@ impl ConfiguredActivationHeights {
         } = self;
 
         #[cfg(not(feature = "ycash"))]
-        let (overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen) = {
+        let (overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, pqready, vault, yugen) = {
             let overwinter = overwinter.or(before_overwinter).or(Some(1));
             let sapling = sapling.or(overwinter);
             let blossom = blossom.or(sapling);
             let heartwood = heartwood.or(blossom);
             let canopy = canopy.or(heartwood);
             (
-                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen,
+                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, pqready, vault,
+                yugen,
             )
         };
 
         // kogany (Y13, KY-34, lead architect 2026-11-29): ycash6's regtest rule (`init.cpp`
         // after `-nuparams`). With at least one height configured, every unset upgrade takes the
-        // height of the next upgrade above it, walking down from the last; Vault, Shadow and
-        // Yugen are filled the same way but never lend their height to the upgrades below them
-        // (Vault activates without NU5 .. NU6.2, Yugen needs an explicit Vault). ycash6's order
-        // is Canopy, NU5, NU6, NU6.1, NU6.2, Shadow, Vault, Yugen, ZFuture; kogany's NU6.3 and NU7
+        // height of the next upgrade above it, walking down from the last; PQREADY, Vault, Shadow
+        // and Yugen are filled the same way but never lend their height to the upgrades below them
+        // (Vault activates without NU5 .. NU6.2, Yugen needs an explicit Vault; a Vault without a
+        // PQREADY height reads PQREADY as active from Vault's height, with no key of its own).
+        // ycash6's order is Canopy, NU5, NU6, NU6.1, NU6.2, Shadow, PQREADY, Vault, Yugen,
+        // ZFuture; kogany's NU6.3 and NU7
         // sit above NU6.2. A list ycash6 cannot express (nothing configured, or a Zcash-only
         // upgrade: NU6.3, NU7, ZFuture, BeforeOverwinter) keeps Zakura's rule (Overwinter at 1,
         // then each of Sapling .. Canopy from the one below); with nothing configured ycash6
@@ -742,6 +788,7 @@ impl ConfiguredActivationHeights {
             mut heartwood,
             mut canopy,
             mut shadow,
+            mut pqready,
             mut vault,
             mut yugen,
             mut nu5,
@@ -751,8 +798,8 @@ impl ConfiguredActivationHeights {
             mut nu6_3,
             mut nu7,
         ) = (
-            overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen, nu5, nu6,
-            nu6_1, nu6_2, nu6_3, nu7,
+            overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, pqready, vault, yugen,
+            nu5, nu6, nu6_1, nu6_2, nu6_3, nu7,
         );
         #[cfg(all(feature = "ycash", zcash_unstable = "zfuture"))]
         let mut zfuture = zfuture;
@@ -761,8 +808,8 @@ impl ConfiguredActivationHeights {
             // A list ycash6's `-nuparams` can express: at least one of its upgrades, none of
             // kogany's Zcash-only ones (NU6.3, NU7, ZFuture, BeforeOverwinter).
             let ycash6_list = [
-                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, vault, yugen, nu5,
-                nu6, nu6_1, nu6_2,
+                overwinter, sapling, ycash, blossom, heartwood, canopy, shadow, pqready, vault,
+                yugen, nu5, nu6, nu6_1, nu6_2,
             ]
             .iter()
             .any(Option::is_some);
@@ -782,6 +829,7 @@ impl ConfiguredActivationHeights {
                     (&mut zfuture, true),
                     (&mut yugen, false),
                     (&mut vault, false),
+                    (&mut pqready, false),
                     (&mut shadow, false),
                     (&mut nu7, true),
                     (&mut nu6_3, true),
@@ -823,6 +871,7 @@ impl ConfiguredActivationHeights {
             heartwood,
             canopy,
             shadow,
+            pqready,
             vault,
             yugen,
             pq_falcon,
@@ -848,6 +897,7 @@ impl ConfiguredActivationHeights {
             self.heartwood,
             self.canopy,
             self.shadow,
+            self.pqready,
             self.vault,
             self.yugen,
             self.nu5,
@@ -875,6 +925,7 @@ impl ConfiguredActivationHeights {
             heartwood: self.heartwood.or(base.heartwood),
             canopy: self.canopy.or(base.canopy),
             shadow: self.shadow.or(base.shadow),
+            pqready: self.pqready.or(base.pqready),
             vault: self.vault.or(base.vault),
             yugen: self.yugen.or(base.yugen),
             pq_falcon: self.pq_falcon.or(base.pq_falcon),
@@ -1155,6 +1206,7 @@ impl ParametersBuilder {
             heartwood,
             canopy,
             shadow,
+            pqready,
             vault,
             yugen,
             pq_falcon,
@@ -1196,6 +1248,23 @@ impl ParametersBuilder {
         // collapsed away.
         check_yugen_schedule(yugen, vault)?;
 
+        // kogany: PQREADY's start-up refusals, before any upgrade can be collapsed away.
+        check_pqready_schedule(
+            pqready,
+            vault,
+            &[sapling, ycash, blossom, heartwood, canopy],
+            &[
+                nu5,
+                nu6,
+                nu6_1,
+                nu6_2,
+                nu6_3,
+                nu7,
+                #[cfg(zcash_unstable = "zfuture")]
+                zfuture,
+            ],
+        )?;
+
         // kogany: Vault's start-up refusals (U-26), before any upgrade can be collapsed away.
         check_vault_schedule(
             vault,
@@ -1227,6 +1296,7 @@ impl ParametersBuilder {
                 .chain(heartwood.into_iter().map(|h| (h, Heartwood)))
                 .chain(canopy.into_iter().map(|h| (h, Canopy)))
                 .chain(shadow.into_iter().map(|h| (h, Shadow)))
+                .chain(pqready.into_iter().map(|h| (h, PqReady)))
                 .chain(vault.into_iter().map(|h| (h, Vault)))
                 .chain(yugen.into_iter().map(|h| (h, Yugen)))
                 .chain(nu5.into_iter().map(|h| (h, Nu5)))

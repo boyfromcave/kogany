@@ -78,6 +78,10 @@ pub mod testnet {
     pub const HEARTWOOD: Height = Height(510_252);
     /// The block height at which `Canopy` activates on the Ycash testnet.
     pub const CANOPY: Height = Height(510_254);
+    /// PQREADY has no key of its own on the `fast` profile: it is collapsed into Vault at
+    /// [`VAULT_FAST`], the recorded height (a lower one would restart the history tree and
+    /// change the branch id of blocks already mined).
+    ///
     /// The block height at which `Vault` activates on the `fast` testnet profile only
     /// (`CTestNetFastParams`, `ycash6 src/chainparams.cpp:640`; H_V, a placeholder until the
     /// testnet's launch ceremony fixes it). The `slow` profile has none until its first rc.
@@ -224,6 +228,8 @@ pub const MAINNET_GENESIS_HASH: &str =
 
 /// testnet-yb-slow shadow branch id (`SLOW_SHADOW_BRANCH_ID`).
 pub const SLOW_SHADOW_BRANCH_ID: u32 = 0x57a2_4d5d;
+/// testnet-yb-slow PQREADY branch id (`SLOW_PQREADY_BRANCH_ID`).
+pub const SLOW_PQREADY_BRANCH_ID: u32 = 0xca64_035f;
 /// testnet-yb-slow Vault branch id (`SLOW_VAULT_BRANCH_ID`).
 pub const SLOW_VAULT_BRANCH_ID: u32 = 0xe1f1_cc08;
 /// testnet-legacy shadow branch id (`LEGACY_SHADOW_BRANCH_ID`).
@@ -250,6 +256,7 @@ pub fn profile_branch_id(
     if magic == magics::TESTNET_SLOW {
         return match upgrade {
             Shadow => Some(super::ConsensusBranchId(SLOW_SHADOW_BRANCH_ID)),
+            PqReady => Some(super::ConsensusBranchId(SLOW_PQREADY_BRANCH_ID)),
             Vault => Some(super::ConsensusBranchId(SLOW_VAULT_BRANCH_ID)),
             _ => None,
         };

@@ -142,6 +142,7 @@ impl NonEmptyHistoryTree {
             NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen => {
                 let tree = Tree::<PreOrchard>::new_from_cache(
@@ -245,6 +246,7 @@ impl NonEmptyHistoryTree {
             NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen => {
                 let (tree, entry) = Tree::<PreOrchard>::new_from_parts(

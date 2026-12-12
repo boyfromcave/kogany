@@ -798,6 +798,7 @@ impl Arbitrary for Transaction {
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen => Self::v4_strategy(ledger_state),
             NetworkUpgrade::Nu5

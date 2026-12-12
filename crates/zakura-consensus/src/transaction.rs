@@ -1241,6 +1241,7 @@ where
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen
             | NetworkUpgrade::Nu5
@@ -1360,8 +1361,10 @@ where
             | NetworkUpgrade::Heartwood
             | NetworkUpgrade::Canopy
             | NetworkUpgrade::Shadow
-            // kogany: v4 only under Vault (U-26, ycash6 `bad-vault-tx-version-group-id`), and so
-            // under Yugen, which runs on a Vault chain.
+            // kogany: v4 only under PQREADY (`OP_CHECKPQSIG` is defined over the v4 sighash) and
+            // under Vault (U-26, ycash6 `bad-vault-tx-version-group-id`), and so under Yugen,
+            // which runs on a Vault chain.
+            | NetworkUpgrade::PqReady
             | NetworkUpgrade::Vault
             | NetworkUpgrade::Yugen => Err(TransactionError::UnsupportedByNetworkUpgrade(
                 transaction.version(),

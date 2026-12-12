@@ -490,7 +490,8 @@ fn vault_takes_canopy_behaviour_in_every_match() {
     // kogany (Yugen M5 Y2): Yugen sits between Vault and NU5.
     assert_eq!(Vault.next_upgrade(), Some(Yugen));
     assert_eq!(Canopy.next_upgrade(), Some(Shadow));
-    assert_eq!(Shadow.next_upgrade(), Some(Vault));
+    assert_eq!(Shadow.next_upgrade(), Some(PqReady));
+    assert_eq!(PqReady.next_upgrade(), Some(Vault));
     assert_eq!(Shadow.target_spacing(), Canopy.target_spacing());
     assert_eq!(
         NetworkUpgrade::from(zcash_protocol::consensus::NetworkUpgrade::Vault),

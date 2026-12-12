@@ -59,8 +59,22 @@ pub enum NetworkUpgrade {
     /// branch id in [`CONSENSUS_BRANCH_IDS`]; [`ConsensusBranchId::current`] supplies the
     /// network's id. A new epoch, so the history tree restarts here.
     Shadow,
+    /// The Ycash PQREADY upgrade (branch ID `0x50515231`): post-quantum signatures
+    /// (`OP_CHECKPQSIG`), the post-quantum templates and addresses, on a Canopy-era (v4-only)
+    /// chain.
+    ///
+    /// Present in every build, right before Vault (ycash6 `UPGRADE_PQREADY` before
+    /// `UPGRADE_VAULT`), so every ordinal gate reads it as Canopy-era, as Vault. Only explicit
+    /// membership activates it: ask [`Network::is_pqready_active`], never
+    /// `current(..) >= PqReady` or `PqReady.activation_height(..)`. A network that schedules
+    /// Vault (or Yugen) without a PQREADY key has PQREADY collapsed into it at the same height
+    /// (one upgrade per height); the id in force there is the later upgrade's.
+    ///
+    /// Serialized under ycashd's name for it (`NetworkUpgradeInfo.strName`).
+    #[serde(rename = "PQReady")]
+    PqReady,
     /// The Ycash vault upgrade (branch ID `0x6d5b7a31`): the vault lock/unlock primitive and the
-    /// YED rule module, on a Canopy-era (v4-only) chain.
+    /// YED rule module, on a PQREADY (v4-only) chain.
     ///
     /// Present in every build, between Canopy and NU5 (kogany plan K-1), so every ordinal gate
     /// reads it as Canopy-era. Only explicit membership activates it: ask
@@ -110,6 +124,7 @@ const NETWORK_UPGRADES: &[NetworkUpgrade] = &[
     Heartwood,
     Canopy,
     Shadow,
+    PqReady,
     Vault,
     Yugen,
     Nu5,
@@ -309,6 +324,8 @@ pub(crate) const CONSENSUS_BRANCH_IDS: &[(NetworkUpgrade, ConsensusBranchId)] = 
     (Blossom, ConsensusBranchId(0x2bb40e60)),
     (Heartwood, ConsensusBranchId(0xf5b9230b)),
     (Canopy, ConsensusBranchId(0xe9ff75a6)),
+    // Inert in this build: no Zcash network schedules the PQREADY upgrade.
+    (PqReady, ConsensusBranchId(0x50515231)),
     // Inert in this build: no Zcash network schedules the Vault upgrade.
     (Vault, ConsensusBranchId(0x6d5b7a31)),
     // Inert in this build: no Zcash network schedules the Yugen upgrade.
@@ -340,6 +357,8 @@ pub(crate) const CONSENSUS_BRANCH_IDS: &[(NetworkUpgrade, ConsensusBranchId)] = 
     (Blossom, ConsensusBranchId(0x8e471bd6)),
     (Heartwood, ConsensusBranchId(0x66314da3)),
     (Canopy, ConsensusBranchId(0x19bd2d2f)),
+    // ycash6 `UPGRADE_PQREADY` (ASCII "PQR1"); the common fork's `BranchId::PqReady`.
+    (PqReady, ConsensusBranchId(0x50515231)),
     (Vault, ConsensusBranchId(0x6d5b7a31)),
     // ycash6 `UPGRADE_YUGEN` (ASCII "YGN0"); the common fork's `BranchId::Yugen`.
     (Yugen, ConsensusBranchId(0x59474e30)),
@@ -502,12 +521,14 @@ impl Network {
     /// kogany: whether `nu`, if it is one of Ycash's own upgrades, is scheduled on this network.
     /// Zcash's upgrades are always `true` (upstream's implicit activations are unchanged).
     ///
-    /// `Vault` and `Yugen` need explicit membership ([`Network::vault_activation_height`],
+    /// `PqReady`, `Vault` and `Yugen` need explicit membership
+    /// ([`Network::pqready_activation_height`], [`Network::vault_activation_height`],
     /// [`Network::yugen_activation_height`]); `Ycash` is
     /// implicit in a `ycash` build (Regtest may collapse it into a later upgrade at one height,
     /// kogany plan §2.2) and never scheduled in a Zcash build.
     pub(crate) fn is_kogany_upgrade_scheduled(&self, nu: NetworkUpgrade) -> bool {
         match nu {
+            PqReady => self.pqready_activation_height().is_some(),
             Vault => self.vault_activation_height().is_some(),
             Yugen => self.yugen_activation_height().is_some(),
             // Only where the activation map lists it. The fallback in `activation_height`
@@ -519,6 +540,34 @@ impl Network {
             Ycash => cfg!(feature = "ycash"),
             _ => true,
         }
+    }
+
+    /// Returns the activation height of the PQREADY upgrade on this network, if this network
+    /// schedules it.
+    ///
+    /// Its own key where the activation list has one. Otherwise Vault's height
+    /// ([`Network::vault_activation_height`], which itself falls back to Yugen's): Vault
+    /// requires PQREADY at or below it (vault owners are post-quantum keys; the builder refuses
+    /// anything else), so a Vault without a PQREADY key is a PQREADY collapsed into Vault at the
+    /// same height (one upgrade per height, M24-6), as ycashd's `-nuparams` with equal heights
+    /// makes it. Never a fallback to NU5 or later: an unscheduled PQREADY has no height.
+    pub fn pqready_activation_height(&self) -> Option<block::Height> {
+        self.activation_list()
+            .into_iter()
+            .find(|&(_, nu)| nu == PqReady)
+            .map(|(height, _)| height)
+            .or_else(|| self.vault_activation_height())
+    }
+
+    /// Returns `true` if the PQREADY upgrade's rules apply at `height` on this network: PQREADY
+    /// is scheduled ([`Network::pqready_activation_height`]) and `height` is at or above it.
+    ///
+    /// This is the only way kogany asks "is PQREADY on" (the grep guard in
+    /// `parameters::pqready_tests`), as [`Network::is_vault_active`] is for Vault. It is `false`
+    /// on every Zcash network at every height, and `true` wherever Vault is active.
+    pub fn is_pqready_active(&self, height: block::Height) -> bool {
+        self.pqready_activation_height()
+            .is_some_and(|activation| height >= activation)
     }
 
     /// Returns the activation height of the Vault upgrade on this network, if this network
@@ -563,7 +612,7 @@ impl Network {
     }
 
     /// kogany: the height from which `OP_CHECKPQSIG` admits scheme 0x02 (FN-DSA-512), given
-    /// Vault is active (ycash6 `Consensus::Params::pqFalconHeight`; W3-c finding F-1).
+    /// PQREADY is active (ycash6 `Consensus::Params::pqFalconHeight`; W3-c finding F-1).
     ///
     /// Mainnet: 0 in a `ycash` build (quantum plan D-Q-2), none in a Zcash build. Testnet and
     /// Regtest: their parameters' ([`Parameters::pq_falcon_height`](crate::parameters::testnet::Parameters::pq_falcon_height)): 0 on a Ycash
@@ -690,7 +739,7 @@ impl NetworkUpgrade {
 
     /// The branch id of this upgrade on `network`.
     ///
-    /// Shadow and slow's Vault are per network (`ycash6` `NetworkBranchId`). Every other
+    /// Shadow and slow's PQREADY and Vault are per network (`ycash6` `NetworkBranchId`). Every other
     /// upgrade uses [`Self::branch_id`].
     #[cfg_attr(not(feature = "ycash"), allow(unused_variables))]
     pub fn branch_id_on(&self, network: &Network) -> Option<ConsensusBranchId> {
@@ -710,8 +759,8 @@ impl NetworkUpgrade {
             Genesis | BeforeOverwinter | Overwinter | Sapling | Ycash => {
                 PRE_BLOSSOM_POW_TARGET_SPACING
             }
-            Blossom | Heartwood | Canopy | Shadow | Vault | Yugen | Nu5 | Nu6 | Nu6_1 | Nu6_2
-            | Nu6_3 => POST_BLOSSOM_POW_TARGET_SPACING.into(),
+            Blossom | Heartwood | Canopy | Shadow | PqReady | Vault | Yugen | Nu5 | Nu6 | Nu6_1
+            | Nu6_2 | Nu6_3 => POST_BLOSSOM_POW_TARGET_SPACING.into(),
             Nu7 => POST_NU7_POW_TARGET_SPACING.into(),
 
             #[cfg(zcash_unstable = "zfuture")]
@@ -831,7 +880,7 @@ impl NetworkUpgrade {
     pub fn averaging_window(&self) -> usize {
         match self {
             Genesis | BeforeOverwinter | Overwinter | Sapling | Ycash | Blossom | Heartwood
-            | Canopy | Shadow | Vault | Yugen | Nu5 | Nu6 | Nu6_1 | Nu6_2 | Nu6_3 => {
+            | Canopy | Shadow | PqReady | Vault | Yugen | Nu5 | Nu6 | Nu6_1 | Nu6_2 | Nu6_3 => {
                 PRE_NU7_POW_AVERAGING_WINDOW
             }
             Nu7 => POST_NU7_POW_AVERAGING_WINDOW,
@@ -887,6 +936,7 @@ impl From<zcash_protocol::consensus::NetworkUpgrade> for NetworkUpgrade {
             zcash_protocol::consensus::NetworkUpgrade::Overwinter => Self::Overwinter,
             zcash_protocol::consensus::NetworkUpgrade::Sapling => Self::Sapling,
             zcash_protocol::consensus::NetworkUpgrade::Ycash => Self::Ycash,
+            zcash_protocol::consensus::NetworkUpgrade::PqReady => Self::PqReady,
             zcash_protocol::consensus::NetworkUpgrade::Vault => Self::Vault,
             zcash_protocol::consensus::NetworkUpgrade::Yugen => Self::Yugen,
             zcash_protocol::consensus::NetworkUpgrade::Blossom => Self::Blossom,
