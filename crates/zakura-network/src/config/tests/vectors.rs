@@ -1691,6 +1691,79 @@ fn activation_height_overlay_is_only_for_configured_testnets() {
     }
 }
 
+/// kogany: a configuration file that gives Vault a height and PQREADY none is refused on a
+/// configured testnet, with ycashd's start-up text (it names both upgrades), in both config
+/// forms; Regtest alone reads PQREADY at Vault's height (ycashd's `-nuparams` rule).
+#[cfg(feature = "ycash")]
+#[test]
+fn a_configured_vault_height_needs_a_pqready_height_except_on_regtest() {
+    let _init_guard = zakura_test::init();
+
+    const REFUSAL: &str = "The Vault upgrade requires PQREADY active at or below its height (vault owners are post-quantum keys)";
+    const CANOPY_ERA: &str =
+        "BeforeOverwinter = 1, Overwinter = 1, Sapling = 1, Blossom = 1, Heartwood = 1, Canopy = 1";
+    let testnet = |upgrades: &str| {
+        toml::from_str::<Config>(&format!(
+            "initial_testnet_peers = []
+             network = {{ network_name = \"PqSchedule\", activation_heights = {{ {CANOPY_ERA}{upgrades} }} }}"
+        ))
+        .map(|config| config.network)
+        .map_err(|error| error.to_string())
+    };
+    let regtest = |upgrades: &str| {
+        toml::from_str::<Config>(&format!(
+            "network = {{ regtest = true, params = {{ activation_heights = {{ {CANOPY_ERA}{upgrades} }} }} }}"
+        ))
+        .map(|config| config.network)
+        .map_err(|error| error.to_string())
+    };
+    let pqready = |network: &Network| network.pqready_activation_height().map(|height| height.0);
+
+    // (the two keys, PQREADY's height on Regtest, PQREADY's height on a configured testnet)
+    let rows = [
+        (", PQReady = 10, Vault = 20", Some(Some(10)), Some(Some(10))),
+        (", PQReady = 20, Vault = 20", Some(Some(20)), Some(Some(20))),
+        (", PQReady = 21, Vault = 20", None, None),
+        (", Vault = 20", Some(Some(20)), None),
+        (", PQReady = 10", Some(Some(10)), Some(Some(10))),
+        ("", Some(None), Some(None)),
+    ];
+    for (upgrades, on_regtest, on_testnet) in rows {
+        for (network, expected) in [
+            (regtest(upgrades), on_regtest),
+            (testnet(upgrades), on_testnet),
+        ] {
+            match (network, expected) {
+                (Ok(network), Some(height)) => assert_eq!(pqready(&network), height, "{upgrades}"),
+                (Err(error), None) => assert!(error.contains(REFUSAL), "{upgrades}: {error}"),
+                (network, expected) => {
+                    panic!("{upgrades}: got {network:?}, expected PQREADY at {expected:?}")
+                }
+            }
+        }
+    }
+
+    // A configured testnet that names both at one height serializes with both and loads again.
+    let both = toml::from_str::<Config>(&format!(
+        "initial_testnet_peers = []
+         network = {{ network_name = \"PqSchedule\", activation_heights = {{ {CANOPY_ERA}, PQReady = 20, Vault = 20 }} }}"
+    ))
+    .expect("both heights are a schedule");
+    let serialized = toml::to_string(&both).expect("config serializes");
+    assert!(serialized.contains("PQReady = 20"), "{serialized}");
+    let reloaded: Config = toml::from_str(&serialized).expect("the serialized config reloads");
+    assert_eq!(reloaded.network, both.network);
+
+    // The overlay form on the fast testnet's schedule: an earlier Vault alone is refused.
+    let overlay = toml::from_str::<Config>(
+        "initial_testnet_peers = []
+         network = { network_name = \"PqOverlay\", inherit_activation_heights = true, activation_heights = { Vault = 510300 } }",
+    )
+    .expect_err("Vault below the inherited PQREADY height")
+    .to_string();
+    assert!(overlay.contains(REFUSAL), "{overlay}");
+}
+
 /// A loaded config must fund at least one GetBlocks request per block-sync
 /// session slot: 3,633 inbound plus outbound slots load, 3,634 do not.
 #[test]

@@ -55,6 +55,7 @@ fn testnet_vault_falcon() -> Network {
         .with_activation_heights(ConfiguredActivationHeights {
             overwinter: Some(1),
             sapling: Some(1),
+            pqready: Some(VAULT),
             vault: Some(VAULT),
             ..Default::default()
         })

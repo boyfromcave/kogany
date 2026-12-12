@@ -133,6 +133,7 @@ fn vault_testnet() -> Network {
             blossom: Some(1),
             heartwood: Some(1),
             canopy: Some(1),
+            pqready: Some(VAULT_HEIGHT),
             vault: Some(VAULT_HEIGHT),
             ..Default::default()
         })

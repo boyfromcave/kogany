@@ -323,8 +323,8 @@ fn pqready_below_vault_is_an_epoch_of_its_own() {
 }
 
 /// PQREADY and Vault at one height: one upgrade per height, the later one wins, so Vault's id is
-/// in force and PQREADY has no key; it is read as active through the fallback. A network that
-/// names only Vault is the same network.
+/// in force and PQREADY has no key; it is read as active through the fallback. A Regtest that
+/// names only Vault is the same network (ycashd's `-nuparams` rule).
 #[test]
 fn pqready_at_the_vault_height_collapses_into_vault() {
     let canopy = Canopy.branch_id().map(u32::from);
@@ -333,10 +333,11 @@ fn pqready_at_the_vault_height_collapses_into_vault() {
     assert_eq!(both, vault_only, "naming only Vault implies PQREADY there");
     let configured = configured_testnet(ConfiguredActivationHeights {
         before_overwinter: Some(1),
+        pqready: Some(20),
         vault: Some(20),
         ..canopy_era()
     })
-    .expect("a configured testnet may name only Vault");
+    .expect("a configured testnet may name both at one height");
 
     for network in [both, vault_only, configured] {
         assert!(!network
@@ -508,12 +509,258 @@ fn pqready_schedule_refusals() {
     }
 }
 
+/// Every ordering of the two heights, on Regtest and on a configured testnet, against what
+/// ycashd does with the same schedule (`ycash6 src/init.cpp`: the `-nuparams` path implies a
+/// missing PQREADY at Vault's height on regtest only; the check after it refuses a Vault whose
+/// PQREADY height is missing or higher, on every network). A network of one line that the other
+/// refuses could later be given a PQREADY height on one line only, which is a chain split.
+#[test]
+fn every_ordering_of_pqready_and_vault_starts_or_is_refused_as_on_ycashd() {
+    #[derive(Debug, PartialEq)]
+    enum Outcome {
+        /// Starts, with PQREADY's rules from this height (none: PQREADY never active).
+        Starts(Option<u32>),
+        Refused,
+    }
+    use Outcome::*;
+    let outcome = |network: Result<Network, String>| match network {
+        Ok(network) => Starts(network.pqready_activation_height().map(|height| height.0)),
+        Err(error) if error == VAULT_WITHOUT_PQREADY => Refused,
+        Err(other) => panic!("unexpected refusal {other}"),
+    };
+    // (PQREADY, Vault, ycashd on regtest, ycashd with compiled parameters)
+    let rows = [
+        (
+            "PQREADY below Vault",
+            Some(10),
+            Some(20),
+            Starts(Some(10)),
+            Starts(Some(10)),
+        ),
+        (
+            "PQREADY one below Vault",
+            Some(19),
+            Some(20),
+            Starts(Some(19)),
+            Starts(Some(19)),
+        ),
+        (
+            "PQREADY at Vault",
+            Some(20),
+            Some(20),
+            Starts(Some(20)),
+            Starts(Some(20)),
+        ),
+        ("PQREADY above Vault", Some(21), Some(20), Refused, Refused),
+        (
+            "Vault without PQREADY",
+            None,
+            Some(20),
+            Starts(Some(20)),
+            Refused,
+        ),
+        (
+            "PQREADY without Vault",
+            Some(10),
+            None,
+            Starts(Some(10)),
+            Starts(Some(10)),
+        ),
+        ("neither", None, None, Starts(None), Starts(None)),
+    ];
+    for (name, pqready, vault, on_regtest, elsewhere) in rows {
+        let heights = ConfiguredActivationHeights {
+            pqready,
+            vault,
+            ..canopy_era()
+        };
+        let regtest = testnet::Parameters::new_regtest(RegtestParameters::from(heights))
+            .map(Network::new_configured_testnet)
+            .map_err(|error| error.to_string());
+        if let Ok(network) = &regtest {
+            assert!(network.is_regtest(), "{name}");
+        }
+        assert_eq!(outcome(regtest), on_regtest, "{name}, regtest");
+
+        let configured = configured_testnet(ConfiguredActivationHeights {
+            before_overwinter: Some(1),
+            ..heights
+        });
+        if let Ok(network) = &configured {
+            assert!(!network.is_regtest(), "{name}");
+            assert_eq!(
+                network.vault_activation_height().map(|height| height.0),
+                vault,
+                "{name}"
+            );
+        }
+        assert_eq!(outcome(configured), elsewhere, "{name}, configured testnet");
+    }
+    // The refusal names both upgrades.
+    assert!(VAULT_WITHOUT_PQREADY.contains("Vault") && VAULT_WITHOUT_PQREADY.contains("PQREADY"));
+}
+
+/// A schedule that breaks two rules is refused with the text ycashd prints: its checks run
+/// Vault's first, then PQREADY's, then "Vault requires PQREADY".
+#[test]
+fn two_broken_rules_are_refused_in_ycashd_order() {
+    const VAULT_WITH_NU5_OR_LATER: &str = "NU5..NU6.2 cannot be scheduled together with the Vault upgrade (quantum spec R-A3; this node builds V1 history-tree leaves in the Vault epoch)";
+    let refused = |heights| configured_testnet(heights).expect_err("the schedule is refused");
+    // Vault without PQREADY, and NU5: Vault's NU5 rule first.
+    assert_eq!(
+        refused(ConfiguredActivationHeights {
+            before_overwinter: Some(1),
+            vault: Some(20),
+            nu5: Some(30),
+            ..canopy_era()
+        }),
+        VAULT_WITH_NU5_OR_LATER
+    );
+    // PQREADY above Vault, and no Sapling at all: Vault's Sapling rule first.
+    assert_eq!(
+        refused(ConfiguredActivationHeights {
+            pqready: Some(21),
+            vault: Some(20),
+            ..Default::default()
+        }),
+        "The Vault upgrade requires Sapling active at or below its height (quantum spec R-A3: the vault opcodes are defined for v4 transactions only)"
+    );
+    // Sapling at 15: Vault (20) has it, PQREADY (10) does not: PQREADY's Sapling rule.
+    assert_eq!(
+        refused(ConfiguredActivationHeights {
+            before_overwinter: Some(1),
+            overwinter: Some(5),
+            sapling: Some(15),
+            pqready: Some(10),
+            vault: Some(20),
+            ..Default::default()
+        }),
+        WITHOUT_SAPLING
+    );
+}
+
+/// The compiled networks: ycashd refuses compiled chain parameters that give Vault a height and
+/// PQREADY none (or a higher one) at start-up; kogany's compiled lists are held to the same rule
+/// when the crate is built. The `fast` testnet declares PQREADY at Vault's height, as
+/// `CTestNetFastParams` does, and the node reads that height.
+#[cfg(feature = "ycash")]
+#[test]
+fn compiled_parameters_need_a_declared_pqready_height() {
+    use crate::parameters::ycash::{compiled_vault_has_pqready as accepted, testnet as fast};
+
+    let canopy = (Height(1), Canopy);
+    let h = |height| Some(Height(height));
+    // No Vault: nothing to declare; a PQREADY alone is not this rule's business.
+    assert!(accepted(&[canopy], None));
+    assert!(accepted(&[canopy, (Height(10), PqReady)], h(10)));
+    // Vault without a PQREADY height: refused, not read as PQREADY at Vault's height.
+    assert!(!accepted(&[canopy, (Height(20), Vault)], None));
+    // At Vault's height: declared, no key of its own.
+    assert!(accepted(&[canopy, (Height(20), Vault)], h(20)));
+    // Below Vault: declared and a key at that height.
+    assert!(accepted(
+        &[canopy, (Height(10), PqReady), (Height(20), Vault)],
+        h(10)
+    ));
+    assert!(accepted(
+        &[canopy, (Height(19), PqReady), (Height(20), Vault)],
+        h(19)
+    ));
+    // Declared below Vault but the list would read Vault's height; or the other way round.
+    assert!(!accepted(&[canopy, (Height(20), Vault)], h(10)));
+    assert!(!accepted(
+        &[canopy, (Height(10), PqReady), (Height(20), Vault)],
+        h(20)
+    ));
+    assert!(!accepted(
+        &[canopy, (Height(10), PqReady), (Height(20), Vault)],
+        h(11)
+    ));
+    // Above Vault.
+    assert!(!accepted(&[canopy, (Height(20), Vault)], h(21)));
+    assert!(!accepted(
+        &[canopy, (Height(20), Vault), (Height(21), PqReady)],
+        h(21)
+    ));
+
+    assert_eq!(fast::PQREADY_FAST, fast::VAULT_FAST);
+    assert_eq!(
+        Network::new_default_testnet().pqready_activation_height(),
+        Some(fast::PQREADY_FAST)
+    );
+    assert_eq!(Network::Mainnet.pqready_activation_height(), None);
+    assert_eq!(Network::Mainnet.vault_activation_height(), None);
+    // The shadow profiles have no Vault and no PQREADY height.
+    for shadow in [
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+    ] {
+        assert_eq!(shadow.pqready_activation_height(), None);
+        assert_eq!(shadow.vault_activation_height(), None);
+    }
+}
+
+/// A network's heights read back from its activation list name the collapsed PQREADY, so a
+/// serialized configuration loads again (the builder would refuse a Vault without it), and a
+/// configured testnet that inherits the `fast` schedule keeps PQREADY where it is.
+#[cfg(feature = "ycash")]
+#[test]
+fn a_collapsed_pqready_survives_a_round_trip_and_an_overlay() {
+    use crate::parameters::ycash::testnet::VAULT_FAST;
+
+    let fast = Network::new_default_testnet();
+    let heights = ConfiguredActivationHeights::from(fast.activation_list());
+    assert_eq!(heights.pqready, Some(VAULT_FAST.0));
+    assert_eq!(heights.vault, Some(VAULT_FAST.0));
+    let rebuilt = testnet::Parameters::build()
+        .with_activation_heights(heights)
+        .expect("the fast testnet's own heights are a valid schedule")
+        .to_network()
+        .expect("valid parameters");
+    assert_eq!(rebuilt.activation_list(), fast.activation_list());
+
+    let overlay = |overlay: ConfiguredActivationHeights| {
+        testnet::Parameters::build()
+            .with_activation_height_overlay(overlay)
+            .map_err(|error| error.to_string())?
+            .to_network()
+            .map_err(|error| error.to_string())
+    };
+    // Nothing about the two upgrades: the inherited pair stays one entry.
+    let inherited = overlay(ConfiguredActivationHeights {
+        pq_falcon: Some(600_000),
+        ..Default::default()
+    })
+    .expect("an overlay that leaves both upgrades alone");
+    assert_eq!(inherited.activation_list(), fast.activation_list());
+    assert_eq!(inherited.pqready_activation_height(), Some(VAULT_FAST));
+    // A later Vault leaves PQREADY at the inherited height, as moving only `UPGRADE_VAULT`
+    // would on ycashd: PQREADY gets its own epoch.
+    let later_vault = overlay(ConfiguredActivationHeights {
+        vault: Some(510_500),
+        ..Default::default()
+    })
+    .expect("Vault above the inherited PQREADY height");
+    assert_eq!(later_vault.pqready_activation_height(), Some(VAULT_FAST));
+    assert_eq!(later_vault.vault_activation_height(), Some(Height(510_500)));
+    assert_eq!(branch_id(&later_vault, 510_400), Some(PQREADY_BRANCH_ID));
+    // An earlier Vault would run without PQREADY.
+    assert_eq!(
+        overlay(ConfiguredActivationHeights {
+            vault: Some(510_300),
+            ..Default::default()
+        })
+        .expect_err("Vault below the inherited PQREADY height"),
+        VAULT_WITHOUT_PQREADY
+    );
+}
+
 /// The regtest back-fill (ycash6's `-nuparams` rule): PQREADY takes no height from the upgrades
 /// above it and lends none to the upgrades below it.
 #[cfg(feature = "ycash")]
 #[test]
 fn regtest_never_back_fills_pqready() {
-    // Vault alone above Canopy: no PQREADY key; PQREADY is read from Vault's height.
+    // Vault alone above Canopy: PQREADY is implied at Vault's height and has no key there.
     let vault_only = regtest(None, Some(30));
     assert!(!vault_only
         .activation_list()

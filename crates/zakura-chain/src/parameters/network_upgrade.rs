@@ -547,10 +547,13 @@ impl Network {
     ///
     /// Its own key where the activation list has one. Otherwise Vault's height
     /// ([`Network::vault_activation_height`], which itself falls back to Yugen's): Vault
-    /// requires PQREADY at or below it (vault owners are post-quantum keys; the builder refuses
-    /// anything else), so a Vault without a PQREADY key is a PQREADY collapsed into Vault at the
-    /// same height (one upgrade per height, M24-6), as ycashd's `-nuparams` with equal heights
-    /// makes it. Never a fallback to NU5 or later: an unscheduled PQREADY has no height.
+    /// requires PQREADY at or below it (vault owners are post-quantum keys), and the builder
+    /// refuses a Vault without a PQREADY height on every network but Regtest, where it implies
+    /// PQREADY at the same height (ycashd's rule). So a Vault key without a PQREADY key in the
+    /// list is a PQREADY that was scheduled at Vault's height and collapsed into it (one upgrade
+    /// per height, M24-6), never a PQREADY that was left out. The compiled lists are held to the
+    /// same rule at build time (`ycash::compiled_vault_has_pqready`). Never a fallback to NU5 or
+    /// later: an unscheduled PQREADY has no height.
     pub fn pqready_activation_height(&self) -> Option<block::Height> {
         self.activation_list()
             .into_iter()

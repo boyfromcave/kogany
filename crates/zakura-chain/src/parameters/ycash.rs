@@ -78,10 +78,13 @@ pub mod testnet {
     pub const HEARTWOOD: Height = Height(510_252);
     /// The block height at which `Canopy` activates on the Ycash testnet.
     pub const CANOPY: Height = Height(510_254);
-    /// PQREADY has no key of its own on the `fast` profile: it is collapsed into Vault at
-    /// [`VAULT_FAST`], the recorded height (a lower one would restart the history tree and
-    /// change the branch id of blocks already mined).
-    ///
+    /// The block height at which `PQREADY` activates on the `fast` testnet profile only
+    /// (`CTestNetFastParams`, `ycash6 src/chainparams.cpp:683`): [`VAULT_FAST`], the recorded
+    /// height (a lower one would restart the history tree and change the branch id of blocks
+    /// already mined). At one height with Vault it has no key of its own in
+    /// `TESTNET_ACTIVATION_HEIGHTS` (one upgrade per height; the epoch is Vault's), so it is
+    /// declared here and checked at build time (`compiled_vault_has_pqready`).
+    pub const PQREADY_FAST: Height = Height(510_400);
     /// The block height at which `Vault` activates on the `fast` testnet profile only
     /// (`CTestNetFastParams`, `ycash6 src/chainparams.cpp:640`; H_V, a placeholder until the
     /// testnet's launch ceremony fixes it). The `slow` profile has none until its first rc.
@@ -126,6 +129,52 @@ pub(super) const TESTNET_ACTIVATION_HEIGHTS: &[(Height, NetworkUpgrade)] = &[
     #[cfg(feature = "yugen")]
     (testnet::YUGEN_FAST, Yugen),
 ];
+
+/// Whether a compiled activation list meets ycashd's start-up rule for compiled chain parameters
+/// (`ycash6 src/init.cpp`: "The Vault upgrade requires PQREADY active at or below its height"),
+/// given the PQREADY height the network declares.
+///
+/// A list without Vault passes. A list with Vault needs a declared PQREADY height at or below
+/// Vault's, and the list must read the same height: a `PqReady` key at the declared height, or,
+/// where the two heights are equal, no `PqReady` key (it is collapsed into Vault's;
+/// `Network::pqready_activation_height` then reads Vault's height). A compiled Vault without a
+/// PQREADY height is not read as PQREADY at Vault's height: only Regtest's configured heights are.
+pub(super) const fn compiled_vault_has_pqready(
+    list: &[(Height, NetworkUpgrade)],
+    pqready: Option<Height>,
+) -> bool {
+    let mut vault = None;
+    let mut key = None;
+    let mut i = 0;
+    while i < list.len() {
+        match list[i].1 {
+            Vault => vault = Some(list[i].0 .0),
+            PqReady => key = Some(list[i].0 .0),
+            _ => {}
+        }
+        i += 1;
+    }
+    let Some(vault) = vault else {
+        return true;
+    };
+    let Some(Height(pqready)) = pqready else {
+        return false;
+    };
+    match key {
+        Some(key) => key == pqready && pqready < vault,
+        None => pqready == vault,
+    }
+}
+
+// The compiled networks are refused at build time, where ycashd refuses them at start-up.
+const _: () = assert!(
+    compiled_vault_has_pqready(MAINNET_ACTIVATION_HEIGHTS, None),
+    "The Vault upgrade requires PQREADY active at or below its height (vault owners are post-quantum keys)"
+);
+const _: () = assert!(
+    compiled_vault_has_pqready(TESTNET_ACTIVATION_HEIGHTS, Some(testnet::PQREADY_FAST)),
+    "The Vault upgrade requires PQREADY active at or below its height (vault owners are post-quantum keys)"
+);
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,
 /// 820-823`), so Zakura's [`magics::MAINNET`](super::constants::magics::MAINNET) and
