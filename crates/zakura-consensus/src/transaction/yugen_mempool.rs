@@ -153,6 +153,22 @@ pub fn fits_template_budget(size: u64, proof_bytes: u64, run: u64) -> bool {
         && size + run <= BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64
 }
 
+/// Does every script of the bundle's payee table pass the PQ coinbase rule's predicate
+/// (ycashd `TxRunScriptsAll(tx, IsPQCoinbaseScript)`)? `true` for a transaction that is no
+/// bundle; `false` for a bundle that does not decode.
+fn payees_are_pq_coinbase_eligible(tx: &UnminedTx) -> bool {
+    let Some(field) = tx.transaction().yugen().filter(|f| f.is_bundle()) else {
+        return true;
+    };
+    kogany_yugen::bundle::decode(&field.transfer).is_ok_and(|bundle| {
+        bundle
+            .tree
+            .payees()
+            .iter()
+            .all(|script| zakura_chain::transparent::Script::new(script).is_pq_coinbase_eligible())
+    })
+}
+
 /// ycashd `TxRunBytesMax` of a bundle (0 for anything else, or a field that does not decode,
 /// which the rules refuse on their own).
 fn run_bytes_max(tx: &UnminedTx) -> u64 {
@@ -291,6 +307,17 @@ where
                         true,
                         false,
                     ));
+                }
+                // The PQ coinbase rule, step 2 (policy, as N-D20; ycashd
+                // `yugen-bundle-payee-not-pq`, DoS 0): the record run is coinbase outputs, so
+                // a bundle with a payee script that is not post-quantum has no valid block
+                // from that height; no template selects it.
+                if tip_height
+                    .next()
+                    .is_ok_and(|next| network.pq_coinbase_step(next) >= 2)
+                    && !payees_are_pq_coinbase_eligible(tx)
+                {
+                    return Err(Refusal::new("yugen-bundle-payee-not-pq", false, false));
                 }
                 Some(p)
             }
@@ -720,6 +747,107 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(reason(&checked), "yugen-state-unavailable");
+    }
+
+    /// The PQ coinbase rule, step 2 (policy; ycashd `yugen-bundle-payee-not-pq`): where the next
+    /// block is under step 2, a bundle whose payee table names a script that is not
+    /// post-quantum is refused, DoS 0 and not as corruption; one whose payees are post-quantum,
+    /// and any bundle below step 2, goes on to the trial.
+    #[tokio::test]
+    async fn a_bundle_with_a_legacy_payee_is_refused_from_step2() {
+        let _serial = serial().await;
+        // The YV bundle with records, each claimed by `payee`, with proofs within the budget.
+        let bundle_paying = |payee: &[u8]| {
+            use kogany_yugen::yugen_ref::bundle::Node;
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testdata/yugen/yv/transactions.json");
+            let doc: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+            let v = doc["transactions"]
+                .as_array()
+                .expect("transactions")
+                .iter()
+                .find(|v| v["name"] == "bundle-records")
+                .expect("the vector exists")
+                .clone();
+            let mut tx: transaction::Transaction =
+                hex::decode(v["encoding"].as_str().expect("hex"))
+                    .expect("hex")
+                    .zcash_deserialize_into()
+                    .expect("the vector parses");
+            if let transaction::Transaction::V4 {
+                yugen: Some(field), ..
+            } = &mut tx
+            {
+                let mut b = kogany_yugen::bundle::decode(&field.transfer).expect("decodes");
+                let (Node::Sub { recs, .. } | Node::Merge { recs, .. }) = &mut b.tree;
+                assert!(!recs.is_empty(), "the vector has a payee table");
+                for rec in recs.iter_mut() {
+                    *rec = payee.to_vec();
+                }
+                field.transfer = b.encode();
+            }
+            UnminedTx::from(tx)
+                .with_yugen_bundle_proofs(Some(Arc::new(vec![vec![1u8; 8], vec![2u8; 8]])))
+        };
+        let mut p2pkh = vec![0x76, 0xa9, 0x14];
+        p2pkh.extend_from_slice(&[0x12; 20]);
+        p2pkh.extend_from_slice(&[0x88, 0xac]);
+        let mut pqpkh = vec![0x20];
+        pqpkh.extend_from_slice(&[0x13; 32]);
+        pqpkh.extend_from_slice(&[0x51, 0xc2]);
+
+        // The tip is at 40: step 2 at 41 binds the next block, step 2 at 42 does not yet.
+        let state_with_step2 = |tip: u8, step2: u32| {
+            let network =
+                Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+                    vault: Some(16),
+                    yugen: Some(32),
+                    pq_coinbase_step2: Some(step2),
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    ..Default::default()
+                }));
+            tower::service_fn(move |request| {
+                futures::future::ready(match request {
+                    zs::ReadRequest::YugenMempoolTrial(_) => {
+                        Ok(zs::ReadResponse::YugenMempoolTrial(YugenMempoolTrial {
+                            network: network.clone(),
+                            tip: Some((Height(40), block::Hash([tip; 32]))),
+                            outcome: YugenTrialOutcome::NodeFault(String::new()),
+                        }))
+                    }
+                    _ => Err::<_, BoxError>("unexpected request".into()),
+                })
+            })
+        };
+
+        let legacy = bundle_paying(&p2pkh);
+        let refusal = check(state_with_step2(0x51, 41), &legacy, peer(8), 0)
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&refusal), "yugen-bundle-payee-not-pq");
+        assert!(matches!(
+            refusal.error,
+            TransactionError::YugenRejected {
+                score: 0,
+                corruption_possible: false,
+                ..
+            }
+        ));
+        // A post-quantum payee, and the legacy one a block earlier, reach the trial.
+        for (tip, step2, tx) in [
+            (0x52, 41, bundle_paying(&pqpkh)),
+            (0x53, 42, bundle_paying(&p2pkh)),
+        ] {
+            let checked = check(state_with_step2(tip, step2), &tx, peer(8), 0)
+                .await
+                .unwrap_err();
+            assert_eq!(reason(&checked), "yugen-state-unavailable");
+        }
     }
 
     /// ycash6 `Yugen.MempoolModuleFaultIsNotJudged`: a node-local fault is neither remembered

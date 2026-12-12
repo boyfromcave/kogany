@@ -201,6 +201,69 @@ enum MinerRewardAddress {
     /// miner pays `-mineraddress=<Sapling>` (`ycash6 src/miner.cpp`).
     #[cfg(feature = "ycash")]
     Sapling(sapling_crypto::PaymentAddress),
+    /// Ycash (pqready plan PQ-D4, PQ-D5): a post-quantum miner address, paid with one TX_PQPKH
+    /// output (`mining.pq_miner_address`).
+    #[cfg(feature = "ycash")]
+    Pq(zakura_chain::transparent::PqKeyId),
+}
+
+/// The TX_PQPKH output script of a post-quantum miner key.
+#[cfg(feature = "ycash")]
+fn pq_miner_script(
+    key: &zakura_chain::transparent::PqKeyId,
+) -> Result<zakura_chain::transparent::Script, TransactionError> {
+    super::get_block_template::ycash::pq_miner_script(key).ok_or_else(|| {
+        TransactionError::CoinbaseConstruction(
+            "the post-quantum miner address has no registered signature scheme".to_string(),
+        )
+    })
+}
+
+/// Ycash, the PQ coinbase rule's miner payout (pqready plan PQ-D4, PQ-D5): the post-quantum
+/// reward address of a template at `height`, `None` when the template pays
+/// [`MinerParams::addr`] as before. The rule is ycashd's `PQCoinbaseMinerAddressRefusal`
+/// (`ycash6 src/miner.cpp`), over kogany's two settings:
+///
+/// - Step 2 in force: the coinbase must pay a post-quantum address. Without one the template is
+///   refused, with the step 2 height in the text.
+/// - Step 1 in force (the grace period): the post-quantum address when the node has one.
+/// - Before step 1: `mining.miner_address`. A node whose only miner address is post-quantum has
+///   none to pay yet, and is refused with the step 1 height (or the lack of one) in the text.
+///
+/// A refusal starts with ycashd's `pq-coinbase-miner-address: `.
+#[cfg(feature = "ycash")]
+fn pq_miner_reward_address(
+    net: &Network,
+    height: Height,
+    miner_params: &MinerParams,
+) -> Result<Option<MinerRewardAddress>, TransactionError> {
+    let refusal = |text: String| {
+        Err(TransactionError::CoinbaseConstruction(format!(
+            "pq-coinbase-miner-address: {text}"
+        )))
+    };
+    let step = net.pq_coinbase_step(height);
+    let only_pq = matches!(miner_params.addr(), MinerAddress::Pq(_));
+    match (miner_params.pq_addr(), net.pq_coinbase_step1_height()) {
+        (Some(key), _) if step >= 1 => Ok(Some(MinerRewardAddress::Pq(key))),
+        (None, _) if step >= 2 => refusal(format!(
+            "from height {} a coinbase pays post-quantum addresses only (the post-quantum-only \
+             coinbase height, step 2): the miner address must be a post-quantum address; set \
+             mining.pq_miner_address=<post-quantum address>",
+            net.pq_coinbase_step2_height().map_or(0, |h| h.0)
+        )),
+        (Some(_), None) if only_pq => refusal(
+            "the post-quantum mining.pq_miner_address cannot be used: this network has no \
+             post-quantum coinbase height (step 1)"
+                .to_string(),
+        ),
+        (Some(_), Some(step1)) if only_pq => refusal(format!(
+            "the post-quantum mining.pq_miner_address is paid from height {} (the post-quantum \
+             coinbase height, step 1); the next block is {}",
+            step1.0, height.0
+        )),
+        _ => Ok(None),
+    }
 }
 
 /// Fee-independent outputs that determine a coinbase transaction's shape.
@@ -217,6 +280,10 @@ impl CoinbasePlan {
         block_subsidy: Amount<NonNegative>,
     ) -> Result<Self, TransactionError> {
         let upgrade = NetworkUpgrade::current(net, height);
+        // Ycash: the PQ coinbase rule decides first whether the template pays the node's
+        // post-quantum address, and refuses a height where the node has no payable address.
+        #[cfg(feature = "ycash")]
+        let pq_reward_address = pq_miner_reward_address(net, height, miner_params)?;
         let miner_reward_address = match miner_params.addr() {
             MinerAddress::Unified {
                 orchard,
@@ -259,7 +326,13 @@ impl CoinbasePlan {
                     "Address not supported for miner rewards".to_string(),
                 ));
             }
+            // A node with only a post-quantum address: `pq_miner_reward_address` has already
+            // refused a height where it is not payable.
+            #[cfg(feature = "ycash")]
+            MinerAddress::Pq(key) => MinerRewardAddress::Pq(*key),
         };
+        #[cfg(feature = "ycash")]
+        let miner_reward_address = pq_reward_address.unwrap_or(miner_reward_address);
 
         let mut funding_stream_outputs = funding_stream_values(height, net, block_subsidy)?
             .into_iter()
@@ -334,10 +407,25 @@ impl CoinbasePlan {
             })
             .sum::<usize>();
 
+        // Ycash: a post-quantum reward output is one more transparent output, of a script the
+        // builder has no address for: 8 bytes of value, the script's length and the script.
+        #[cfg(feature = "ycash")]
+        let (pq_outputs, pq_output_bytes) = match self.miner_reward_address {
+            MinerRewardAddress::Pq(key) => {
+                let script = pq_miner_script(&key)?;
+                let len = script.as_raw_bytes().len();
+                (1, 8 + compact_size_bytes(len) + len)
+            }
+            _ => (0, 0),
+        };
+        #[cfg(not(feature = "ycash"))]
+        let (pq_outputs, pq_output_bytes) = (0, 0);
+
         let transparent_bytes = compact_size_bytes(1)
             + max_coinbase_input_bytes
-            + compact_size_bytes(transparent_outputs.len())
-            + transparent_output_bytes;
+            + compact_size_bytes(transparent_outputs.len() + pq_outputs)
+            + transparent_output_bytes
+            + pq_output_bytes;
 
         let orchard_proof_bytes = ::orchard::Proof::expected_proof_size(1);
         let orchard_bundle_bytes = compact_size_bytes(1)
@@ -397,6 +485,8 @@ impl CoinbasePlan {
                 ..Default::default()
             },
             MinerRewardAddress::Transparent(_) => ShieldedActionCounts::default(),
+            #[cfg(feature = "ycash")]
+            MinerRewardAddress::Pq(_) => ShieldedActionCounts::default(),
             #[cfg(feature = "ycash")]
             MinerRewardAddress::Sapling(_) => ShieldedActionCounts {
                 sapling_ios: 1,
@@ -496,6 +586,24 @@ impl TransactionTemplate<NegativeOrZero> {
         })?;
         let miner_reward = Zatoshis::try_from(miner_reward)?;
 
+        // Ycash (pqready plan PQ-D4, PQ-D5): a post-quantum reward is a script the builder has
+        // no address for, so the coinbase is built as `getcoinbasetemplatefor` builds a `pq`
+        // payout: the reward output, then the fund output and the record run.
+        #[cfg(feature = "ycash")]
+        if let MinerRewardAddress::Pq(key) = plan.miner_reward_address {
+            return Self::pq_coinbase_with_run(
+                net,
+                height,
+                &key,
+                miner_reward,
+                super::ycash::ydf_output(net, height, block_subsidy, miner_params.ydf_percentage()),
+                run,
+                miner_fees,
+                super::ycash::template_founders_reward(net, height, block_subsidy),
+                miner_params,
+            );
+        }
+
         let mut builder = Builder::new(
             net,
             BlockHeight::from(height),
@@ -556,6 +664,12 @@ impl TransactionTemplate<NegativeOrZero> {
             }
             MinerRewardAddress::Transparent(addr) => {
                 builder.add_transparent_output(&addr, miner_reward)?;
+            }
+            #[cfg(feature = "ycash")]
+            MinerRewardAddress::Pq(_) => {
+                return Err(TransactionError::CoinbaseConstruction(
+                    "a post-quantum reward is built by pq_coinbase_with_run".to_string(),
+                ));
             }
             #[cfg(feature = "ycash")]
             MinerRewardAddress::Sapling(addr) => {
@@ -748,6 +862,58 @@ impl TransactionTemplate<NegativeOrZero> {
             &amounts,
             &[],
             Some(&prover),
+        )
+        .map_err(construction)?;
+        let sigops = tx.sigops();
+        Self::coinbase_with_appended_run(
+            tx.zcash_serialize_to_vec()?,
+            &[],
+            miner_fees,
+            sigops,
+            founders_reward,
+            miner_params,
+        )
+    }
+
+    /// Ycash (pqready plan PQ-D4, PQ-D5): the coinbase paying `miner_reward` to the post-quantum
+    /// key `key` (one TX_PQPKH output), then the fund output `fund` and the record run `run`
+    /// (`get_block_template::coinbase_for::build_coinbase`, the `pq` payout). Nothing signs a
+    /// transparent coinbase's outputs. Its input script is ycashd's `<height> OP_0 <flags>`, as
+    /// the Sapling coinbase's: `mining.extra_coinbase_data` is not written.
+    #[cfg(feature = "ycash")]
+    #[allow(clippy::too_many_arguments)]
+    fn pq_coinbase_with_run(
+        net: &Network,
+        height: Height,
+        key: &zakura_chain::transparent::PqKeyId,
+        miner_reward: Zatoshis,
+        fund: Option<(Amount<NonNegative>, zakura_chain::transparent::Address)>,
+        run: &[(Vec<u8>, u64)],
+        miner_fees: Amount<NonNegative>,
+        founders_reward: Option<Amount<NonNegative>>,
+        miner_params: &MinerParams,
+    ) -> Result<Self, TransactionError> {
+        use super::get_block_template::coinbase_for::{build_coinbase, CoinbaseAmounts, Payout};
+        let construction = |error: String| TransactionError::CoinbaseConstruction(error);
+        let amount = Amount::<NonNegative>::try_from(miner_reward.into_u64())
+            .map_err(|error| construction(error.to_string()))?;
+        let amounts = CoinbaseAmounts {
+            subsidy: Amount::zero(),
+            fund: fund.map(|(value, address)| (value, address.script())),
+            fund_rule: "none",
+            fees: miner_fees,
+            amount,
+            run: run.to_vec(),
+            // The reward this builds from is already net of the withheld Yugen fees.
+            withheld: Amount::zero(),
+        };
+        let tx = build_coinbase(
+            net,
+            height,
+            &Payout::Pq(pq_miner_script(key)?),
+            &amounts,
+            &[],
+            None,
         )
         .map_err(construction)?;
         let sigops = tx.sigops();

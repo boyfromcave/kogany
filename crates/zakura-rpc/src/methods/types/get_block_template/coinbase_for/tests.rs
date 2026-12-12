@@ -1399,3 +1399,162 @@ async fn the_yugen_half_reports_the_run_and_refuses_as_ycashd() {
         .expect("the call answers");
     assert_eq!(answer.amount, SUBSIDY);
 }
+
+// ---- the PQ coinbase steps (pqready plan PQ-D4, PQ-D5) ----
+
+/// Ycash regtest with PQREADY at 8, PQ coinbase step 1 at 20 and step 2 at 40.
+fn pq_coinbase_regtest() -> Network {
+    use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+
+    Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            pqready: Some(8),
+            pq_coinbase_step1: Some(20),
+            pq_coinbase_step2: Some(40),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+/// From step 2 only a post-quantum payout is payable: P2PKH, P2SH and Sapling are refused with
+/// the existing error and ycashd's reason appended, the step 2 height in it; before it (the
+/// grace period included) every kind is payable.
+#[test]
+fn from_step2_only_a_pq_payout_is_payable() {
+    let network = pq_coinbase_regtest();
+    let p2sh = zakura_chain::transparent::Address::from_script_hash(
+        zakura_chain::parameters::NetworkKind::Regtest,
+        [0x21; 20],
+    )
+    .to_string();
+    for kind in [P2PKH, p2sh.as_str(), SAPLING, PQ_FN, PQ_SLH] {
+        let payout = payout(kind);
+        let is_pq = matches!(payout, Payout::Pq(_));
+        for height in [8, 19, 20, 39] {
+            assert!(
+                payout.check_payable_at(&network, Height(height)).is_ok(),
+                "{kind} at {height}"
+            );
+        }
+        for height in [40, 41, 4_000] {
+            let got = payout.check_payable_at(&network, Height(height));
+            assert_eq!(got.is_ok(), is_pq, "{kind} at {height}");
+            if let Err(error) = got {
+                assert_eq!(
+                    (error.code(), error.message().to_string()),
+                    (
+                        -5,
+                        format!(
+                            "Address type cannot receive a coinbase at height {height}: {} (a \
+                             coinbase pays post-quantum addresses only from height 40)",
+                            payout.address_type()
+                        )
+                    )
+                );
+            }
+        }
+    }
+}
+
+/// A `pq` coinbase the call builds at step 2 passes the consensus rule, and the node's optional
+/// fund share is not paid from step 2 (its address is P2SH).
+#[test]
+fn a_pq_coinbase_at_step2_is_valid_and_carries_no_fund_output() {
+    use zakura_consensus::transaction::check::pq_coinbase_step2_outputs;
+
+    let network = pq_coinbase_regtest();
+    let fees = Amount::<NonNegative>::try_from(5_000).expect("valid");
+    for (height, fund_rule, outputs) in [(39, "optional", 2), (40, "none", 1)] {
+        let height = Height(height);
+        let amounts = CoinbaseAmounts::derive(&network, height, fees, 5).expect("derives");
+        assert_eq!(amounts.fund_rule, fund_rule, "{height:?}");
+        let coinbase = build_coinbase(&network, height, &payout(PQ_SLH), &amounts, &[], None)
+            .expect("a pq coinbase needs no prover");
+        assert_eq!(coinbase.outputs().len(), outputs);
+        assert_eq!(
+            pq_coinbase_step2_outputs(&coinbase, &network, height),
+            Ok(())
+        );
+        // A P2PKH coinbase is what the rule refuses at 40 and accepts at 39.
+        let legacy =
+            build_coinbase(&network, height, &payout(P2PKH), &amounts, &[], None).expect("builds");
+        assert_eq!(
+            pq_coinbase_step2_outputs(&legacy, &network, height).is_ok(),
+            height.0 < 40
+        );
+    }
+}
+
+/// A record run that pays a prover at a legacy script has no valid coinbase from step 2.
+#[test]
+fn a_legacy_record_run_is_refused_from_step2() {
+    use super::super::ycash::pq_step2_run_conflict;
+
+    let network = pq_coinbase_regtest();
+    let pq = hex::decode(
+        crate::methods::types::ycash::decode_pq_address(&network, PQ_FN)
+            .expect("a pq address")
+            .script_pub_key,
+    )
+    .expect("hex");
+    let mut p2pkh = vec![0x76, 0xa9, 0x14];
+    p2pkh.extend_from_slice(&[0x11; 20]);
+    p2pkh.extend_from_slice(&[0x88, 0xac]);
+
+    let legacy_run = vec![(pq.clone(), 700), (p2pkh.clone(), 300)];
+    let pq_run = vec![(pq, 1_000)];
+    assert_eq!(
+        pq_step2_run_conflict(&network, Height(39), &legacy_run),
+        None
+    );
+    assert_eq!(pq_step2_run_conflict(&network, Height(40), &pq_run), None);
+    assert_eq!(pq_step2_run_conflict(&network, Height(40), &[]), None);
+    assert_eq!(
+        pq_step2_run_conflict(&network, Height(40), &legacy_run).as_deref(),
+        Some(
+            "pq-coinbase-record-run-not-pq: a named Yugen bundle pays a prover at a script \
+             that is not post-quantum"
+        )
+    );
+    // A zero pay is no output.
+    assert_eq!(
+        pq_step2_run_conflict(&network, Height(40), &[(p2pkh, 0)]),
+        None
+    );
+}
+
+/// The `pqcoinbase` object, ycashd's shape: the step at the height and the network's two
+/// heights, -1 for one that is not set. It is reported on every network.
+#[test]
+fn the_pqcoinbase_field_shape() {
+    use super::super::ycash::PqCoinbaseInfo;
+
+    let network = pq_coinbase_regtest();
+    for (height, step) in [(19, 0), (20, 1), (39, 1), (40, 2)] {
+        assert_eq!(
+            serde_json::to_value(PqCoinbaseInfo::at(&network, Height(height))).expect("serializes"),
+            json!({ "step": step, "step1height": 20, "step2height": 40 }),
+        );
+    }
+    // Regtest with PQREADY (here at Vault's height) and no step height: step 1 from PQREADY,
+    // step 2 never.
+    let grace_only = regtest();
+    assert_eq!(
+        serde_json::to_value(PqCoinbaseInfo::at(&grace_only, Height(VAULT))).expect("serializes"),
+        json!({ "step": 1, "step1height": VAULT, "step2height": -1 }),
+    );
+    // No step height at all: step 0 at every height.
+    for network in [Network::Mainnet, Network::new_regtest(Default::default())] {
+        assert_eq!(
+            serde_json::to_value(PqCoinbaseInfo::at(&network, Height(1_000_000)))
+                .expect("serializes"),
+            json!({ "step": 0, "step1height": -1, "step2height": -1 }),
+        );
+    }
+}

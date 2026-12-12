@@ -4696,10 +4696,13 @@ where
                                 _ => None,
                             }
                         };
-                        Some(types::get_block_template::ycash::YugenFilter::new(
-                            self.network.yugen_pool_cap(height),
-                            state,
-                        ))
+                        Some(
+                            types::get_block_template::ycash::YugenFilter::new(
+                                self.network.yugen_pool_cap(height),
+                                state,
+                            )
+                            .with_pq_coinbase_step2(self.network.pq_coinbase_step(height) >= 2),
+                        )
                     }
                     _ => None,
                 };

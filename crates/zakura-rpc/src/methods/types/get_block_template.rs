@@ -504,6 +504,18 @@ pub struct BlockTemplateResponse {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[new(default)]
     pub(crate) yellowback: Option<ycash::YellowbackTemplateInfo>,
+
+    /// Ycash: the PQ coinbase rule at the template's height (pqready plan PQ-D4, PQ-D5; ycashd
+    /// `pqcoinbase`): the step in force and the network's two step heights, -1 for one that is
+    /// not set.
+    #[cfg(feature = "ycash")]
+    #[serde(
+        rename = "pqcoinbase",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    #[new(default)]
+    pub(crate) pq_coinbase: Option<ycash::PqCoinbaseInfo>,
 }
 
 impl fmt::Debug for BlockTemplateResponse {
@@ -832,6 +844,9 @@ impl BlockTemplateResponse {
 
             #[cfg(feature = "ycash")]
             yellowback: ycash_fields.map(|(_, info)| info),
+
+            #[cfg(feature = "ycash")]
+            pq_coinbase: Some(ycash::PqCoinbaseInfo::at(net, height)),
         })
     }
 }
@@ -868,6 +883,11 @@ impl GetBlockTemplateResponse {
 pub struct MinerParams {
     /// Address for receiving miner subsidy and tx fees.
     addr: MinerAddress,
+
+    /// Ycash: the post-quantum address the coinbase pays from PQ coinbase step 1 on
+    /// (`mining.pq_miner_address`), `None` when the node has none.
+    #[cfg(feature = "ycash")]
+    pq_addr: Option<zakura_chain::transparent::PqKeyId>,
 
     /// Optional data to include in the coinbase input script.
     data: Option<PushValue>,
@@ -915,10 +935,24 @@ impl MinerParams {
         #[cfg(feature = "ycash")]
         let ydf_percentage = conf.ydf_percentage();
 
+        // Ycash: `mining.pq_miner_address`, a plain-YEC post-quantum address of this network.
+        #[cfg(feature = "ycash")]
+        let pq_addr = conf
+            .pq_miner_address
+            .as_deref()
+            .map(|encoded| {
+                ycash::decode_pq_miner_address(net, encoded)
+                    .ok_or_else(|| MinerParamsError::InvalidPqAddr(encoded.to_string()))
+            })
+            .transpose()?;
+
         let addr = conf
             .miner_address
-            .map(|addr| MinerAddress::try_from_zcash_address(net, addr))
-            .ok_or(MinerParamsError::MissingAddr)??;
+            .map(|addr| MinerAddress::try_from_zcash_address(net, addr));
+        // Ycash: a node with only a post-quantum miner address mines to it.
+        #[cfg(feature = "ycash")]
+        let addr = addr.or(pq_addr.map(|pq| Ok(MinerAddress::Pq(pq))));
+        let addr = addr.ok_or(MinerParamsError::MissingAddr)??;
 
         // Always tag the coinbase with the Zakura marker, even without configured
         // `extra_coinbase_data`, so every block Zakura builds is identifiable. The type
@@ -946,6 +980,8 @@ impl MinerParams {
 
         Ok(Self {
             addr,
+            #[cfg(feature = "ycash")]
+            pq_addr,
             data,
             memo,
             #[cfg(feature = "ycash")]
@@ -960,6 +996,19 @@ impl MinerParams {
     /// Returns the miner address.
     pub fn addr(&self) -> &MinerAddress {
         &self.addr
+    }
+
+    /// Ycash: the post-quantum miner address (`mining.pq_miner_address`), if the node has one.
+    #[cfg(feature = "ycash")]
+    pub fn pq_addr(&self) -> Option<zakura_chain::transparent::PqKeyId> {
+        self.pq_addr
+    }
+
+    /// Ycash: these parameters with another post-quantum miner address.
+    #[cfg(feature = "ycash")]
+    pub fn with_pq_addr(mut self, pq_addr: Option<zakura_chain::transparent::PqKeyId>) -> Self {
+        self.pq_addr = pq_addr;
+        self
     }
 
     /// Returns the miner data.
@@ -1029,6 +1078,11 @@ impl MinerParams {
 impl From<MinerAddress> for MinerParams {
     fn from(addr: MinerAddress) -> Self {
         Self {
+            #[cfg(feature = "ycash")]
+            pq_addr: match &addr {
+                MinerAddress::Pq(pq) => Some(*pq),
+                _ => None,
+            },
             addr,
             data: None,
             memo: None,
@@ -1049,6 +1103,9 @@ pub enum MinerParamsError {
     MissingAddr,
     #[error("Invalid miner address: {0}")]
     InvalidAddr(zcash_address::ConversionError<&'static str>),
+    /// Ycash: `mining.pq_miner_address` is not a post-quantum address of this network.
+    #[error("mining.pq_miner_address must be a post-quantum address of this network: '{0}'")]
+    InvalidPqAddr(String),
     #[error(transparent)]
     InvalidMemo(#[from] zcash_protocol::memo::Error),
 }

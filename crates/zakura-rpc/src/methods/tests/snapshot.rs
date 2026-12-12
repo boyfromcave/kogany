@@ -1063,6 +1063,8 @@ pub async fn test_mining_rpcs<State, ReadState>(
         #[cfg(feature = "ycash")]
         yellowback_payout_address: None,
         #[cfg(feature = "ycash")]
+        pq_miner_address: None,
+        #[cfg(feature = "ycash")]
         block_unpaid_action_limit: None,
         #[cfg(feature = "ycash")]
         ydf: 0,

@@ -272,6 +272,80 @@ pub fn payee_address(network: &Network, payee: &Payee) -> String {
     }
 }
 
+/// The post-quantum key a `mining.pq_miner_address` of `network` names: a plain-YEC post-quantum
+/// address in its scheme-visible form with a registered scheme, `None` for anything else (a
+/// transparent, Sapling or Yellowback address, the pre-D-9 form, another network's address).
+pub fn decode_pq_miner_address(network: &Network, encoded: &str) -> Option<transparent::PqKeyId> {
+    let decoded = crate::methods::types::ycash::decode_pq_address(network, encoded)?;
+    let script = hex::decode(decoded.script_pub_key).ok()?;
+    transparent::Script::new(&script).pq_key_id()
+}
+
+/// The coinbase output script of a post-quantum miner key: its TX_PQPKH.
+pub fn pq_miner_script(key: &transparent::PqKeyId) -> Option<transparent::Script> {
+    kogany_yellowback::codecs::script::pq_key_script(&kogany_vault::bytes::PqOwner {
+        scheme: key.scheme,
+        hash: kogany_vault::bytes::Hash32(key.key_hash),
+    })
+    .map(|script| transparent::Script::new(&script))
+}
+
+/// What a pool reads of the PQ coinbase rule (pqready plan PQ-D4, PQ-D5, PQ-D22; ycashd
+/// `PQCoinbaseInfo`, `ycash6 src/rpc/mining.cpp`): the step in force at a height and the two
+/// step heights of the network.
+///
+/// `step` is 0 before the step 1 height (or with none), 1 in the grace period, 2 from the step 2
+/// height. At step 1 a coinbase may pay a post-quantum address and such an output is exempt
+/// from forced shielding; at step 2 it must: every coinbase output with a non-zero value pays
+/// a post-quantum address and a Sapling coinbase output is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PqCoinbaseInfo {
+    /// The step in force at the height the object is reported for: 0, 1 or 2.
+    pub step: u8,
+    /// The network's step 1 height, -1 when it has none.
+    #[serde(rename = "step1height")]
+    pub step1_height: i64,
+    /// The network's step 2 height, -1 when step 2 is never enforced.
+    #[serde(rename = "step2height")]
+    pub step2_height: i64,
+}
+
+impl PqCoinbaseInfo {
+    /// The `pqcoinbase` field of `getblocktemplate` and `getcoinbasetemplatefor` for a block at
+    /// `height` on `network`.
+    pub fn at(network: &Network, height: Height) -> Self {
+        let or_unset = |step: Option<Height>| step.map_or(-1, |h| i64::from(h.0));
+        Self {
+            step: network.pq_coinbase_step(height),
+            step1_height: or_unset(network.pq_coinbase_step1_height()),
+            step2_height: or_unset(network.pq_coinbase_step2_height()),
+        }
+    }
+}
+
+/// The refusal of a coinbase at `height` whose Yugen record run `run` (script, value) pays a
+/// prover at a script that is not a coinbase-eligible post-quantum script, when PQ coinbase
+/// step 2 is in force there (pqready plan PQ-D11: no exception for prover payouts; ycashd's
+/// text). `None` below step 2 and for a run step 2 accepts.
+pub fn pq_step2_run_conflict(
+    network: &Network,
+    height: Height,
+    run: &[(Vec<u8>, u64)],
+) -> Option<String> {
+    if network.pq_coinbase_step(height) < 2 {
+        return None;
+    }
+    run.iter()
+        .any(|(script, value)| {
+            *value != 0 && !transparent::Script::new(script).is_pq_coinbase_eligible()
+        })
+        .then(|| {
+            "pq-coinbase-record-run-not-pq: a named Yugen bundle pays a prover at a script that \
+             is not post-quantum"
+                .to_string()
+        })
+}
+
 /// The Yellowback fee payee an address of `network` names (ycashd's `-yellowbackpayoutaddress`
 /// and `-yellowbackpreferredpayee`, beta4 D-T2/D-T3): a transparent P2PKH address, or a plain-YEC
 /// post-quantum address in its scheme-visible form. Anything else (P2SH, Sapling, unified, a YED
@@ -635,6 +709,10 @@ pub struct YugenFilter {
     /// `nYugenW5Bytes`: the selected bundles' transaction bytes (W5's byte bound).
     w5_bytes: u64,
     pool_debit: i64,
+    /// PQ coinbase step 2 is in force at the template's height (pqready plan PQ-D11): a bundle
+    /// whose payee table names a script that is not a coinbase-eligible post-quantum script is
+    /// left out, because the record run would pay it from the coinbase.
+    pq_coinbase_step2: bool,
 }
 
 /// What [`YugenFilter`] read of the pool before selection.
@@ -682,7 +760,15 @@ impl YugenFilter {
             w5: 0,
             w5_bytes: 0,
             pool_debit: 0,
+            pq_coinbase_step2: false,
         }
+    }
+
+    /// This filter for a template at a height where PQ coinbase step 2 is in force or not
+    /// (`Network::pq_coinbase_step(height) >= 2`).
+    pub fn with_pq_coinbase_step2(mut self, in_force: bool) -> Self {
+        self.pq_coinbase_step2 = in_force;
+        self
     }
 
     /// The bytes the template reserves for its header, transaction count and coinbase before
@@ -704,16 +790,28 @@ impl YugenFilter {
         // ycashd `TxRunBytesMax`: the record run a bundle may add to the coinbase, and the
         // legacy sigops of that run, which count against the block's limit as any coinbase
         // output's do (ycash6 `GetLegacySigOpCount` over the block, `src/main.cpp:3927, 6281`).
-        let (run, run_sigops) = match field {
-            Some(field) if bundle => {
-                let decoded = kogany_yugen::bundle::decode(&field.transfer).ok()?;
-                let sigops = decoded.tree.payees().iter().fold(0u32, |acc, script| {
-                    acc.saturating_add(zakura_script::legacy_sigop_count(script))
-                });
-                (kogany_yugen::bundle::run_bytes_max(&decoded), sigops)
-            }
-            _ => (0, 0),
-        };
+        let (run, run_sigops) =
+            match field {
+                Some(field) if bundle => {
+                    let decoded = kogany_yugen::bundle::decode(&field.transfer).ok()?;
+                    // PQ coinbase step 2 (template policy over a consensus rule): the record run
+                    // pays the payees from the coinbase, and from step 2 a coinbase pays value only
+                    // to post-quantum scripts. The run's pays are not known here, so a bundle with
+                    // any other payee script is left out.
+                    if self.pq_coinbase_step2
+                        && decoded.tree.payees().iter().any(|script| {
+                            !transparent::Script::new(script).is_pq_coinbase_eligible()
+                        })
+                    {
+                        return None;
+                    }
+                    let sigops = decoded.tree.payees().iter().fold(0u32, |acc, script| {
+                        acc.saturating_add(zakura_script::legacy_sigop_count(script))
+                    });
+                    (kogany_yugen::bundle::run_bytes_max(&decoded), sigops)
+                }
+                _ => (0, 0),
+            };
         // The run's sigops are reserved for every candidate once a bundle is in or coming in
         // (ycashd `TestForBlock`: `nBlockSigOps + sigops + nYugenRunSigOps + TxRunSigOpsMax >=
         // MAX_BLOCK_SIGOPS` leaves the candidate out).

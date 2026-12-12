@@ -42,6 +42,25 @@ pub struct Config {
     #[serde(with = "miner_address")]
     pub miner_address: Option<ZcashAddress>,
 
+    /// Ycash: the post-quantum address the coinbase pays, a plain-YEC post-quantum address of
+    /// this network (`sqf…`/`sqs…`, `tqf…`/`tqs…` or `rqf…`/`rqs…`). A post-quantum address is no
+    /// `ZcashAddress`, so it has a key of its own beside [`Self::miner_address`].
+    ///
+    /// The mining rule moves to post-quantum addresses in two steps (pqready plan PQ-D4, PQ-D5),
+    /// and a template follows the step in force at its height:
+    ///
+    /// - before PQ coinbase step 1 the coinbase pays [`Self::miner_address`]; with only this
+    ///   address set it pays this one, from the PQREADY upgrade on;
+    /// - from step 1 the coinbase pays this address when it is set, else
+    ///   [`Self::miner_address`] as before;
+    /// - from step 2 a coinbase may pay only post-quantum addresses: a template needs this
+    ///   address, and `getblocktemplate` refuses without it.
+    ///
+    /// The node refuses to start with any other kind of address, or one of another network.
+    #[cfg(feature = "ycash")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pq_miner_address: Option<String>,
+
     /// Optional tag that Zakura appends to the coinbase input of every block it
     /// builds, after the Zakura `🌸` marker and a `: ` separator.
     ///
@@ -233,6 +252,8 @@ impl Default for Config {
             miner_memo: None,
             internal_miner: false,
             optimistic_block_inventory: true,
+            #[cfg(feature = "ycash")]
+            pq_miner_address: None,
             #[cfg(feature = "ycash")]
             yellowback_payout_default: true,
             #[cfg(feature = "ycash")]

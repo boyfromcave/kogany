@@ -326,6 +326,11 @@ pub fn optional_ydf_share(
     if !is_ycash_active(network, height) || height < ydf_mandate_end_height(network) {
         return Amount::zero();
     }
+    // PQ coinbase step 2 (pqready plan PQ-D12): the fund's addresses are P2SH, and from step 2
+    // a coinbase pays value only to post-quantum addresses, so the node donates nothing.
+    if network.pq_coinbase_step(height) >= 2 {
+        return Amount::zero();
+    }
     founders_share(network, height, block_subsidy, ydf_percentage)
 }
 
@@ -363,6 +368,12 @@ pub fn ydf_output(
     ydf_percentage: u64,
 ) -> Option<(Amount<NonNegative>, transparent::Address)> {
     if !is_ycash_active(network, height) {
+        return None;
+    }
+    // PQ coinbase step 2 (pqready plan PQ-D12): no optional fund output, see
+    // [`optional_ydf_share`]. Step 2 is never in force below the mandate's end (a start-up
+    // refusal, `check_pq_coinbase_step2_after_ydf_mandate`), so a mandated output is never cut.
+    if network.pq_coinbase_step(height) >= 2 && height >= ydf_mandate_end_height(network) {
         return None;
     }
     let amount = founders_share(network, height, block_subsidy, ydf_percentage);

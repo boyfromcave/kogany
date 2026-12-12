@@ -431,3 +431,63 @@ fn a_bundle_template_fee_leaves_out_its_skipped_transfers_fees() {
     // More withheld than the bundle's fee is refused.
     assert!(template(&[(txid, 100_001)]).is_err());
 }
+
+/// PQ coinbase step 2 (pqready plan PQ-D11, template policy over the consensus rule): the
+/// record run pays a bundle's payees from the coinbase, and from step 2 a coinbase pays value
+/// only to post-quantum scripts. A bundle whose payee table names a legacy script is left out
+/// of a step 2 template; one whose payees are all post-quantum is kept; below step 2 both are.
+#[test]
+fn a_step2_template_leaves_out_a_bundle_with_a_legacy_payee() {
+    let _init_guard = zakura_test::init();
+    let mut p2pkh = vec![0x76, 0xa9, 0x14];
+    p2pkh.extend_from_slice(&[0x12; 20]);
+    p2pkh.extend_from_slice(&[0x88, 0xac]);
+    let mut pqpkh = vec![0x20];
+    pqpkh.extend_from_slice(&[0x13; 32]);
+    pqpkh.extend_from_slice(&[0x51, 0xc2]);
+
+    // The YV bundle with one record, claimed by `payee`.
+    let bundle_paying = |payee: &[u8]| {
+        use kogany_yugen::yugen_ref::bundle::Node;
+        let mut tx = (**yv("bundle-records").transaction.transaction()).clone();
+        if let Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut tx
+        {
+            let mut b = kogany_yugen::bundle::decode(&field.transfer).expect("decodes");
+            let (Node::Sub { recs, .. } | Node::Merge { recs, .. }) = &mut b.tree;
+            for rec in recs.iter_mut() {
+                *rec = payee.to_vec();
+            }
+            field.transfer = b.encode();
+        }
+        let bundle = VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            amount(100_000),
+            0,
+            0,
+            Arc::new(Vec::new()),
+        )
+        .expect("the test transaction pays the relay fee");
+        zakura_consensus::transaction::yugen_mempool::put_proofs(
+            bundle.transaction.id().mined_id(),
+            vec![vec![0; 1], vec![0; 1]],
+        );
+        bundle
+    };
+    let keep = |bundle: &VerifiedUnminedTx, step2: bool| {
+        TemplateFilter::new(Height(40), None, None)
+            .with_yugen(Some(
+                YugenFilter::new(CAP, Some(state(1_000_000, &[(bundle, 0)])))
+                    .with_pq_coinbase_step2(step2),
+            ))
+            .keep(bundle)
+    };
+
+    let legacy = bundle_paying(&p2pkh);
+    let post_quantum = bundle_paying(&pqpkh);
+    assert!(keep(&legacy, false), "below step 2 a legacy payee is paid");
+    assert!(keep(&post_quantum, false));
+    assert!(!keep(&legacy, true), "no step 2 coinbase can pay it");
+    assert!(keep(&post_quantum, true));
+}

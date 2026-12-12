@@ -252,6 +252,24 @@ impl StartCmd {
         }
     }
 
+    /// The PQ coinbase rule (pqready plan PQ-D4, PQ-D5): a `mining.pq_miner_address` that is not
+    /// a plain-YEC post-quantum address of the network is refused at startup.
+    #[cfg(feature = "ycash")]
+    fn validate_pq_miner_address(config: &ZakuradConfig) -> Result<(), Report> {
+        use zakura_rpc::ycash_mining::decode_pq_miner_address;
+        match config.mining.pq_miner_address.as_deref() {
+            Some(address)
+                if decode_pq_miner_address(&config.network.network, address).is_none() =>
+            {
+                Err(eyre!(
+                    "mining.pq_miner_address must be a post-quantum address of this network: \
+                     '{address}'"
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// beta4 P1 follow-up (policy): an FN-DSA-512 (Falcon) `mining.yellowback_payout_address` is
     /// refused while Falcon is not active at the next height (the chain tip's + 1), as ycashd's
     /// init refuses such a `-yellowbackpayoutaddress` once the chain is loaded; only while
@@ -421,6 +439,8 @@ impl StartCmd {
         Self::validate_debug_blocksync_throughput_config(&config)?;
         #[cfg(feature = "ycash")]
         Self::validate_yellowback_payout_address(&config)?;
+        #[cfg(feature = "ycash")]
+        Self::validate_pq_miner_address(&config)?;
         // kogany (Yugen M5, plan §2.12): the `[yugen]` section, before any verification.
         #[cfg(feature = "yugen")]
         zakura_consensus::configure_yugen(&config.network.network, &config.yugen)
@@ -1650,6 +1670,8 @@ impl StartCmd {
         Self::validate_debug_blocksync_throughput_config(&config).map_err(config_error)?;
         #[cfg(feature = "ycash")]
         Self::validate_yellowback_payout_address(&config).map_err(config_error)?;
+        #[cfg(feature = "ycash")]
+        Self::validate_pq_miner_address(&config).map_err(config_error)?;
         config.rpc.validate().map_err(config_error)?;
         #[cfg(feature = "ycash")]
         config.mempool.yed_node_policy().map_err(config_error)?;
@@ -1689,6 +1711,51 @@ mod tests {
     use zakura_network::types::PeerServices;
     use zakura_network::P2pStack;
     use zakura_state::{PruningConfig, StorageMode};
+
+    /// The PQ coinbase rule: a `mining.pq_miner_address` that is not a plain-YEC post-quantum
+    /// address of the network is refused at startup; one of the network (both schemes) and none
+    /// are accepted.
+    #[cfg(feature = "ycash")]
+    #[test]
+    fn ycash_pq_miner_address_must_be_post_quantum_and_of_the_network() {
+        use zakura_chain::parameters::NetworkKind;
+        let pq = |network_kind: NetworkKind, scheme: u8| {
+            zakura_chain::transparent::Address::PayToPqKeyHash {
+                network_kind,
+                scheme,
+                key_hash: [0x5a; 32],
+            }
+            .to_string()
+        };
+        let with = |address: Option<&str>| {
+            let mut config = ZakuradConfig::default();
+            config.mining.pq_miner_address = address.map(str::to_owned);
+            StartCmd::validate_pq_miner_address(&config)
+        };
+        assert!(with(None).is_ok());
+        for scheme in [1u8, 2] {
+            assert!(with(Some(&pq(NetworkKind::Mainnet, scheme))).is_ok());
+        }
+        for refused in [
+            // a transparent P2PKH and a P2SH address, a Sapling address
+            "s1WUAp94K9NPDh2S1GAYtWDRg7bzUSmZCNP".to_owned(),
+            "s2xZAA8goa4uw6xXmWhBWFFzn9382MuGiZS".to_owned(),
+            "ys1xl84ekz6stprmvrp39s77mf9t953nqjndwlcjtzfrr3cgjjez87639xm4u9pfuvylrhec336jlf"
+                .to_owned(),
+            // another network's post-quantum address, and no address at all
+            pq(NetworkKind::Testnet, 1),
+            pq(NetworkKind::Regtest, 2),
+            "not an address".to_owned(),
+        ] {
+            let error = with(Some(&refused))
+                .expect_err("refused at startup")
+                .to_string();
+            assert!(
+                error.contains("mining.pq_miner_address must be a post-quantum address"),
+                "{refused}: {error}"
+            );
+        }
+    }
 
     /// kogany S5 (MINER-2), beta4 D-T3: a `mining.yellowback_payout_address` that is neither a
     /// P2PKH nor a plain-YEC post-quantum address of the network is refused at startup with
