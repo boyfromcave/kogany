@@ -109,7 +109,7 @@ jobs:
           path: |
             ${{ runner.temp }}/dl/node-bin.tgz
             ${{ runner.temp }}/dl/sidecars.tgz
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: error
 
   mixed:
@@ -291,5 +291,5 @@ jobs:
             ${{ runner.temp }}/mixed-tests/**/kogany*/koganyd.toml
             ${{ runner.temp }}/mixed-tests/reorg-parity/**/*.out
             ${{ runner.temp }}/mixed-tests/*-parity/**/*.log
-          retention-days: 14
+          retention-days: 2
           if-no-files-found: warn

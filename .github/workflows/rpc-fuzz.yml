@@ -78,5 +78,5 @@ jobs:
         with:
           name: rpc-fuzz-${{ matrix.target }}-${{ github.run_id }}
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 2
           path: qa/fuzz/rpc/artifacts/${{ matrix.target }}
