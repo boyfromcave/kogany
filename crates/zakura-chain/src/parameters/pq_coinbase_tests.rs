@@ -129,6 +129,51 @@ fn only_the_fast_testnet_has_step_heights() {
     }
 }
 
+/// A configured Testnet never carries the `fast` testnet's compiled step heights (PQ-D29): not
+/// with no activation-height map (it inherits every other `fast` parameter), not with a map
+/// that replaces the schedule and not with one overlaid on it (`inherit_activation_heights`).
+/// So no configured Testnet enforces a step height it does not advertise: none is
+/// `is_default_testnet()`, and none is compatible with the default Testnet's peers.
+#[test]
+fn a_configured_testnet_never_inherits_the_fast_step_heights() {
+    let builder = || {
+        testnet::Parameters::build()
+            .with_network_name("ConfiguredTestnet")
+            .expect("a valid network name")
+    };
+    // The builder itself carries none; only the default Testnet's parameters add them.
+    assert!(!builder().is_compatible_with_default_parameters());
+    assert!(!testnet::Parameters::build().is_compatible_with_default_parameters());
+
+    let fast = Network::new_default_testnet();
+    let no_map = builder().to_network().expect("the fast schedule, renamed");
+    let overlaid = builder()
+        .with_activation_height_overlay(ConfiguredActivationHeights {
+            pq_falcon: Some(600_000),
+            ..Default::default()
+        })
+        .expect("an overlay that leaves the schedule alone")
+        .to_network()
+        .expect("valid parameters");
+    let replaced = builder()
+        .with_activation_heights(ConfiguredActivationHeights::from(fast.activation_list()))
+        .expect("the fast testnet's own heights")
+        .to_network()
+        .expect("valid parameters");
+    for network in [no_map, overlaid, replaced] {
+        assert_eq!(network.activation_list(), fast.activation_list());
+        assert!(!network.is_default_testnet());
+        assert_eq!(steps(&network), (None, None));
+        for height in [525_856, 533_920, 3_200_000] {
+            assert_eq!(network.pq_coinbase_step(Height(height)), 0);
+        }
+    }
+
+    // The default Testnet keeps them, however it is reached.
+    assert!(fast.is_default_testnet());
+    assert_eq!(steps(&fast), (Some(525_856), Some(533_920)));
+}
+
 /// The schedule refusals are asked of every network kind's final parameters, the compiled
 /// Mainnet parameters included (ycashd asks them "on every network's final parameters"): the
 /// Testnet and Regtest builders ask at run time, and Mainnet, which has no builder, is asked
