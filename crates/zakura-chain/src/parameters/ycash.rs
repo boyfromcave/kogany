@@ -120,6 +120,12 @@ pub mod testnet {
     /// off before an unshielded post-quantum coinbase spend could split it off). ycash6
     /// `PQ_COINBASE_PROTOCOL_VERSION`, `Consensus::Params::nPQCoinbaseProtocolVersion`.
     pub const PQ_COINBASE_PROTOCOL_VERSION_FAST: u32 = 270_300;
+    /// The Sapling withdraw-only height on the `fast` testnet profile only (PQREADY plan PQ-D8,
+    /// PQ-D13; ycash6 `CTestNetFastParams` `nSaplingWithdrawOnlyHeight`): step 2 plus 1,152 blocks
+    /// (one day at 75 s), a multiple of 16. Not below step 2 nor [`YUGEN_FAST`], and above every
+    /// checkpoint of the network (cross-line contract rule 1). Carried by the default Testnet
+    /// only (`Parameters::default()`), like the step heights.
+    pub const SAPLING_WITHDRAW_ONLY_FAST: Height = Height(535_072);
 
     /// The first height of the maximum block time rule on the Ycash testnet:
     /// `nFutureTimestampSoftForkHeight = Blossom + 6` (`ycash6 src/chainparams.cpp:538`).
@@ -335,6 +341,25 @@ const _: () = assert!(
         mainnet::SAPLING_WITHDRAW_ONLY,
     ),
     "The Sapling withdraw-only height of Mainnet breaks a schedule refusal: it needs a step 2 height at or below it and Yugen at or below it"
+);
+
+// The fast testnet's compiled withdraw-only height, held to the same refusals at build time: not
+// below step 2 and not below Yugen. In a `yugen` build the compiled list carries Yugen's key and is
+// asked as Mainnet's is; every build asks the heights directly (a build without `yugen` schedules
+// no Yugen, so its list has no key to ask).
+const _: () = assert!(
+    testnet::SAPLING_WITHDRAW_ONLY_FAST.0 >= testnet::PQ_COINBASE_STEP2_FAST.0
+        && testnet::SAPLING_WITHDRAW_ONLY_FAST.0 >= testnet::YUGEN_FAST.0,
+    "The Sapling withdraw-only height of the fast testnet must not be below its step 2 height nor its Yugen height"
+);
+#[cfg(feature = "yugen")]
+const _: () = assert!(
+    compiled_sapling_withdraw_only_schedule_is_valid(
+        TESTNET_ACTIVATION_HEIGHTS,
+        Some(testnet::PQ_COINBASE_STEP2_FAST),
+        Some(testnet::SAPLING_WITHDRAW_ONLY_FAST),
+    ),
+    "The Sapling withdraw-only height of the fast testnet breaks a schedule refusal: it needs a step 2 height at or below it and Yugen at or below it"
 );
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

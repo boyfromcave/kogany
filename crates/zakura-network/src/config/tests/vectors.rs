@@ -2069,6 +2069,82 @@ fn a_configured_testnet_roundtrip_never_writes_pq_coinbase_steps() {
     );
 }
 
+/// kogany: a serialized configuration names the Sapling withdraw-only height W only for Regtest:
+/// the default (`fast`) Testnet, which compiles W = 535,072, is written as its kind and reads W
+/// back from its compiled parameters; a configured Testnet (fast magic or its own) and Mainnet
+/// write no W and read none back.
+#[cfg(feature = "ycash")]
+#[test]
+fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let roundtrip = |outer: &Outer| {
+        let serialized = toml::to_string(outer).expect("serializes");
+        assert!(
+            !serialized.contains("sapling_withdraw_only"),
+            "{serialized}"
+        );
+        let back: Outer = toml::from_str(&serialized).expect("its own output parses");
+        assert_eq!(&back, outer);
+        back
+    };
+
+    let fast = Outer {
+        network: Config {
+            network: Network::new_default_testnet(),
+            ..Config::default()
+        },
+    };
+    let back = roundtrip(&fast);
+    assert!(back.network.network.is_default_testnet());
+    assert_eq!(
+        back.network.network.sapling_withdraw_only_height(),
+        Some(Height(535_072))
+    );
+
+    let mainnet = Outer {
+        network: Config {
+            network: Network::Mainnet,
+            ..Config::default()
+        },
+    };
+    assert_eq!(
+        roundtrip(&mainnet)
+            .network
+            .network
+            .sapling_withdraw_only_height(),
+        None
+    );
+
+    for table in [
+        "network_name = \"Renamed\"",
+        "disable_pow = true",
+        "network_magic = [9, 8, 7, 6]",
+        "network_name = \"OwnMagic\"\nnetwork_magic = [9, 8, 7, 6]",
+    ] {
+        let outer: Outer = toml::from_str(&format!(
+            "[network]\ninitial_testnet_peers = []\n[network.network]\ncheckpoints = true\n{table}\n"
+        ))
+        .unwrap_or_else(|error| panic!("{table}: {error}"));
+        assert!(!outer.network.network.is_default_testnet(), "{table}");
+        assert_eq!(
+            outer.network.network.sapling_withdraw_only_height(),
+            None,
+            "{table}"
+        );
+        let back = roundtrip(&outer);
+        assert_eq!(
+            back.network.network.sapling_withdraw_only_height(),
+            None,
+            "{table}"
+        );
+    }
+}
+
 /// kogany: the Sapling withdraw-only height is `activation_heights.sapling_withdraw_only_height`
 /// (ycashd's `-saplingwithdrawonlyheight`, regtest only). It survives a serialization round
 /// trip; the four schedule refusals (cross-line contract rule 5) fail the configuration with
