@@ -1,5 +1,5 @@
 # Byte-identical copies of the C++ lines' cross-line vector files (plan §4.2 rule 4 (i)).
-# Source: boyfromcave/ycash6 @ 5734790eed (pq/sapling-withdraw-only, ycash6 #227 head, to move to #227's merge commit once it merges: Sapling withdraw-only and its shared vectors). Never edit; a change is a PIN bump.
+# Source: boyfromcave/ycash6 @ e52041bc3f (pq/wo-vectors-2 head, off pq/sapling-withdraw-only (#227), to move to its merge commit once it merges: Sapling withdraw-only and its two shared vector files). Never edit; a change is a PIN bump.
 # sha256  kogany-path  ycash6-path
 2f7a3ab2fc909bca4772957f15696e8ed5f6feec6914f957e016adf5d0fd7dc8  testdata/yellowback/vault_vectors.json  src/test/data/vault_vectors.json
 1a146175d7815b825a3c961bb41d85a5a3b59ae7f62b468a8550ec5bd1f23be5  testdata/yellowback/pq_vectors.json  src/test/data/pq_vectors.json
@@ -13,3 +13,4 @@ b3547f1adbd5a322ac5d3821d4a33344f7e544f5b6d5c22ff01d8a1fb2e85bf7  testdata/yello
 dbbd1da05d995d659e1e9f8a671197e141c272998722d6cca85cdbdb52b61797  testdata/yellowback/pq_address_vectors.json  src/test/data/pq_address_vectors.json
 2e5acbacfde9e00e86e2b7891975a1a17593cdfbf49eb7795822a674eee5d1cb  testdata/yellowback/yellowback_tag_vectors.json  src/test/data/yellowback_tag_vectors.json
 9cd7d0ad6eab1731a63b38784f6067c1b252930b464b7e6d34f6e714fb365ec8  testdata/yellowback/sapling_withdraw_only_vectors.json  src/test/data/sapling_withdraw_only_vectors.json
+e924ebf2f0948426de8270ba764f60627adcd656c1ecee84a8a64c6bf784e1fa  testdata/yellowback/sapling_withdraw_only_vectors_2.json  src/test/data/sapling_withdraw_only_vectors_2.json
