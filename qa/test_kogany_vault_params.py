@@ -69,21 +69,21 @@ class VaultParamsTest(unittest.TestCase):
         self.assertIn("test.fast.pqready_activation_height: 510400 != 510300", bad[0])
         self.assertIn("test.slow.pqready_branch_id", bad[1])
 
-    def test_pq_coinbase_step_heights_are_pending_on_the_cxx_line(self):
-        self.assertEqual(vault_params.PENDING_CXX_KEYS, ("pq_coinbase_step1_height", "pq_coinbase_step2_height"))
+    def test_pq_coinbase_step_heights_are_compared(self):
+        self.assertEqual(vault_params.PENDING_CXX_KEYS, ())
         kogany = {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT",
                            "pq_coinbase_step1_height": "NO_ACTIVATION_HEIGHT",
                            "pq_coinbase_step2_height": "NO_ACTIVATION_HEIGHT"},
                   "test": {"fast": {"vault_activation_height": 510400, "pq_coinbase_step1_height": 600000,
                                     "pq_coinbase_step2_height": 700000}}}
-        # A C++ extractor that does not print them yet: not compared, and no difference.
+        # A C++ extractor that does not print them: each missing key is a difference.
         cxx = {"main": {"vault_activation_height": "NO_ACTIVATION_HEIGHT"},
                "test": {"fast": {"vault_activation_height": 510400}}}
         bad, skipped = vault_params.compare(kogany, cxx)
-        self.assertEqual(bad, [])
-        self.assertEqual(len(skipped), 4)
-        for key in ("main.pq_coinbase_step1_height", "test.fast.pq_coinbase_step2_height"):
-            self.assertTrue(any(key in s for s in skipped), skipped)
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(bad), 4)
+        for b in bad:
+            self.assertIn("missing on the C++ line", b)
         # One that prints them: equal values pass, a different height is a difference.
         cxx = json.loads(json.dumps(kogany))
         self.assertEqual(vault_params.compare(kogany, cxx), ([], []))
