@@ -196,6 +196,14 @@ pub enum TransactionError {
     #[error("adding to the orchard pool is disabled after NU6.3")]
     DisabledAddToOrchardPool,
 
+    /// Ycash (kogany), Sapling withdraw-only (PQREADY plan PQ-D8, PQ-D13): from the
+    /// withdraw-only height a transaction's Sapling value balance must not be negative
+    /// (ycashd `bad-txns-sapling-withdraw-only`).
+    #[error(
+        "transaction adds value to the Sapling pool at or above the Sapling withdraw-only height"
+    )]
+    SaplingWithdrawOnly,
+
     #[error("could not calculate the transaction fee")]
     IncorrectFee,
 
@@ -607,6 +615,7 @@ impl TransactionError {
             Self::BothVPubsNonZero => consensus("transaction.both_vpubs_nonzero"),
             Self::DisabledAddToSproutPool => consensus("transaction.disabled_sprout_pool_add"),
             Self::DisabledAddToOrchardPool => consensus("transaction.disabled_orchard_pool_add"),
+            Self::SaplingWithdrawOnly => consensus("transaction.sapling_withdraw_only"),
             Self::IncorrectFee => consensus("transaction.incorrect_fee"),
             Self::DuplicateTransparentSpend(_) => {
                 consensus("transaction.duplicate_transparent_spend")
@@ -765,6 +774,10 @@ impl TransactionError {
             VaultRejected {
                 byte_level: true, ..
             } => 10,
+            // ycashd's Sapling withdraw-only refusal is a constricting rule: DoS 10 in the
+            // mempool (`dosLevelConstricting`), 100 in a block (cross-line contract rule 1).
+            SaplingWithdrawOnly => 10,
+
             // ycashd's `old-consensus-branch-id` is DoS 10 (`main.cpp:3070`).
             #[cfg(feature = "ycash")]
             OldConsensusBranchId { .. } => 10,

@@ -727,6 +727,50 @@ pub(crate) fn check_pq_coinbase_schedule_of(
     Ok(())
 }
 
+/// kogany: the Sapling withdraw-only height's schedule refusals (PQREADY plan PQ-D8, PQ-D13;
+/// cross-line contract rule 5, doc/yugen-node.md "Sapling withdraw-only" in ycash6), on a
+/// network's final parameters, as ycashd's `InitError`s (`ycash6 src/init.cpp`) in its order:
+///
+/// 1. a withdraw-only height with no step 2 height of the PQ coinbase rule (until step 2 a
+///    legacy coinbase coin can only be spent into Sapling, so closing Sapling would strand it);
+/// 2. a withdraw-only height below step 2;
+/// 3. a withdraw-only height with no Yugen height, or below it (below Yugen, Sapling is the
+///    only shielded pool to move to).
+///
+/// Equal heights are allowed (`W = B`, `W = Y`). Node-local schedule validation, not
+/// consensus. A Zcash build has no such height and nothing is asked.
+pub(crate) fn check_sapling_withdraw_only_schedule_of(
+    network: &Network,
+) -> Result<(), ParametersBuilderError> {
+    check_sapling_withdraw_only_schedule(
+        network.sapling_withdraw_only_height(),
+        network.pq_coinbase_step2_height(),
+        network.yugen_activation_height(),
+    )
+}
+
+/// kogany: the three refusals of [`check_sapling_withdraw_only_schedule_of`], on the heights
+/// alone: `withdraw_only` (W), `step2` (B) and `yugen` (Y).
+pub(crate) fn check_sapling_withdraw_only_schedule(
+    withdraw_only: Option<Height>,
+    step2: Option<Height>,
+    yugen: Option<Height>,
+) -> Result<(), ParametersBuilderError> {
+    let Some(withdraw_only) = withdraw_only else {
+        return Ok(());
+    };
+    let Some(step2) = step2 else {
+        return Err(ParametersBuilderError::SaplingWithdrawOnlyWithoutStep2);
+    };
+    if withdraw_only < step2 {
+        return Err(ParametersBuilderError::SaplingWithdrawOnlyBelowStep2);
+    }
+    if !yugen.is_some_and(|yugen| yugen <= withdraw_only) {
+        return Err(ParametersBuilderError::SaplingWithdrawOnlyWithoutYugen);
+    }
+    Ok(())
+}
+
 /// kogany (Yugen M5 Y2): Yugen's anchor grid (yugen-spec 0.5.1 section 2, ycash6
 /// `yugen::ANCHOR_GRID`); the activation height must lie on it.
 const YUGEN_ANCHOR_GRID: u32 = 16;
@@ -831,6 +875,18 @@ pub struct ConfiguredActivationHeights {
         skip_serializing_if = "Option::is_none"
     )]
     pub pq_coinbase_step2: Option<u32>,
+    /// kogany: the Sapling withdraw-only height (PQREADY plan PQ-D8, PQ-D13; ycash6
+    /// `nSaplingWithdrawOnlyHeight`, doc/yugen-node.md "Sapling withdraw-only"), from which a
+    /// transaction whose Sapling value balance is negative is invalid. Not a network upgrade: no
+    /// branch ID, no epoch. Refused without a step 2 height or below it, and without a Yugen
+    /// height or below it. `None` is never, on every network. Regtest only (ycashd's
+    /// `-saplingwithdrawonlyheight`); only a `ycash` build accepts one.
+    #[serde(
+        rename = "sapling_withdraw_only_height",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sapling_withdraw_only: Option<u32>,
     /// Activation height for `NU5` network upgrade.
     #[serde(rename = "NU5")]
     pub nu5: Option<u32>,
@@ -874,6 +930,7 @@ impl ConfiguredActivationHeights {
             pq_falcon,
             pq_coinbase_step1,
             pq_coinbase_step2,
+            sapling_withdraw_only,
             nu5,
             nu6,
             nu6_1,
@@ -1014,6 +1071,7 @@ impl ConfiguredActivationHeights {
             pq_falcon,
             pq_coinbase_step1,
             pq_coinbase_step2,
+            sapling_withdraw_only,
             nu5,
             nu6,
             nu6_1,
@@ -1070,6 +1128,7 @@ impl ConfiguredActivationHeights {
             pq_falcon: self.pq_falcon.or(base.pq_falcon),
             pq_coinbase_step1: self.pq_coinbase_step1.or(base.pq_coinbase_step1),
             pq_coinbase_step2: self.pq_coinbase_step2.or(base.pq_coinbase_step2),
+            sapling_withdraw_only: self.sapling_withdraw_only.or(base.sapling_withdraw_only),
             nu5: self.nu5.or(base.nu5),
             nu6: self.nu6.or(base.nu6),
             nu6_1: self.nu6_1.or(base.nu6_1),
@@ -1199,6 +1258,9 @@ pub struct ParametersBuilder {
     pq_coinbase_step1_height: Option<Height>,
     /// kogany: the PQ coinbase step 2 height, see [`Parameters::pq_coinbase_step2_height`].
     pq_coinbase_step2_height: Option<Height>,
+    /// kogany: the Sapling withdraw-only height, see
+    /// [`Parameters::sapling_withdraw_only_height`].
+    sapling_withdraw_only_height: Option<Height>,
     /// kogany: the Yugen pool cap schedule, see [`Parameters::yugen_pool_cap_schedule`].
     yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
@@ -1274,6 +1336,8 @@ impl Default for ParametersBuilder {
             // (pqready plan PQ-D22); Regtest reads an unset step 1 as the PQREADY height.
             pq_coinbase_step1_height: None,
             pq_coinbase_step2_height: None,
+            // kogany: nor a Sapling withdraw-only height (the fast testnet's is set at release).
+            sapling_withdraw_only_height: None,
             // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
             yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
         }
@@ -1361,6 +1425,7 @@ impl ParametersBuilder {
             pq_falcon,
             pq_coinbase_step1,
             pq_coinbase_step2,
+            sapling_withdraw_only,
             nu5,
             nu6,
             nu6_1,
@@ -1392,6 +1457,12 @@ impl ParametersBuilder {
         // kogany: so are the PQ coinbase step heights (pqready plan PQ-D22).
         #[cfg(not(feature = "ycash"))]
         if pq_coinbase_step1.is_some() || pq_coinbase_step2.is_some() {
+            return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
+        }
+
+        // kogany: and the Sapling withdraw-only height (PQ-D8).
+        #[cfg(not(feature = "ycash"))]
+        if sapling_withdraw_only.is_some() {
             return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
         }
 
@@ -1513,6 +1584,9 @@ impl ParametersBuilder {
         }
         if let Some(step2) = pq_coinbase_step2 {
             self.pq_coinbase_step2_height = Some(Height(step2));
+        }
+        if let Some(height) = sapling_withdraw_only {
+            self.sapling_withdraw_only_height = Some(Height(height));
         }
 
         Ok(self)
@@ -1808,6 +1882,7 @@ impl ParametersBuilder {
             pq_falcon_height,
             pq_coinbase_step1_height,
             pq_coinbase_step2_height,
+            sapling_withdraw_only_height,
             yugen_pool_cap,
         } = self;
         let mut parameters = Parameters {
@@ -1834,6 +1909,7 @@ impl ParametersBuilder {
             pq_falcon_height,
             pq_coinbase_step1_height,
             pq_coinbase_step2_height,
+            sapling_withdraw_only_height,
             yugen_pool_cap,
         };
 
@@ -1880,6 +1956,8 @@ impl ParametersBuilder {
         check_founders_reward_is_exact(&network)?;
         // kogany: the PQ coinbase schedule refusals, on the final parameters.
         check_pq_coinbase_schedule_of(&network)?;
+        // kogany: then the Sapling withdraw-only height's (ycashd's order).
+        check_sapling_withdraw_only_schedule_of(&network)?;
         check_lockbox_disbursements(&self.lockbox_disbursements)?;
         check_derived_nsm_seed_schedule(&network)?;
 
@@ -1923,6 +2001,7 @@ impl ParametersBuilder {
             pq_falcon_height,
             pq_coinbase_step1_height,
             pq_coinbase_step2_height,
+            sapling_withdraw_only_height,
             // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
             yugen_pool_cap: _,
         } = Self::default();
@@ -1946,6 +2025,7 @@ impl ParametersBuilder {
             && self.pq_falcon_height == pq_falcon_height
             && self.pq_coinbase_step1_height == pq_coinbase_step1_height
             && self.pq_coinbase_step2_height == pq_coinbase_step2_height
+            && self.sapling_withdraw_only_height == sapling_withdraw_only_height
     }
 }
 
@@ -2063,6 +2143,9 @@ pub struct Parameters {
     /// kogany: the PQ coinbase step 2 height (pqready plan PQ-D5, PQ-D22), `None` when step 2 is
     /// never enforced.
     pq_coinbase_step2_height: Option<Height>,
+    /// kogany: the Sapling withdraw-only height (PQREADY plan PQ-D8, PQ-D13), `None` when the
+    /// rule never applies.
+    sapling_withdraw_only_height: Option<Height>,
     /// kogany: the Yugen pool cap schedule (ycash6 `Consensus::Params::vYugenPoolCap`), well
     /// formed by construction.
     yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
@@ -2207,6 +2290,10 @@ impl Parameters {
         check_checkpoint_coverage(&Network::new_configured_testnet(parameters.clone()))?;
         // kogany: the PQ coinbase schedule refusals, on the final parameters.
         check_pq_coinbase_schedule_of(&Network::new_configured_testnet(parameters.clone()))?;
+        // kogany: then the Sapling withdraw-only height's (ycashd's order).
+        check_sapling_withdraw_only_schedule_of(&Network::new_configured_testnet(
+            parameters.clone(),
+        ))?;
         Ok(parameters)
     }
 
@@ -2257,6 +2344,8 @@ impl Parameters {
             // kogany: so are the PQ coinbase step heights.
             pq_coinbase_step1_height: _,
             pq_coinbase_step2_height: _,
+            // kogany: and the Sapling withdraw-only height (ycashd's -saplingwithdrawonlyheight).
+            sapling_withdraw_only_height: _,
             // kogany: so is the Yugen pool cap schedule, as ycashd's -yugentestvaluecap.
             yugen_pool_cap: _,
         } = default_regtest();
@@ -2383,6 +2472,14 @@ impl Parameters {
     /// no coinbase output is under the forced-shielding rule. `None`: never enforced.
     pub fn pq_coinbase_step2_height(&self) -> Option<Height> {
         self.pq_coinbase_step2_height
+    }
+
+    /// kogany: the Sapling withdraw-only height (PQREADY plan PQ-D8, PQ-D13; ycash6
+    /// `nSaplingWithdrawOnlyHeight`): from it, a transaction whose Sapling value balance is
+    /// negative is invalid. `None`: never. Only Regtest sets one
+    /// (`activation_heights.sapling_withdraw_only_height`).
+    pub fn sapling_withdraw_only_height(&self) -> Option<Height> {
+        self.sapling_withdraw_only_height
     }
 
     /// kogany: the Yugen pool cap schedule (yugen-spec 0.6.0 §13.3.6; ycash6

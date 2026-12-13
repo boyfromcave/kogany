@@ -279,6 +279,8 @@ pub fn transaction_reject(error: &TransactionError, context: Context) -> CxxReje
         // main.cpp:1731, 1193, 1631-1775, 3003-3006.
         E::BothVPubsNonZero => CxxReject::invalid("bad-txns-vpubs-both-nonzero"),
         E::DisabledAddToSproutPool => CxxReject::invalid("bad-txns-vpub_old-nonzero"),
+        // Sapling withdraw-only (ycashd ContextualCheckTransaction, doc/yugen-node.md).
+        E::SaplingWithdrawOnly => CxxReject::invalid("bad-txns-sapling-withdraw-only"),
         E::IncorrectFee => CxxReject::invalid("bad-txns-in-belowout"),
         E::Balance { .. } => CxxReject::invalid("bad-txns-valuebalance-toolarge"),
         E::Amount { .. } => CxxReject::invalid("bad-txns-txouttotal-toolarge"),
@@ -691,6 +693,13 @@ pub const STORAGE_TEXTS: &[(&str, u16, &str)] = &[
         "immature transparent coinbase spend",
         REJECT_INVALID,
         "bad-txns-premature-spend-of-coinbase",
+    ),
+    // Sapling withdraw-only: a resend from the block before W on (after a reorg too) is answered
+    // with the rule's reason, as ycashd answers it (`TransactionError::SaplingWithdrawOnly`).
+    (
+        "transaction adds value to the Sapling pool at or above the Sapling withdraw-only height",
+        REJECT_INVALID,
+        "bad-txns-sapling-withdraw-only",
     ),
 ];
 
