@@ -1332,8 +1332,12 @@ impl Default for ParametersBuilder {
             pq_falcon_height: Some(Height(0)),
             #[cfg(not(feature = "ycash"))]
             pq_falcon_height: None,
-            // kogany: no network has a PQ coinbase step height unless one is configured
-            // (pqready plan PQ-D22); Regtest reads an unset step 1 as the PQREADY height.
+            // kogany: no builder carries a PQ coinbase step height unless one is configured
+            // (pqready plan PQ-D22): `with_activation_heights` sets the configured ones, and
+            // Regtest reads an unset step 1 as the PQREADY height. Only the default (`fast`)
+            // testnet compiles its step heights, and it adds them in `Parameters::default()`
+            // (PQ-D29), so a configured Testnet built here never inherits them, with or without
+            // an activation-height map, overlaid or not.
             pq_coinbase_step1_height: None,
             pq_coinbase_step2_height: None,
             // kogany: nor a Sapling withdraw-only height (the fast testnet's is set at release).
@@ -1377,7 +1381,7 @@ impl ParametersBuilder {
         Ok(self)
     }
 
-    /// Sets the network name to be used in the [`Parameters`] being built.
+    /// Sets the network magic to be used in the [`Parameters`] being built.
     pub fn with_network_magic(
         mut self,
         network_magic: Magic,
@@ -1579,15 +1583,13 @@ impl ParametersBuilder {
         if let Some(pq_falcon) = pq_falcon {
             self.pq_falcon_height = Some(Height(pq_falcon));
         }
-        if let Some(step1) = pq_coinbase_step1 {
-            self.pq_coinbase_step1_height = Some(Height(step1));
-        }
-        if let Some(step2) = pq_coinbase_step2 {
-            self.pq_coinbase_step2_height = Some(Height(step2));
-        }
-        if let Some(height) = sapling_withdraw_only {
-            self.sapling_withdraw_only_height = Some(Height(height));
-        }
+        // kogany: the step heights and the Sapling withdraw-only height go with the activation
+        // list they are replaced with: a network that names its own heights (Regtest, a configured
+        // Testnet, the shadow forks) has the heights it names, never the default `fast` testnet's
+        // compiled ones (PQ-D29).
+        self.pq_coinbase_step1_height = pq_coinbase_step1.map(Height);
+        self.pq_coinbase_step2_height = pq_coinbase_step2.map(Height);
+        self.sapling_withdraw_only_height = sapling_withdraw_only.map(Height);
 
         Ok(self)
     }
@@ -1999,12 +2001,16 @@ impl ParametersBuilder {
                 test_nsm_reissuance_height: _,
             initial_nsm_value_balance: _,
             pq_falcon_height,
-            pq_coinbase_step1_height,
-            pq_coinbase_step2_height,
-            sapling_withdraw_only_height,
+            // kogany: compared with the default Testnet's below, not the builder's (none).
+            pq_coinbase_step1_height: _,
+            pq_coinbase_step2_height: _,
+            sapling_withdraw_only_height: _,
             // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
             yugen_pool_cap: _,
         } = Self::default();
+        // kogany: the default Testnet's step heights (PQ-D29). A configured Testnet has none, so
+        // it is not compatible with the `fast` testnet's peers (it would fork at step 2).
+        let default_testnet = Parameters::default();
 
         // Compare the height ranges after NU7 moves the inherited ones, so an explicit copy
         // of the built-in ranges is compatible exactly when it matches them.
@@ -2023,9 +2029,9 @@ impl ParametersBuilder {
             && self.lockbox_disbursements == lockbox_disbursements
             && self.initial_nsm_value_balance == Some(testnet::INITIAL_NSM_VALUE_BALANCE)
             && self.pq_falcon_height == pq_falcon_height
-            && self.pq_coinbase_step1_height == pq_coinbase_step1_height
-            && self.pq_coinbase_step2_height == pq_coinbase_step2_height
-            && self.sapling_withdraw_only_height == sapling_withdraw_only_height
+            && self.pq_coinbase_step1_height == default_testnet.pq_coinbase_step1_height
+            && self.pq_coinbase_step2_height == default_testnet.pq_coinbase_step2_height
+            && self.sapling_withdraw_only_height == default_testnet.sapling_withdraw_only_height
     }
 }
 
@@ -2181,6 +2187,19 @@ impl Default for Parameters {
             #[cfg(any(test, feature = "proptest-impl"))]
             test_nsm_reissuance_height: None,
             initial_nsm_value_balance: Some(testnet::INITIAL_NSM_VALUE_BALANCE),
+            // kogany: the `fast` testnet's compiled PQ coinbase step heights (pqready plan
+            // PQ-D29; ycash6 `CTestNetFastParams`). They belong to this network alone, not to
+            // the builder: a configured Testnet (one that is not `is_default_testnet()`) has no
+            // step heights, so it neither enforces them nor advertises the step 2 peer protocol
+            // version, as ycashd refuses `-pqcoinbaseheight` off regtest.
+            #[cfg(feature = "ycash")]
+            pq_coinbase_step1_height: Some(
+                crate::parameters::ycash::testnet::PQ_COINBASE_STEP1_FAST,
+            ),
+            #[cfg(feature = "ycash")]
+            pq_coinbase_step2_height: Some(
+                crate::parameters::ycash::testnet::PQ_COINBASE_STEP2_FAST,
+            ),
             ..Self::build().finish()
         }
     }

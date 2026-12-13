@@ -60,6 +60,17 @@ fn main() {
             "pq_coinbase_step2_height".to_owned(),
             height(network.pq_coinbase_step2_height()),
         );
+        // The PQ coinbase peer minimum (pqready plan RC-3; ycash6 `nPQCoinbaseProtocolVersion`):
+        // the version and the height (step 1) it applies from; 0 and no height where there is none.
+        let peer_min = zakura_chain::parameters::ycash::pq_coinbase_peer_min_version(network);
+        fields.insert(
+            "pq_peer_min_protocol_version".to_owned(),
+            json!(peer_min.map_or(0, |(version, _)| version)),
+        );
+        fields.insert(
+            "pq_peer_min_protocol_version_height".to_owned(),
+            height(peer_min.map(|(_, from)| from)),
+        );
         fields.insert(
             "ydf_mandate_end_height".to_owned(),
             json!(ydf_mandate_end_height(network).0),

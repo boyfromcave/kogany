@@ -6,7 +6,6 @@ use futures::stream::StreamExt;
 use tokio_util::codec::Framed;
 
 use crate::{
-    constants::CURRENT_NETWORK_PROTOCOL_VERSION,
     protocol::external::{AddrInVersion, Codec, Message},
     types::PeerServices,
     PeerSocketAddr, VersionMessage,
@@ -173,7 +172,11 @@ async fn check_version_message<PeerTransport>(
 
         // Required fields should be accurate and match most other peers.
         // (We can't test nonce randomness here.)
-        assert_eq!(version, CURRENT_NETWORK_PROTOCOL_VERSION);
+        // kogany: the default (`fast`) testnet advertises the PQ coinbase step 2 version (RC-3).
+        #[cfg(feature = "ycash")]
+        assert_eq!(version, crate::ycash::advertised_version(&network));
+        #[cfg(not(feature = "ycash"))]
+        assert_eq!(version, crate::constants::CURRENT_NETWORK_PROTOCOL_VERSION);
         assert_eq!(timestamp.timestamp() % (5 * 60), 0);
 
         // Other fields should be empty or zeroed.
