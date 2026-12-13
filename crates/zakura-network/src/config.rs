@@ -1620,6 +1620,17 @@ where
         ));
     }
 
+    // kogany: ycashd `InitError("-pqcoinbaseheight and -pqcoinbaseonlyheight may only be used on
+    // regtest.")`. A public network's step heights are compiled into its parameters (the
+    // default Testnet's included), as ycashd's are, so a configured Testnet does not take them.
+    if activation_heights.as_ref().is_some_and(|heights| {
+        heights.pq_coinbase_step1.is_some() || heights.pq_coinbase_step2.is_some()
+    }) {
+        return Err(de::Error::custom(
+            "pq_coinbase_step1_height and pq_coinbase_step2_height may only be used on regtest",
+        ));
+    }
+
     let mut params_builder = testnet::Parameters::build();
 
     if let Some(network_name) = network_name.clone() {

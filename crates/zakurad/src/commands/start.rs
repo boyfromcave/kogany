@@ -296,6 +296,31 @@ impl StartCmd {
                      reward could never be spent; use an SLH-DSA-SHA2-128s address)"
                 ));
             }
+            // An address the next block cannot pay yet: the node starts, and every template is
+            // refused by name until the height (`pq_miner_address_refusal`). Said once, when the
+            // chain tip is known (ycashd's start-up warnings, scheme review N-3).
+            if let (Some(tip), Some(pqready)) = (tip_height, network.pqready_activation_height()) {
+                let next = block::Height(tip.0.saturating_add(1));
+                if !network.is_pqready_active(next) {
+                    warn!(
+                        "mining.miner_address is a post-quantum address, which a coinbase pays \
+                         from height {} (the PQREADY upgrade); until then this node builds no \
+                         block template (next block {})",
+                        pqready.0, next.0
+                    );
+                } else if let Some(falcon) = network
+                    .pq_falcon_height()
+                    .filter(|falcon| key.scheme == 2 && next < *falcon)
+                {
+                    warn!(
+                        "mining.miner_address is an FN-DSA-512 address, and that signature \
+                         scheme is active from height {}; until then this node builds no block \
+                         template (next block {}). An SLH-DSA-SHA2-128s address is paid now",
+                        falcon.max(pqready).0,
+                        next.0
+                    );
+                }
+            }
             return Ok(());
         }
         let next_height = block::Height(tip_height.map_or(0, |tip| tip.0.saturating_add(1)));

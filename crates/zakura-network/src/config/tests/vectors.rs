@@ -1922,9 +1922,7 @@ fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
     // The schedule refusals reach the operator with the builder's text (ycashd's).
     const STEP1_BELOW_PQREADY: &str =
         "The post-quantum coinbase height (step 1) requires PQREADY active at or below it";
-    const STEP2_WITHOUT_STEP1: &str = "The post-quantum-only coinbase height (step 2) requires a post-quantum coinbase height (step 1)";
     const STEP2_NOT_ABOVE_STEP1: &str = "The post-quantum-only coinbase height (step 2) must be above the post-quantum coinbase height (step 1)";
-    const STEP2_BELOW_MANDATE_END: &str = "The post-quantum-only coinbase height (step 2) must not be below the end of the development-fund mandate";
     for (steps, text) in [
         ("pq_coinbase_step1_height = 9", STEP1_BELOW_PQREADY),
         ("pq_coinbase_step2_height = 10", STEP2_NOT_ABOVE_STEP1),
@@ -1939,9 +1937,9 @@ fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
         assert!(error.contains(text), "{steps}: {error}");
     }
 
-    // A configured testnet (a magic of its own: its fund mandate ends at 900,000): step 2 needs
-    // an explicit step 1 and is not below the end of the mandate, and the Regtest switch is
-    // refused.
+    // A configured testnet takes no step height (ycashd: "-pqcoinbaseheight and
+    // -pqcoinbaseonlyheight may only be used on regtest."; a public network's are compiled), and
+    // the Regtest switch is refused.
     let testnet = |params: &str, steps: &str| {
         toml::from_str::<Outer>(&format!(
             "[network]\n\
@@ -1960,14 +1958,16 @@ fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
              {steps}\n"
         ))
     };
-    let testnet_both = "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 1000000";
+    const REGTEST_ONLY: &str =
+        "pq_coinbase_step1_height and pq_coinbase_step2_height may only be used on regtest";
     for (params, steps, text) in [
+        ("", "pq_coinbase_step2_height = 1000000", REGTEST_ONLY),
+        ("", "pq_coinbase_step1_height = 12", REGTEST_ONLY),
         (
             "",
-            "pq_coinbase_step2_height = 1000000",
-            STEP2_WITHOUT_STEP1,
+            "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 1000000",
+            REGTEST_ONLY,
         ),
-        ("", both, STEP2_BELOW_MANDATE_END),
         (shield, "", "regtest_shield_coinbase is for regtest only"),
     ] {
         let error = testnet(params, steps)
@@ -1975,25 +1975,10 @@ fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
             .to_string();
         assert!(error.contains(text), "{params} {steps}: {error}");
     }
-    match testnet("", testnet_both) {
-        Ok(outer) => {
-            let network = &outer.network.network;
-            assert!(!network.is_regtest());
-            assert_eq!(network.pq_coinbase_step1_height(), Some(Height(12)));
-            assert_eq!(network.pq_coinbase_step2_height(), Some(Height(1_000_000)));
-            let serialized = toml::to_string(&outer).expect("serializes");
-            let back: Outer = toml::from_str(&serialized).expect("round-trips");
-            assert_eq!(
-                back.network.network.pq_coinbase_step1_height(),
-                Some(Height(12))
-            );
-            assert_eq!(
-                back.network.network.pq_coinbase_step2_height(),
-                Some(Height(1_000_000))
-            );
-        }
-        Err(error) => panic!("a configured testnet takes both heights: {error}"),
-    }
+    // Without them a configured testnet has neither height.
+    let outer = testnet("", "").expect("a configured testnet without step heights");
+    assert_eq!(outer.network.network.pq_coinbase_step1_height(), None);
+    assert_eq!(outer.network.network.pq_coinbase_step2_height(), None);
 }
 
 /// kogany (Yugen, free movement): the Regtest pool cap schedule is
