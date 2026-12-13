@@ -353,8 +353,9 @@ behaviours follow ycashd's there, each against Zakura's own:
   - _Changed heights._ The two heights are not upgrades, so nothing in the state notices a
     restart with other heights. The state database keeps the heights its chain was validated
     under, and the Falcon height its scheme test reads from step 1 (the file
-    `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon> <withdraw-only>`,
-    each a height or `none`; the fourth field is the Sapling withdraw-only height, below). Where a height differs and the node holds a block at or above the smaller of
+    `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon>`, each a height
+    or `none`, and a fourth field, the Sapling withdraw-only height (below), only where one is
+    set, so an earlier build still reads the record of a node without one). Where a height differs and the node holds a block at or above the smaller of
     the old and the new one (for the Falcon height, also at or above a step 1 height), the node
     does not start: "The heights of the post-quantum coinbase rule have changed (step 1: ...,
     was ...; step 2: ..., was ...; Falcon: ..., was ...) and this node's chain (height N) has

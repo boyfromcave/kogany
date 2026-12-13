@@ -65,15 +65,21 @@ fn name(height: Option<Height>) -> String {
     height.map_or_else(|| "none".to_string(), |height| height.0.to_string())
 }
 
-/// The record's text: `<step 1> <step 2> <falcon> <withdraw-only>`, each a height or `none`.
+/// The record's text: `<step 1> <step 2> <falcon>`, and ` <withdraw-only>` when a withdraw-only
+/// height is set, each a height or `none`. Without one the record keeps the three-field form an
+/// earlier build reads (a build before the withdraw-only rule refuses a four-field record), and
+/// a three-field record reads as no withdraw-only height, which with none set decides nothing.
 fn format(heights: Heights, withdraw_only: Option<Height>) -> String {
-    format!(
-        "{} {} {} {}\n",
+    let heights = format!(
+        "{} {} {}",
         name(heights.0),
         name(heights.1),
-        name(heights.2),
-        name(withdraw_only)
-    )
+        name(heights.2)
+    );
+    match withdraw_only {
+        Some(withdraw_only) => format!("{heights} {}\n", withdraw_only.0),
+        None => format!("{heights}\n"),
+    }
 }
 
 /// Reads a record back; `None` for text that is not one. A record of two fields (written before
@@ -175,8 +181,12 @@ pub(crate) fn check_and_record(
             }
         };
 
-    if record == Some((now, Some(withdraw_only_now))) {
-        return Ok(());
+    // The record already says what this node runs with: the same coinbase heights, and the
+    // same withdraw-only height (none is written as the three-field form).
+    if let Some((heights, withdraw_only)) = record {
+        if heights == now && withdraw_only.unwrap_or(None) == withdraw_only_now {
+            return Ok(());
+        }
     }
     let was = record.map(|(heights, _)| heights);
     match was {
@@ -306,12 +316,16 @@ mod tests {
             (Some(Height(8)), None, Some(Height(0))),
             (Some(Height(20)), Some(Height(40)), Some(Height(30))),
         ] {
-            for withdraw_only in [None, Some(Height(40)), Some(Height(90))] {
+            for withdraw_only in [Some(Height(40)), Some(Height(90))] {
                 assert_eq!(
                     parse(&format(heights, withdraw_only), None),
                     Some((heights, Some(withdraw_only)))
                 );
             }
+            // No withdraw-only height: the three-field form an earlier build reads.
+            let text = format(heights, None);
+            assert_eq!(text.split_whitespace().count(), 3, "{text:?}");
+            assert_eq!(parse(&text, None), Some((heights, None)));
         }
         // The two-field record takes the network's Falcon height; it and the three-field record
         // (written before the withdraw-only rule) have no withdraw-only height.
@@ -347,7 +361,7 @@ mod tests {
         // A record of the step heights, written at a start below them.
         let stepped = network(Some(20), Some(40));
         assert_eq!(check(dir, &stepped, Some(19)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("20 40 none none\n"));
+        assert_eq!(record(dir).as_deref(), Some("20 40 none\n"));
 
         // The same heights: any height.
         for highest in [None, Some(0), Some(19), Some(40), Some(9_000)] {
@@ -360,7 +374,7 @@ mod tests {
             check(dir, &later, Some(40)),
             refusal(dir, ["20", "20", "60", "40", "none", "none"], 40)
         );
-        assert_eq!(record(dir).as_deref(), Some("20 40 none none\n"));
+        assert_eq!(record(dir).as_deref(), Some("20 40 none\n"));
         // Step 2 moved down to 30: the smaller height counts.
         assert_eq!(
             check(dir, &network(Some(20), Some(30)), Some(30)),
@@ -377,7 +391,7 @@ mod tests {
             refusal(dir, ["10", "20", "40", "40", "none", "none"], 10)
         );
         assert_eq!(check(dir, &later, Some(39)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("20 60 none none\n"));
+        assert_eq!(record(dir).as_deref(), Some("20 60 none\n"));
 
         // An empty database (and one that holds the genesis block only) takes any heights.
         for highest in [None, Some(0)] {
@@ -401,7 +415,7 @@ mod tests {
         let dir = dir.path();
         let falcon30 = network_with_falcon(Some(20), Some(40), Some(30));
         assert_eq!(check(dir, &falcon30, Some(5)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("20 40 30 none\n"));
+        assert_eq!(record(dir).as_deref(), Some("20 40 30\n"));
 
         // Falcon moved from 30 to 25: blocks from 25 were judged under 30.
         let falcon25 = network_with_falcon(Some(20), Some(40), Some(25));
@@ -421,7 +435,7 @@ mod tests {
             refusal(dir, ["20", "20", "40", "40", "10", "30"], 20)
         );
         assert_eq!(check(dir, &falcon10, Some(19)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("20 40 10 none\n"));
+        assert_eq!(record(dir).as_deref(), Some("20 40 10\n"));
 
         // With no step 1 height (old or new) a Falcon change decides nothing.
         let dir2 = tempfile::tempdir().expect("a directory");
@@ -444,19 +458,19 @@ mod tests {
         // writes the record, so a later missing record means a lost one.
         let unset = Network::new_regtest(Default::default());
         assert_eq!(check(dir, &unset, Some(500)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("none none none none\n"));
+        assert_eq!(record(dir).as_deref(), Some("none none none\n"));
         fs::remove_file(dir.join(FILE_NAME)).expect("removes");
         // A Falcon height of 0 (as on the public networks): FN-DSA-512 is active from PQREADY's
         // height (8 here), the later of the two; a step 1 above the chain decides nothing yet.
         let falcon0 = network_with_falcon(Some(600), None, Some(0));
         assert_eq!(check(dir, &falcon0, Some(500)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("600 none 8 none\n"));
+        assert_eq!(record(dir).as_deref(), Some("600 none 8\n"));
         fs::remove_file(dir.join(FILE_NAME)).expect("removes");
 
         // Step heights above the highest block: nothing decided yet; recorded.
         let stepped = network(Some(20), Some(40));
         assert_eq!(check(dir, &stepped, Some(19)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("20 40 none none\n"));
+        assert_eq!(record(dir).as_deref(), Some("20 40 none\n"));
         fs::remove_file(dir.join(FILE_NAME)).expect("removes");
 
         // A step height at or below the highest block: refused, naming the record and the cache.
@@ -469,7 +483,7 @@ mod tests {
                 ),
                 "{error}"
             );
-            assert!(error.contains("\"20 40 none none\""), "{error}");
+            assert!(error.contains("\"20 40 none\""), "{error}");
             assert!(error.contains(&format!("(height {highest})")), "{error}");
             assert_eq!(record(dir), None, "a refusal records nothing");
         }
@@ -537,11 +551,44 @@ mod tests {
         // Below the smaller height the change is accepted and recorded.
         assert_eq!(check(dir, &w70, Some(59)), Ok(()));
         assert_eq!(record(dir).as_deref(), Some("16 40 none 70\n"));
-        // Set where it was none: refused from the new height.
+        // Removed below the chain: recorded in the three-field form an earlier build reads. Set
+        // again where it was none: refused from the new height (the record has no withdraw-only
+        // height, so the chain there was not validated under one).
         assert_eq!(check(dir, &unset, Some(10)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("16 40 none none\n"));
-        assert_eq!(check(dir, &w60, Some(60)), changed("60", "none", 60));
+        assert_eq!(record(dir).as_deref(), Some("16 40 none\n"));
+        let error = check(dir, &w60, Some(60)).expect_err("refused");
+        assert!(
+            error.starts_with(
+                "The state database has no record of the Sapling withdraw-only height"
+            ),
+            "{error}"
+        );
         assert_eq!(check(dir, &w60, Some(59)), Ok(()));
+        assert_eq!(record(dir).as_deref(), Some("16 40 none 60\n"));
+    }
+
+    /// With no withdraw-only height the record keeps the three-field form, so an earlier build
+    /// (whose parser takes two or three fields) can start on the same state; a four-field record
+    /// that names no height is read as none and left as it is.
+    #[cfg(feature = "yugen")]
+    #[test]
+    fn no_withdraw_only_height_keeps_the_three_field_record() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let dir = dir.path();
+        let unset = network_with_withdraw_only(None);
+        assert_eq!(check(dir, &unset, Some(10)), Ok(()));
+        let text = record(dir).expect("recorded");
+        assert_eq!(text, "16 40 none\n");
+        assert_eq!(text.split_whitespace().count(), 3);
+        assert_eq!(check(dir, &unset, Some(900)), Ok(()));
+        assert_eq!(record(dir).as_deref(), Some("16 40 none\n"));
+        fs::write(dir.join(FILE_NAME), "16 40 none none\n").expect("writes");
+        assert_eq!(check(dir, &unset, Some(900)), Ok(()));
+        assert_eq!(
+            record(dir).as_deref(),
+            Some("16 40 none none\n"),
+            "left as it is"
+        );
     }
 
     /// A record written before the withdraw-only rule (three fields) has no withdraw-only
@@ -579,6 +626,6 @@ mod tests {
         let unset = network_with_withdraw_only(None);
         fs::write(dir.join(FILE_NAME), "16 40 none\n").expect("writes");
         assert_eq!(check(dir, &unset, Some(5_000)), Ok(()));
-        assert_eq!(record(dir).as_deref(), Some("16 40 none none\n"));
+        assert_eq!(record(dir).as_deref(), Some("16 40 none\n"));
     }
 }
