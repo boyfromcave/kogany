@@ -1076,12 +1076,12 @@ mod payee_walk_tests {
         ));
         // Truncated tables: after the version byte, inside the entries, before the payee count.
         for len in [1, 2, 60, 131, 132] {
-            let mut b = table(&[legacy.clone()]);
+            let mut b = table(std::slice::from_ref(&legacy));
             b.truncate(len);
             assert!(run_scripts_all(&b, |_| false), "length {len}");
         }
         // The payee count says two, the bytes hold one: the one is read, nothing past the end.
-        let mut b = table(&[slh.clone()]);
+        let mut b = table(std::slice::from_ref(&slh));
         b[131] = 2;
         let mut seen = 0;
         assert!(run_scripts_all(&b, |_| {
@@ -1090,7 +1090,7 @@ mod payee_walk_tests {
         }));
         assert_eq!(seen, 1);
         // A length byte that runs past the end: the script is what is left.
-        let mut b = table(&[slh.clone()]);
+        let mut b = table(std::slice::from_ref(&slh));
         b[133] = 200;
         let mut got = Vec::new();
         assert!(run_scripts_all(&b, |s| {
