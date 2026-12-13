@@ -632,9 +632,9 @@ impl Network {
     /// ycash6 `Consensus::Params::nPQCoinbaseHeight`), `None` when step 1 never applies.
     ///
     /// Not a network upgrade. No public network has one: Mainnet and every built-in testnet
-    /// return `None`. A configured Testnet or Regtest sets it with
-    /// `activation_heights.pq_coinbase_step1_height`; Regtest reads an unset one as the PQREADY
-    /// height.
+    /// return `None`. Only Regtest sets it, with `activation_heights.pq_coinbase_step1_height`
+    /// (a configured Testnet refuses it, as ycashd does); Regtest reads an unset one as the
+    /// PQREADY height.
     pub fn pq_coinbase_step1_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]
@@ -648,8 +648,9 @@ impl Network {
     /// kogany: the PQ coinbase step 2 height on this network (pqready plan PQ-D5, PQ-D22;
     /// ycash6 `Consensus::Params::nPQCoinbaseOnlyHeight`), `None` when step 2 is never enforced.
     ///
-    /// Not a network upgrade. No public network has one. A configured Testnet or Regtest sets
-    /// it with `activation_heights.pq_coinbase_step2_height`; it has no default anywhere.
+    /// Not a network upgrade. No public network has one. Only Regtest sets it, with
+    /// `activation_heights.pq_coinbase_step2_height` (a configured Testnet refuses it, as
+    /// ycashd does); it has no default anywhere.
     pub fn pq_coinbase_step2_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]
