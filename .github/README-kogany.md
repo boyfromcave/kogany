@@ -289,7 +289,8 @@ three builds with that release name, the Linux debug split, the packages, SBOMs 
 then `publish-dry-run` checks the set and the notes file and prints the release it would create.
 A dry run has no token that can write a release and never signs; `publish` runs only on a pushed
 tag, or on a dispatch with `dry_run=false` naming an existing tag (a rebuild), which is refused
-unless it is dispatched from `upgrade/vault`. A dispatch and a tag push never share a concurrency
+unless it is dispatched from `upgrade/vault` or `upgrade/pqready` (the line from
+v1.9.0-ycash.beta6). A dispatch and a tag push never share a concurrency
 group, so a dry run cannot cancel a pending tag run; still, push the tag only once no dry run of
 the same name is in progress.
 
