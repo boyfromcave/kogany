@@ -160,3 +160,49 @@ fn a_zcash_build_refuses_a_height() {
     });
     assert!(result.is_err());
 }
+
+/// Cross-line contract rule 1: a checkpoint-verified block is not examined by any transaction
+/// rule, so on every network with a withdraw-only height the highest checkpoint is below it
+/// (neither line adds a checkpoint at or above W unless the other adds the same one). No
+/// built-in network sets W yet; this holds the line when a release does.
+#[test]
+fn checkpoints_stay_below_the_withdraw_only_height() {
+    let _init_guard = zakura_test::init();
+    #[allow(unused_mut)]
+    let mut networks = vec![
+        Network::Mainnet,
+        Network::new_default_testnet(),
+        Network::new_regtest(Default::default()),
+    ];
+    #[cfg(feature = "ycash")]
+    networks.extend([
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+    ]);
+    #[cfg(feature = "yugen")]
+    networks.push(Network::new_regtest(
+        crate::parameters::testnet::RegtestParameters::from(
+            crate::parameters::testnet::ConfiguredActivationHeights {
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
+                vault: Some(16),
+                yugen: Some(32),
+                pq_coinbase_step2: Some(40),
+                sapling_withdraw_only: Some(50),
+                ..Default::default()
+            },
+        ),
+    ));
+    for network in networks {
+        if let Some(withdraw_only) = network.sapling_withdraw_only_height() {
+            let highest = network.checkpoint_list().max_height();
+            assert!(
+                highest < withdraw_only,
+                "{network}: checkpoint at {highest:?}, withdraw-only height {withdraw_only:?}"
+            );
+        }
+    }
+}

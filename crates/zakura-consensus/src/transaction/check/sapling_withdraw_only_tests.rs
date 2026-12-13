@@ -287,3 +287,87 @@ fn the_network_form_is_keyed_on_the_height_alone() {
         }
     }
 }
+
+/// The shared vectors through the transaction verifier service itself, as a block's transaction
+/// and as a mempool candidate: from W every case the file marks invalid is refused with the rule
+/// (before any state is asked), and no case is refused with it below W or where the file marks
+/// it valid (those requests go on to the state, which this test does not serve, so they fail
+/// for another reason). This exercises the rule's call in `Verifier::call`. The network has the
+/// file's W with step 2 and Yugen at or below it (rule 5).
+#[cfg(feature = "yugen")]
+#[tokio::test]
+async fn shared_vectors_through_the_transaction_verifier() {
+    use std::collections::{HashMap, HashSet};
+
+    use chrono::Utc;
+    use tower::ServiceExt;
+    use zakura_chain::{
+        parameters::testnet::{ConfiguredActivationHeights, RegtestParameters},
+        transaction::UnminedTx,
+    };
+    use zakura_state as zs;
+
+    use crate::transaction::{Request, Verifier};
+
+    let _init_guard = zakura_test::init();
+    let vectors = load_pinned();
+    let w = u32::try_from(vectors["withdrawOnlyHeight"].as_u64().expect("W")).expect("a height");
+    let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        vault: Some(16),
+        yugen: Some(16),
+        pq_coinbase_step2: Some(w),
+        sapling_withdraw_only: Some(w),
+        ..Default::default()
+    }));
+    assert_eq!(network.sapling_withdraw_only_height(), Some(Height(w)));
+    let state = tower::service_fn(|_: zs::Request| async {
+        Err::<zs::Response, zs::BoxError>("this test serves no state".into())
+    });
+
+    let mut asked = 0;
+    for case in vectors["cases"].as_array().expect("cases") {
+        let name = case["name"].as_str().expect("name");
+        let tx: Arc<Transaction> = Arc::new(
+            hex::decode(case["hex"].as_str().expect("hex"))
+                .expect("hex")
+                .zcash_deserialize_into()
+                .expect("the vector parses"),
+        );
+        for check in case["checks"].as_array().expect("checks") {
+            let height =
+                Height(u32::try_from(check["height"].as_u64().expect("height")).expect("a height"));
+            let valid = check["valid"].as_bool().expect("valid");
+            let block = Request::Block {
+                transaction_hash: tx.hash(),
+                transaction: tx.clone(),
+                known_outpoint_hashes: Arc::new(HashSet::new()),
+                known_utxos: Arc::new(HashMap::new()),
+                height,
+                time: Utc::now(),
+                vault_snapshot: None,
+            };
+            let mempool = Request::Mempool {
+                transaction: UnminedTx::from(tx.clone()),
+                height,
+            };
+            for (kind, request) in [("block", block), ("mempool", mempool)] {
+                let verdict = Verifier::new_for_tests(&network, state)
+                    .oneshot(request)
+                    .await
+                    .map(|_| ());
+                let refused = verdict == Err(TransactionError::SaplingWithdrawOnly);
+                assert_eq!(
+                    refused, !valid,
+                    "{name} as a {kind} transaction at {height:?}: {verdict:?}"
+                );
+                asked += 1;
+            }
+        }
+    }
+    assert_eq!(asked, 7 * 3 * 2);
+}
