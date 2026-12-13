@@ -421,6 +421,7 @@ const V2_CASES: [&str; 6] = [
 
 /// kogany's name for a refusal in the second file: a Yugen reject reason as ycashd words it, else
 /// the `TransactionError` variant.
+#[cfg(feature = "yugen")]
 fn kogany_reason(error: &TransactionError) -> String {
     if let TransactionError::YugenRejected { reason, .. } = error {
         return (*reason).to_owned();
