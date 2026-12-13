@@ -5,6 +5,7 @@ mod address;
 mod destination;
 mod keys;
 mod opcodes;
+pub mod pq_coinbase;
 mod script;
 mod serialize;
 mod utxo;

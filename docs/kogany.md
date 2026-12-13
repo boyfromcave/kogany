@@ -51,7 +51,8 @@ field values and verdicts with and without them.
   one-way: nothing takes the database back to 30.2.0, though a beta2 `koganyd` still opens it
   ("The upgrade", below). ycashd fills its own index at its first beta3 start too; on kogany it
   is a database format step.
-- **`rpcversion` is 10** (`yed_getinfo`), as on ycashd 6.22.0-beta3. It was 9 in beta2.
+- **`rpcversion` was 10** (`yed_getinfo`) in beta3, as on ycashd 6.22.0-beta3; it was 9 in
+  beta2. It is 14 since the post-quantum coinbase rule (below), with and without `yugen`.
 - **`mining.ydf`: the development-fund donation is opt-in.** After the fund's mandate ends a
   block this node builds pays the miner the whole subsidy and every fee by default
   (`ydf = 0`). A miner who wants to keep donating sets `ydf = 5` under `[mining]` (ycashd's
@@ -294,13 +295,103 @@ behaviours follow ycashd's there, each against Zakura's own:
   the switch off on a node whose RPC port untrusted clients can reach. With it off the answers
   carry none of these fields and read nothing extra; `vout[].valueSat` and `authdigest`, which
   cost nothing, are always served, as on every ycashd.
+- **The post-quantum coinbase rule** (ycashd `doc/pqready.md`, "The coinbase rule"). Mining
+  rewards move to post-quantum addresses in two steps, each at a height of its own per network
+  (`pq_coinbase_step1_height`, `pq_coinbase_step2_height` beside the activation heights, on
+  regtest only, as ycashd's `-pqcoinbaseheight` and `-pqcoinbaseonlyheight`; a configured
+  testnet refuses them, and a public network's, the fast testnet's included, are compiled into
+  its parameters. No public network has either yet). From step 1 a coinbase output that pays a post-quantum address is
+  spent without being shielded first, and a coinbase may not pay value to a post-quantum script
+  whose signature scheme is not active at the block's height (`bad-cb-pq-scheme-inactive`:
+  FN-DSA-512 below the Falcon height, or on a network with none, such as regtest by default);
+  from step 2 a coinbase pays post-quantum addresses only (a block is refused with
+  `bad-cb-pq-only-shielded-output`, then `bad-cb-pq-scheme-inactive`, then
+  `bad-cb-pq-only-output-not-pq`, in that order, as on ycashd) and no coinbase coin must be
+  shielded. A Yugen bundle whose payee table names a script the rule refuses is refused by the
+  mempool where the next block is under the rule (`yugen-bundle-payee-not-pq`,
+  `yugen-bundle-payee-scheme-inactive`) and left out of templates; one already in the mempool
+  when the tip reaches such a height leaves it, with its descendants, so its nullifiers are
+  free for a corrected bundle (ycashd's sweep when a block connects).
+  - _Schedule._ The node does not start with a schedule that leaves a height no coinbase can
+    meet, with ycashd's texts: step 1 below PQREADY, step 2 without or not above step 1, step 2
+    below the end of the development-fund mandate, step 2 at a height that still requires the
+    founders' reward of before the Ycash upgrade. The same is asked of Mainnet's compiled
+    heights at build time. The last refusal cannot occur on kogany, which reads "Ycash is
+    active" from the upgrade order (PQREADY is above Ycash in it); ycashd reads the Ycash
+    upgrade's own height and refuses a `-nuparams` schedule that leaves it out.
+    One schedule is not refused, on a regtest only: Zcash funding
+    streams (a setting of Zakura's that no Ycash network and no ycashd has) that are still
+    active at a step 2 height. Their outputs pay P2SH scripts, so no coinbase is valid from
+    that height and the chain stops there. Do not configure funding streams with a step 2
+    height.
+  - _The miner address._ `mining.miner_address` is the one miner address, as `-mineraddress`
+    is: it takes a plain-YEC post-quantum address (`sqf…`/`sqs…`, `tqf…`/`tqs…`, `rqf…`/`rqs…`)
+    on a network that has the PQREADY upgrade. A template pays it from PQREADY (before step 1
+    its reward is shielded like any coinbase output) and only where its scheme is active at the
+    template's height; from step 2 a template is built only for a post-quantum address.
+    Otherwise `getblocktemplate` and `generate` answer `pq-coinbase-miner-address: ...` with
+    the height (code -1). A node does not start with a post-quantum address on a network
+    without PQREADY, with an FN-DSA-512 address on a network with no Falcon height, or, where
+    its next block is under step 2, with an address that is not post-quantum; below that
+    height it starts and logs once what has to change. The address is judged for each template
+    at the template's own height: a long poll that waits at the block before the last one a
+    legacy address is paid in still answers with a template for that last block.
+    `mining.extra_coinbase_data` is written with a post-quantum address as with any other.
+    The texts are ycashd's with `mining.miner_address` for `-mineraddress`; where ycashd's text
+    names its wallet (`getnewaddress pq`, `getnewaddress pqslh`) kogany, which has none, names
+    its setting or the scheme.
+  - _The calls._ `getblocktemplate` and `getcoinbasetemplatefor` carry
+    `"pqcoinbase": {"step": 0|1|2, "step1height": n, "step2height": n}` (-1 for a step 2 height
+    that is not set), on a network that has a step 1 height and on no other.
+    `getcoinbasetemplatefor` refuses a post-quantum address of a scheme that is not active at
+    the height ("... pq (the address's signature scheme is not active at that height)") and a
+    named bundle whose run pays one (`pq-coinbase-record-run-scheme-inactive`), beside the
+    step 2 refusals.
+  - _Reorgs._ A reorg to below either height puts the old rule back: the mempool is emptied
+    and verified again at the new tip on every reorg, so a transaction that needed the step
+    leaves it.
+  - _Changed heights._ The two heights are not upgrades, so nothing in the state notices a
+    restart with other heights. The state database keeps the heights its chain was validated
+    under, and the Falcon height its scheme test reads from step 1 (the file
+    `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon>`, each a height
+    or `none`). Where a height differs and the node holds a block at or above the smaller of
+    the old and the new one (for the Falcon height, also at or above a step 1 height), the node
+    does not start: "The heights of the post-quantum coinbase rule have changed (step 1: ...,
+    was ...; step 2: ..., was ...; Falcon: ..., was ...) and this node's chain (height N) has
+    blocks validated under the old ones." ycashd then names `-reindex`; kogany has none, and
+    names the state cache directory to delete before syncing again. Not a consensus rule.
+    The record is a file and not a database entry: the state's format rules make any new key a
+    format version change. **The file is part of the state.** A copy of the state (a snapshot,
+    a backup) keeps it; the snapshot bundles copy the whole directory and do. A database with
+    blocks and no record (one made before this rule, or a copy that left the file out) starts
+    and is recorded where no step height is at or below its highest block; otherwise the node
+    does not start, says so, and names the remedy: if the copy came from a node with the same
+    heights, write the line it prints to the file; else delete the state cache and sync
+    again. An unreadable record stops the node with the same advice (delete the file). After
+    running an older release past a step height, delete the state cache: an older release
+    leaves the record as it was. A regtest datadir made before this rule, with its chain at or
+    above PQREADY (step 1's default there), meets the missing-record refusal.
+  - _Checkpoints._ A checkpoint-verified block is not examined by the rule (it is pinned by
+    hash). When a public network sets the heights, its release note says that a checkpoint
+    above step 2 stands in for the rule there.
+  - _Regtest._ `regtest_shield_coinbase = true` turns the forced-shielding rule on (ycashd's
+    `-regtestshieldcoinbase`); only a `ycash` build reads the key. Two regtest nodes that
+    differ in it, or in a step height, share one network magic and split, as two ycashd would.
+  - _Different from ycashd, by reason only._ A coinbase that breaks this rule and a rule
+    ycashd asks in `CheckBlock` (a JoinSplit in the coinbase, sigops, its version or expiry)
+    is refused on both lines; ycashd names the other rule, kogany this one. An immature legacy
+    coinbase spent to a transparent output answers the shielding reason on kogany and
+    `bad-txns-premature-spend-of-coinbase` on ycashd, as before this rule.
+
+  `rpcversion` is 14 with this rule.
 - **The YED payout key.** A transparent P2PKH `mining.miner_address` is also the Yellowback payout
   key the coinbase tag names, as ycashd takes `-mineraddress` when no `-yellowbackpayoutaddress`
   is set. `mining.yellowback_payout_address` (ycashd `-yellowbackpayoutaddress`) names the key
   explicitly: a transparent P2PKH address (the tag is v1, 36 bytes) or, since beta4, a plain-YEC
   post-quantum address of the network, `sqf…`/`sqs…`, `tqf…`/`tqs…` or `rqf…`/`rqs…` (the tag is
   v2, 49 bytes, and the pool fees of mints and redeems pay that key's 35-byte script). A
-  post-quantum `mining.miner_address` is not taken yet: set the payout address instead. `mining.yellowback_payout_default = false` (ycashd `-yellowbackpayoutdefault=0`, default
+  post-quantum `mining.miner_address` is the payout default as a P2PKH one is (a v2 tag), as
+  ycashd's post-quantum `-mineraddress`. `mining.yellowback_payout_default = false` (ycashd `-yellowbackpayoutdefault=0`, default
   on) leaves the node without a payout key: it emits no tag and `yed_setquote` refuses
   `no-payout-address`, as a ycashd mining to its wallet does. A Yellowback-live node can then mine
   to a transparent address without naming a payout key.

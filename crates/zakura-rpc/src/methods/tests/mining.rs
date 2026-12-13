@@ -57,7 +57,7 @@ fn rpc<M: MempoolService, R: ReadStateService>(
     let (rpc, queue) = TestRpcImpl::new_for_tests(
         network,
         config::mining::Config {
-            miner_address: Some(miner_address),
+            miner_address: Some(miner_address.into()),
             internal_miner: true,
             optimistic_block_inventory: true,
             ..Default::default()

@@ -86,6 +86,9 @@ pub mod check;
 pub(crate) mod finalized_state;
 pub(crate) mod non_finalized_state;
 mod pending_utxos;
+// kogany: the PQ coinbase rule's changed-heights guard.
+#[cfg(feature = "ycash")]
+mod pq_coinbase_guard;
 mod queued_blocks;
 pub(crate) mod read;
 // kogany (W4-c): the Vault upgrade's set state across finalized and non-finalized states.
@@ -519,6 +522,25 @@ impl StateService {
 
         let non_finalized_block_write_sent_hashes = SentHashes::new(&non_finalized_state);
         let finalized_tip_height = finalized_tip.as_ref().map(|tip| tip.height.0);
+
+        // kogany: the PQ coinbase rule's step heights against the ones this database's chain
+        // was validated under (ycashd's start-up guard; not a consensus rule). The highest
+        // block the node holds is the finalized tip or a restored non-finalized block, on any
+        // chain: each was checked under the recorded heights.
+        #[cfg(feature = "ycash")]
+        pq_coinbase_guard::check_and_record(
+            &config.db_path(
+                crate::constants::STATE_DATABASE_KIND,
+                crate::constants::state_database_format_version_in_code().major,
+                network,
+            ),
+            network,
+            non_finalized_state
+                .chain_iter()
+                .map(|chain| chain.non_finalized_tip_height())
+                .chain(finalized_tip.as_ref().map(|tip| tip.height))
+                .max(),
+        )?;
         let initial_tip = non_finalized_state
             .best_tip_block()
             .map(|cv_block| cv_block.block.clone())

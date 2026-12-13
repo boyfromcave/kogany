@@ -206,6 +206,22 @@ pub fn transparent_coinbase_spend(
         return Ok(());
     }
 
+    // # Consensus (Ycash, PQ coinbase step 1, pqready plan PQ-D4)
+    //
+    // In the grace period a coinbase output paying a coinbase-eligible post-quantum script is
+    // exempt from the forced-shielding rule, and only its maturity (unchanged, 100 blocks) is
+    // checked. Every other coinbase output is refused as before, so a transaction that spends
+    // one exempt and one non-exempt coinbase output and has a transparent output is refused.
+    let spend_restriction = match spend_restriction {
+        DisallowCoinbaseSpendUnlessPq { spend_height }
+            if utxo.output.lock_script.is_pq_coinbase_eligible() =>
+        {
+            CheckCoinbaseMaturity { spend_height }
+        }
+        DisallowCoinbaseSpendUnlessPq { .. } => DisallowCoinbaseSpend,
+        other => other,
+    };
+
     match spend_restriction {
         CheckCoinbaseMaturity { spend_height } => {
             let min_spend_height = utxo.height + MIN_TRANSPARENT_COINBASE_MATURITY.into();
@@ -222,7 +238,9 @@ pub fn transparent_coinbase_spend(
                 })
             }
         }
-        DisallowCoinbaseSpend => Err(UnshieldedTransparentCoinbaseSpend { outpoint }),
+        DisallowCoinbaseSpend | DisallowCoinbaseSpendUnlessPq { .. } => {
+            Err(UnshieldedTransparentCoinbaseSpend { outpoint })
+        }
     }
 }
 

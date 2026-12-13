@@ -35,6 +35,11 @@ pub enum MinerAddress {
     ///
     /// [ZIP 320]: https://zips.z.cash/zip-0320
     Tex([u8; 20]),
+
+    /// Ycash: a plain-YEC post-quantum address (TX_PQPKH), a post-quantum
+    /// `mining.miner_address`.
+    #[cfg(feature = "ycash")]
+    Pq(zakura_chain::transparent::PqKeyId),
 }
 
 impl MinerAddress {

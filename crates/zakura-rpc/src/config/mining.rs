@@ -30,6 +30,76 @@ pub(crate) const ZAKURA_COINBASE_SEPARATOR: &str = ": ";
 pub(crate) const MAX_USER_COINBASE_DATA_LEN: usize =
     MAX_MINER_DATA_LEN - ZAKURA_COINBASE_MARKER.len() - ZAKURA_COINBASE_SEPARATOR.len() - 2;
 
+/// The value of `mining.miner_address`: an address `ZcashAddress` parses.
+///
+/// Ycash: the node's one miner address, as ycashd's `-mineraddress` is. It may also be a
+/// plain-YEC post-quantum address, which is no `ZcashAddress` (ycashd D-Q-20: no
+/// `PaymentAddress` either) and is kept as written. Its network is checked where the network
+/// is known ([`crate::methods::types::get_block_template::MinerParams::new`], and at startup).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MinerAddressSetting {
+    /// A transparent, Sapling or unified address.
+    Address(ZcashAddress),
+    /// Ycash: a plain-YEC post-quantum address (TX_PQPKH), of any Ycash network.
+    #[cfg(feature = "ycash")]
+    Pq(String),
+}
+
+impl MinerAddressSetting {
+    /// The address, when the setting is one `ZcashAddress` parses.
+    pub fn address(&self) -> Option<&ZcashAddress> {
+        match self {
+            Self::Address(address) => Some(address),
+            #[cfg(feature = "ycash")]
+            Self::Pq(_) => None,
+        }
+    }
+
+    /// Ycash: the post-quantum address, as written, when the setting is one.
+    #[cfg(feature = "ycash")]
+    pub fn pq(&self) -> Option<&str> {
+        match self {
+            Self::Pq(encoded) => Some(encoded),
+            Self::Address(_) => None,
+        }
+    }
+}
+
+impl From<ZcashAddress> for MinerAddressSetting {
+    fn from(address: ZcashAddress) -> Self {
+        Self::Address(address)
+    }
+}
+
+impl std::str::FromStr for MinerAddressSetting {
+    type Err = zcash_address::ParseError;
+
+    fn from_str(encoded: &str) -> Result<Self, Self::Err> {
+        match encoded.parse::<ZcashAddress>() {
+            Ok(address) => Ok(Self::Address(address)),
+            #[cfg(feature = "ycash")]
+            Err(error) => match encoded.parse::<zakura_chain::transparent::Address>() {
+                Ok(zakura_chain::transparent::Address::PayToPqKeyHash { .. }) => {
+                    Ok(Self::Pq(encoded.to_owned()))
+                }
+                _ => Err(error),
+            },
+            #[cfg(not(feature = "ycash"))]
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl std::fmt::Display for MinerAddressSetting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Address(address) => address.fmt(f),
+            #[cfg(feature = "ycash")]
+            Self::Pq(encoded) => f.write_str(encoded),
+        }
+    }
+}
+
 /// Mining configuration section.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
@@ -39,8 +109,15 @@ pub struct Config {
     /// Used in coinbase tx constructed in `getblocktemplate` RPC. Sapling-only
     /// addresses are unsupported. Unified addresses use their Orchard receiver
     /// for Ironwood rewards after NU6.3, or their transparent receiver otherwise.
+    ///
+    /// Ycash: the one miner address, as ycashd's `-mineraddress`. It may also be a plain-YEC
+    /// post-quantum address of this network (`sqf…`/`sqs…`, `tqf…`/`tqs…` or `rqf…`/`rqs…`), on a
+    /// network that has a PQ coinbase step 1 height (pqready plan PQ-D4, PQ-D5). A template
+    /// pays a post-quantum address from step 1 and not before; from step 2 a coinbase pays
+    /// post-quantum addresses only, so a template is built only for one, and `getblocktemplate`
+    /// answers `pq-coinbase-miner-address: ...` otherwise.
     #[serde(with = "miner_address")]
-    pub miner_address: Option<ZcashAddress>,
+    pub miner_address: Option<MinerAddressSetting>,
 
     /// Optional tag that Zakura appends to the coinbase input of every block it
     /// builds, after the Zakura `🌸` marker and a `: ` separator.
@@ -185,10 +262,9 @@ mod yellowback_payout_address {
 
 mod miner_address {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use zcash_address::ZcashAddress;
 
     pub(super) fn serialize<S>(
-        address: &Option<ZcashAddress>,
+        address: &Option<super::MinerAddressSetting>,
         serializer: S,
     ) -> Result<S::Ok, S::Error>
     where
@@ -200,7 +276,9 @@ mod miner_address {
             .serialize(serializer)
     }
 
-    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<ZcashAddress>, D::Error>
+    pub(super) fn deserialize<'de, D>(
+        deserializer: D,
+    ) -> Result<Option<super::MinerAddressSetting>, D::Error>
     where
         D: Deserializer<'de>,
     {

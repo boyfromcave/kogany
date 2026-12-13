@@ -308,9 +308,16 @@ class Pool:
                 'previousblockhash': t['previousblockhash'], 'addresstype': ADDRESSTYPE[kind]}
         got = {k: res[k] for k in want}
         check(got == want, '%s at %d: the answer is %r, want %r' % (kind, height, got, want))
-        check(sorted(res) == sorted(['data', 'hash', 'height', 'previousblockhash', 'addresstype', 'subsidy',
-                                     'fund', 'fundrule', 'fees', 'amount', 'txcount', 'flags', 'sigops']),
+        # `pqcoinbase` (rpcversion 14, the PQ coinbase rule) is there on a network with a step 1 height:
+        # Regtest's step 1 defaults to the PQREADY height, so a koganyd with the rule prints it here,
+        # and a ycashd from before the rule does not. Its shape is checked; the rest must be exact.
+        keys = sorted(k for k in res if k != 'pqcoinbase')
+        check(keys == sorted(['data', 'hash', 'height', 'previousblockhash', 'addresstype', 'subsidy',
+                              'fund', 'fundrule', 'fees', 'amount', 'txcount', 'flags', 'sigops']),
               'the answer\'s keys are %r' % sorted(res))
+        if 'pqcoinbase' in res:
+            check(sorted(res['pqcoinbase']) == ['step', 'step1height', 'step2height'],
+                  'the answer\'s pqcoinbase is %r' % (res['pqcoinbase'],))
 
         # the fund output is the stock coinbase's own: same value, same script
         stock = self.y.ok('decoderawtransaction', t['coinbasetxn']['data'])
@@ -353,6 +360,10 @@ class Pool:
             return
         theirs = self.call(self.y, address, t)
         skip = ('data', 'hash') if kind == SAPLING else ()
+        # `pqcoinbase` is compared where both lines print it (a ycashd from before the PQ coinbase rule
+        # does not).
+        if 'pqcoinbase' not in theirs:
+            skip += ('pqcoinbase',)
         mine = {k: v for k, v in res.items() if k not in skip}
         check(mine == {k: v for k, v in theirs.items() if k not in skip},
               '%s at %d: kogany answers %r, ycashd %r' % (kind, t['height'], mine, theirs))

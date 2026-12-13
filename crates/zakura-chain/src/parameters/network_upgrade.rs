@@ -628,6 +628,69 @@ impl Network {
         }
     }
 
+    /// kogany: the PQ coinbase step 1 height on this network (pqready plan PQ-D4, PQ-D22;
+    /// ycash6 `Consensus::Params::nPQCoinbaseHeight`), `None` when step 1 never applies.
+    ///
+    /// Not a network upgrade. No public network has one: Mainnet and every built-in testnet
+    /// return `None`. Only Regtest sets it, with `activation_heights.pq_coinbase_step1_height`
+    /// (a configured Testnet refuses it, as ycashd does); Regtest reads an unset one as the
+    /// PQREADY height.
+    pub fn pq_coinbase_step1_height(&self) -> Option<block::Height> {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_COINBASE_STEP1,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.pq_coinbase_step1_height(),
+        }
+    }
+
+    /// kogany: the PQ coinbase step 2 height on this network (pqready plan PQ-D5, PQ-D22;
+    /// ycash6 `Consensus::Params::nPQCoinbaseOnlyHeight`), `None` when step 2 is never enforced.
+    ///
+    /// Not a network upgrade. No public network has one. Only Regtest sets it, with
+    /// `activation_heights.pq_coinbase_step2_height` (a configured Testnet refuses it, as
+    /// ycashd does); it has no default anywhere.
+    pub fn pq_coinbase_step2_height(&self) -> Option<block::Height> {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_COINBASE_STEP2,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.pq_coinbase_step2_height(),
+        }
+    }
+
+    /// kogany: the PQ coinbase step in force at `height`: 0 before the step 1 height (or with
+    /// none), 1 from the step 1 height (the grace period), 2 from the step 2 height.
+    ///
+    /// - Step 1: a transaction that spends a coinbase output paying a coinbase-eligible
+    ///   post-quantum script ([`transparent::Script::is_pq_coinbase_eligible`]) is exempt from
+    ///   the forced-shielding rule.
+    /// - Step 2: every coinbase output with a non-zero value pays such a script, a coinbase has
+    ///   no Sapling output, and no coinbase output is under the forced-shielding rule.
+    ///
+    ///
+    /// The two answers are ycashd's own predicates, each on its own terms
+    /// (`ycash6 src/main.cpp`): step 1 asks that PQREADY is active at `height` as well
+    /// (`IsPQCoinbaseStep1Active`), step 2 asks its height alone (`IsPQCoinbaseStep2Active`).
+    /// The schedule refusals put step 1 at or above PQREADY on every network
+    /// (`check_pq_coinbase_schedule_of`, and at build time for Mainnet), so asking PQREADY
+    /// changes no answer on a network that passed them; it keeps the step at 0 on parameters
+    /// that did not.
+    ///
+    /// [`transparent::Script::is_pq_coinbase_eligible`]: crate::transparent::Script::is_pq_coinbase_eligible
+    pub fn pq_coinbase_step(&self, height: block::Height) -> u8 {
+        let from = |step: Option<block::Height>| step.is_some_and(|step| height >= step);
+        if from(self.pq_coinbase_step2_height()) {
+            2
+        } else if self.is_pqready_active(height) && from(self.pq_coinbase_step1_height()) {
+            1
+        } else {
+            0
+        }
+    }
+
     /// Returns `true` if the Vault upgrade's rules apply at `height` on this network: Vault is
     /// **present** in [`Network::activation_list`] and `height` is at or above its key.
     ///

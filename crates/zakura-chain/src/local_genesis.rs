@@ -440,6 +440,9 @@ fn configured_activation_heights(
         yugen: (latest_network_upgrade == Yugen).then_some(activation_height),
         // kogany: no Falcon height (a local genesis is a Zcash-style chain).
         pq_falcon: None,
+        // kogany: nor a PQ coinbase step height.
+        pq_coinbase_step1: None,
+        pq_coinbase_step2: None,
         nu5: (latest_network_upgrade >= Nu5).then_some(activation_height),
         nu6: (latest_network_upgrade >= Nu6).then_some(activation_height),
         nu6_1: (latest_network_upgrade >= Nu6_1).then_some(activation_height),

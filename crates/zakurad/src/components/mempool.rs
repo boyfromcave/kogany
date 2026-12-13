@@ -439,6 +439,9 @@ fn peer_action(error: &TransactionError) -> PeerAction {
         | CoinbaseHasJoinSplit
         | CoinbaseHasSpend
         | CoinbaseHasOutputPreHeartwood
+        | CoinbaseOutputNotPq { .. }
+        | CoinbaseHasShieldedOutputPqStep2
+        | CoinbaseOutputSchemeInactive { .. }
         | CoinbaseHasEnableSpendsOrchard
         | CoinbaseHasEnableSpendsIronwood
         | CoinbaseHasOrchardShieldedData
@@ -1428,6 +1431,15 @@ impl Service<Request> for Mempool {
 
                 mined_mempool_ids.extend(mined);
                 invalidated_ids.extend(invalidated);
+
+                // Ycash (Yugen): the PQ coinbase rule's payee policy at the next height; a
+                // bundle no block can carry any more leaves the mempool and frees its
+                // nullifiers (ycashd `ConnectTip`'s sweep, `yugen::StaleInPool`). A reorg
+                // re-verifies every transaction at the new tip, which applies the same policy.
+                #[cfg(feature = "yugen")]
+                if let Ok(next) = block.height.next() {
+                    invalidated_ids.extend(storage.remove_payee_refused_bundles(network, next));
+                }
 
                 // Ycash: re-check what is left at the new tip (kogany W6-c, below).
                 #[cfg(feature = "ycash")]

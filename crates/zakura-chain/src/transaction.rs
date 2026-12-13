@@ -593,7 +593,18 @@ impl Transaction {
             // transparent outputs, because of other consensus rules.
             CheckCoinbaseMaturity { spend_height }
         } else {
-            DisallowCoinbaseSpend
+            // # Consensus (Ycash, pqready plan PQ-D4, PQ-D5 as amended, PQ-D13)
+            //
+            // From the PQ coinbase step 2 height no coinbase output is under the
+            // forced-shielding rule: only maturity is checked. From the step 1 height (the
+            // grace period) a coinbase output paying a coinbase-eligible post-quantum script is
+            // exempt, decided per spent output. Before step 1, and on a network with neither
+            // height, the rule is unchanged.
+            match network.pq_coinbase_step(spend_height) {
+                0 => DisallowCoinbaseSpend,
+                1 => DisallowCoinbaseSpendUnlessPq { spend_height },
+                _ => CheckCoinbaseMaturity { spend_height },
+            }
         }
     }
 

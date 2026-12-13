@@ -143,6 +143,18 @@ pub enum CoinbaseSpendRestriction {
         /// The height at which the UTXO is spent
         spend_height: block::Height,
     },
+
+    /// Ycash (kogany), PQ coinbase step 1 (pqready plan PQ-D4): as
+    /// [`DisallowCoinbaseSpend`](Self::DisallowCoinbaseSpend), the UTXO is spent in a
+    /// transaction with one or more transparent outputs on a network where coinbase outputs
+    /// must be shielded, but the spend is at a height where step 1 is in force and step 2 is
+    /// not: a coinbase output paying a coinbase-eligible post-quantum script
+    /// ([`Script::is_pq_coinbase_eligible`](super::Script::is_pq_coinbase_eligible)) is exempt
+    /// and only its maturity is checked; any other coinbase output is refused as before.
+    DisallowCoinbaseSpendUnlessPq {
+        /// The height at which the UTXO is spent
+        spend_height: block::Height,
+    },
 }
 
 /// Compute an index of [`Utxo`]s, given an index of [`OrderedUtxo`]s.

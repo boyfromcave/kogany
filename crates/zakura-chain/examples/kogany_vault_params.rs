@@ -11,7 +11,9 @@
 //! `Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT`), `pqready_activation_height` (the height
 //! the PQREADY rules start at: Vault's where the network names no PQREADY height of its own, as
 //! ycash6 compiles it), `pqready_branch_id` (eight hex digits, as ycash6 prints
-//! `vault_branch_id`; testnet-yb-slow has its own) and `ydf_mandate_end_height`
+//! `vault_branch_id`; testnet-yb-slow has its own), `pq_coinbase_step1_height` and
+//! `pq_coinbase_step2_height` (the PQ coinbase rule's two heights, ycash6 `nPQCoinbaseHeight` and
+//! `nPQCoinbaseOnlyHeight`) and `ydf_mandate_end_height`
 //! (`nYdfMandateEndHeight`, the first height without a mandatory development-fund output; the
 //! fast profile's is the release-candidate cut gate of beta3 item 5). The protocol version, Falcon
 //! height, set maturity, the other branch ids, shadow split and YED columns are other chunks'
@@ -47,6 +49,16 @@ fn main() {
         fields.insert(
             "pqready_branch_id".to_owned(),
             json!(format!("{:08x}", u32::from(pqready_branch_id))),
+        );
+        // The PQ coinbase rule's two heights (ycash6 `nPQCoinbaseHeight`,
+        // `nPQCoinbaseOnlyHeight`): no public network has either.
+        fields.insert(
+            "pq_coinbase_step1_height".to_owned(),
+            height(network.pq_coinbase_step1_height()),
+        );
+        fields.insert(
+            "pq_coinbase_step2_height".to_owned(),
+            height(network.pq_coinbase_step2_height()),
         );
         fields.insert(
             "ydf_mandate_end_height".to_owned(),

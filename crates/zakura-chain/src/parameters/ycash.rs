@@ -51,6 +51,14 @@ pub mod mainnet {
     /// (`ycash6 src/chainparams.cpp:131-132`). Zakura enforces it through the checkpoint list.
     pub const YCASH_ACTIVATION_BLOCK_HASH: &str =
         "0000014fbc5917ba8bcacf3336faf588d86b32443aa3a490a587af5750c77ec5";
+
+    /// The PQ coinbase step 1 height on Ycash mainnet (pqready plan PQ-D4, PQ-D22; ycash6
+    /// `nPQCoinbaseHeight`): none is set. A height written here is held to the schedule
+    /// refusals at build time (`compiled_pq_coinbase_schedule_is_valid`).
+    pub const PQ_COINBASE_STEP1: Option<Height> = None;
+    /// The PQ coinbase step 2 height on Ycash mainnet (pqready plan PQ-D5, PQ-D22; ycash6
+    /// `nPQCoinbaseOnlyHeight`): none is set.
+    pub const PQ_COINBASE_STEP2: Option<Height> = None;
 }
 
 /// Network upgrade activation heights on the re-forked Ycash testnet, the `fast` profile.
@@ -174,6 +182,77 @@ const _: () = assert!(
 const _: () = assert!(
     compiled_vault_has_pqready(TESTNET_ACTIVATION_HEIGHTS, Some(testnet::PQREADY_FAST)),
     "The Vault upgrade requires PQREADY active at or below its height (vault owners are post-quantum keys)"
+);
+
+/// Whether compiled PQ coinbase step heights meet ycashd's start-up rules for a network's final
+/// parameters (`ycash6 src/init.cpp`, the five refusals of
+/// `testnet::check_pq_coinbase_schedule_of`), given the network's compiled activation list and
+/// the end of its development-fund mandate:
+///
+/// - step 1 needs PQREADY at or below it (the list's `PqReady` key, or its `Vault` key where
+///   PQREADY has none: `compiled_vault_has_pqready`);
+/// - step 2 needs step 1, strictly below it;
+/// - step 2 is not below the end of the mandate;
+/// - step 2 is not a height that still requires the founders' reward of before the Ycash
+///   upgrade. Asked here in a stronger form a compiled Ycash network always meets: the Ycash
+///   upgrade is in the list at or below step 2.
+///
+/// The builders ask the same of a Testnet or Regtest at run time; Mainnet has no builder, so
+/// its compiled heights are asked here.
+pub(super) const fn compiled_pq_coinbase_schedule_is_valid(
+    list: &[(Height, NetworkUpgrade)],
+    step1: Option<Height>,
+    step2: Option<Height>,
+    mandate_end: Height,
+) -> bool {
+    let mut pqready = None;
+    let mut vault = None;
+    let mut ycash = None;
+    let mut i = 0;
+    while i < list.len() {
+        match list[i].1 {
+            PqReady => pqready = Some(list[i].0 .0),
+            Vault => vault = Some(list[i].0 .0),
+            Ycash => ycash = Some(list[i].0 .0),
+            _ => {}
+        }
+        i += 1;
+    }
+    let pqready = match (pqready, vault) {
+        (Some(height), _) | (None, Some(height)) => Some(height),
+        (None, None) => None,
+    };
+    if let Some(Height(step1)) = step1 {
+        match pqready {
+            Some(pqready) if pqready <= step1 => {}
+            _ => return false,
+        }
+    }
+    if let Some(Height(step2)) = step2 {
+        let Some(Height(step1)) = step1 else {
+            return false;
+        };
+        if step2 <= step1 || step2 < mandate_end.0 {
+            return false;
+        }
+        match ycash {
+            Some(ycash) if ycash <= step2 => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+// Mainnet's compiled step heights are refused at build time, where ycashd refuses them at
+// start-up and the Testnet and Regtest builders refuse theirs.
+const _: () = assert!(
+    compiled_pq_coinbase_schedule_is_valid(
+        MAINNET_ACTIVATION_HEIGHTS,
+        mainnet::PQ_COINBASE_STEP1,
+        mainnet::PQ_COINBASE_STEP2,
+        ydf::mandate_end::MAINNET,
+    ),
+    "The PQ coinbase step heights of Mainnet break a schedule refusal: step 1 at or above PQREADY, step 2 above step 1, not below the end of the development-fund mandate and not before the Ycash upgrade"
 );
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

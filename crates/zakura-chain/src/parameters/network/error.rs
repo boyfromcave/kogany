@@ -80,6 +80,26 @@ pub enum ParametersBuilderError {
     #[non_exhaustive]
     VaultWithoutPqReady,
 
+    #[error("The post-quantum coinbase height (step 1) requires PQREADY active at or below it")]
+    #[non_exhaustive]
+    PqCoinbaseStep1BelowPqReady,
+
+    #[error("The post-quantum-only coinbase height (step 2) requires a post-quantum coinbase height (step 1)")]
+    #[non_exhaustive]
+    PqCoinbaseStep2WithoutStep1,
+
+    #[error("The post-quantum-only coinbase height (step 2) must be above the post-quantum coinbase height (step 1)")]
+    #[non_exhaustive]
+    PqCoinbaseStep2NotAboveStep1,
+
+    #[error("The post-quantum-only coinbase height (step 2) must not be below the end of the development-fund mandate")]
+    #[non_exhaustive]
+    PqCoinbaseStep2BelowYdfMandateEnd,
+
+    #[error("The post-quantum-only coinbase height (step 2) must not be at a height that still requires the founders' reward (before the Ycash upgrade)")]
+    #[non_exhaustive]
+    PqCoinbaseStep2UnderFoundersReward,
+
     #[error("the Yugen network upgrade can only be scheduled in a `yugen` build")]
     #[non_exhaustive]
     YugenUpgradeNeedsYugenBuild,

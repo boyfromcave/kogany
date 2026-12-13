@@ -39,7 +39,7 @@ env:
   # The ycash6 commit the pinned vectors and the parameter comparison come from: the commit
   # testdata/yellowback/PIN names (the `cross-line` job checks they agree). A PIN bump moves both.
   YCASH6_REPO: boyfromcave/ycash6
-  YCASH6_REV: 1a49ced1a2b1b47123b25d55d8faa65ee9c3b6dd
+  YCASH6_REV: 6767548ec27d4153b5a3e9a4a381965fc5cbe34a
 
 jobs:
   selftest:

@@ -1146,6 +1146,8 @@ mod tests {
                 vault: None,
                 yugen: None,
                 pq_falcon: None,
+                pq_coinbase_step1: None,
+                pq_coinbase_step2: None,
                 before_overwinter: None,
                 overwinter: Some(1),
                 sapling: Some(1),

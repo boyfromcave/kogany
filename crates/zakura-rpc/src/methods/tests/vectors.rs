@@ -3858,7 +3858,7 @@ async fn zip234_mining_rpcs_include_the_reissuance_bonus() {
             let (rpc, _) = TestRpcImpl::new_for_tests(
                 network.clone(),
                 crate::config::mining::Config {
-                    miner_address: Some(miner_address.clone()),
+                    miner_address: Some(miner_address.clone().into()),
                     extra_coinbase_data: None,
                     miner_memo: None,
                     internal_miner: true,
@@ -4016,10 +4016,9 @@ async fn check_template_rejection_recovery(reject_before_poll: bool) {
     let (rpc, queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -4165,7 +4164,7 @@ async fn gbt_with(net: Network, addr: ZcashAddress) {
     mock_sync_status.set_is_close_to_tip(true);
 
     let mining_conf = crate::config::mining::Config {
-        miner_address: Some(addr.clone()),
+        miner_address: Some(addr.clone().into()),
         extra_coinbase_data: None,
         miner_memo: None,
         internal_miner: true,
@@ -5762,10 +5761,9 @@ fn speculative_test_template(parent: Hash) -> BlockTemplateResponse {
     let miner_params = types::get_block_template::MinerParams::new(
         &network,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
     )
@@ -5878,10 +5876,9 @@ async fn a_stale_request_does_not_erase_the_current_parent_withdrawals() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6037,10 +6034,9 @@ async fn a_rejection_that_arrives_after_the_deadline_still_withdraws_the_templat
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6168,10 +6164,9 @@ async fn a_stale_preparation_holds_the_worker_until_it_finishes() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6265,10 +6260,9 @@ async fn a_timed_out_parent_is_not_speculated_on_again() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -6767,4 +6761,171 @@ async fn rpc_transparent_pools_and_transactions() {
 
     mempool.expect_no_requests().await;
     rpc_tx_queue.abort();
+}
+
+/// The PQ coinbase rule and a long poll (pqready review B, S-1): a miner with a legacy address
+/// that long-polls at tip B-2 (B = the step 2 height) is waiting for a template of B-1, the last
+/// block its address may be paid in. While it waits the node precomputes an empty coinbase for
+/// the height after that, B, where the address is refused; that refusal must not reach the
+/// caller. The long poll stays open and, when the template's inputs change, answers with a
+/// template for B-1. At tip B-1 the next block is B, and the refusal is the answer.
+#[cfg(feature = "ycash")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ycash_long_poll_before_step2_keeps_serving_a_legacy_miner() {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+
+    const STEP2: u32 = 40;
+    let _init_guard = zakura_test::init();
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            ycash: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            pqready: Some(8),
+            pq_coinbase_step1: Some(20),
+            pq_coinbase_step2: Some(STEP2),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let parent = Hash([1; 32]);
+    let tip_height = Arc::new(AtomicU32::new(STEP2 - 2));
+    let inputs_changed = Arc::new(AtomicBool::new(false));
+
+    let (tip, tip_sender) = MockChainTip::new();
+    tip_sender.send_best_tip_height(Height(STEP2 - 2));
+    tip_sender.send_best_tip_hash(parent);
+    tip_sender.send_estimated_distance_to_network_chain_tip(Some(0));
+    tip_sender.send_best_tip_block_time(chrono::Utc::now());
+    let mut sync = MockSyncStatus::default();
+    sync.set_is_close_to_tip(true);
+    let mempool = tower::service_fn(move |_| async move {
+        Ok::<_, BoxError>(mempool::Response::FullTransactions {
+            transactions: vec![],
+            transaction_dependencies: Default::default(),
+            last_seen_tip_hash: parent,
+        })
+    });
+    let history_root = fake_history_tree(&network).hash();
+    let read_state = tower::service_fn({
+        let tip_height = tip_height.clone();
+        let inputs_changed = inputs_changed.clone();
+        move |request| {
+            let height = Height(tip_height.load(Ordering::SeqCst));
+            // A later `max_time` is a change of the template's inputs, as a mempool change is:
+            // the long poll id covers both.
+            let max_time = 1654008728 + u32::from(inputs_changed.load(Ordering::SeqCst));
+            async move {
+                Ok::<_, BoxError>(match request {
+                    ReadRequest::ChainInfo => ReadResponse::ChainInfo(GetBlockTemplateChainInfo {
+                        value_pools: Default::default(),
+                        expected_difficulty: CompactDifficulty::from(ExpandedDifficulty::from(
+                            U256::one(),
+                        )),
+                        tip_height: height,
+                        tip_hash: parent,
+                        cur_time: 1654008617.into(),
+                        min_time: 1654008606.into(),
+                        max_time: max_time.into(),
+                        chain_history_root: history_root,
+                    }),
+                    ReadRequest::Tip => ReadResponse::Tip(Some((height, parent))),
+                    other => unreachable!("unexpected read request: {other:?}"),
+                })
+            }
+        }
+    });
+    let state: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    // Every template is prepared; the verifier accepts each.
+    let verifier = tower::service_fn(|_request: zakura_consensus::Request| async move {
+        Ok::<_, BoxError>(Hash([2; 32]))
+    });
+    let (_tx, rx) = tokio::sync::watch::channel(None);
+    let legacy = zakura_chain::transparent::Address::from_pub_key_hash(
+        zakura_chain::parameters::NetworkKind::Regtest,
+        [0x7e; 20],
+    )
+    .to_string();
+    let (rpc, queue) = TestRpcImpl::new_for_tests(
+        network,
+        mining::Config {
+            miner_address: Some(legacy.parse().expect("a regtest address")),
+            ..Default::default()
+        },
+        false,
+        "0.0.1",
+        "long poll test",
+        Buffer::new(mempool, 1),
+        Buffer::new(state, 1),
+        Buffer::new(read_state, 1),
+        Buffer::new(verifier, 1),
+        sync,
+        tip,
+        MockAddressBookPeers::default(),
+        rx,
+        None,
+    );
+
+    // The template for B-1, the last block the legacy address is paid in.
+    let initial = rpc
+        .get_block_template(None)
+        .await
+        .expect("a template for B-1")
+        .try_into_template()
+        .expect("a template");
+    assert_eq!(initial.height, STEP2 - 1);
+
+    let long_poll = tokio::spawn({
+        let rpc = rpc.clone();
+        let id = initial.long_poll_id;
+        async move {
+            rpc.get_block_template(Some(GetBlockTemplateParameters::new(
+                GetBlockTemplateRequestMode::Template,
+                None,
+                vec![],
+                Some(id),
+                None,
+            )))
+            .await
+        }
+    });
+    // Nothing has changed: the long poll waits, and the refusal of B does not end it.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        !long_poll.is_finished(),
+        "the precomputed coinbase's refusal must not answer the long poll"
+    );
+
+    // The template's inputs change: the long poll answers with a new template for B-1.
+    inputs_changed.store(true, Ordering::SeqCst);
+    let replacement = tokio::time::timeout(Duration::from_secs(30), long_poll)
+        .await
+        .expect("the long poll answers after a change")
+        .expect("the task ends")
+        .expect("a template, not the step 2 refusal")
+        .try_into_template()
+        .expect("a template");
+    assert_eq!(replacement.height, STEP2 - 1);
+    assert_ne!(replacement.long_poll_id, initial.long_poll_id);
+
+    // At tip B-1 the next block is B: no template, and the refusal names the height.
+    tip_height.store(STEP2 - 1, Ordering::SeqCst);
+    tip_sender.send_best_tip_height(Height(STEP2 - 1));
+    let refusal = rpc
+        .get_block_template(None)
+        .await
+        .expect_err("a legacy address is not paid at step 2");
+    assert_eq!(refusal.code(), -1);
+    assert!(
+        refusal.message().starts_with(
+            "pq-coinbase-miner-address: from height 40 a coinbase pays post-quantum addresses only"
+        ),
+        "{}",
+        refusal.message()
+    );
+    queue.abort();
 }

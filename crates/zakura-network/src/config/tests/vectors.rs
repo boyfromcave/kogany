@@ -1843,6 +1843,144 @@ fn regtest_pq_falcon_height_parses_and_roundtrips() {
     }
 }
 
+/// kogany: the PQ coinbase step heights are `activation_heights.pq_coinbase_step1_height` and
+/// `activation_heights.pq_coinbase_step2_height`, and Regtest's forced-shielding switch is
+/// `params.regtest_shield_coinbase` (ycashd's `-regtestshieldcoinbase`). They survive a
+/// serialization round trip, an unset step 1 on Regtest is the PQREADY height, and a refused
+/// schedule fails the configuration with the builder's text.
+#[cfg(feature = "ycash")]
+#[test]
+fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let toml_text = |params: &str, steps: &str| {
+        format!(
+            "[network]\n\
+             initial_testnet_peers = []\n\
+             [network.network]\n\
+             regtest = true\n\
+             [network.network.params]\n\
+             {params}\n\
+             [network.network.params.activation_heights]\n\
+             Overwinter = 1\n\
+             Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
+             PQReady = 10\n\
+             {steps}\n"
+        )
+    };
+    let shield = "regtest_shield_coinbase = true";
+    let both = "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 30";
+
+    for (params, steps, step1, step2, shielded) in [
+        ("", "", Some(10), None, false),
+        (shield, "", Some(10), None, true),
+        (
+            "",
+            "pq_coinbase_step2_height = 30",
+            Some(10),
+            Some(30),
+            false,
+        ),
+        (shield, both, Some(12), Some(30), true),
+        (
+            "regtest_shield_coinbase = false",
+            "pq_coinbase_step1_height = 10",
+            Some(10),
+            None,
+            false,
+        ),
+    ] {
+        let outer: Outer = toml::from_str(&toml_text(params, steps)).expect("the shape parses");
+        let network = &outer.network.network;
+        assert!(network.is_regtest(), "{params} {steps}");
+        assert_eq!(network.pq_coinbase_step1_height(), step1.map(Height));
+        assert_eq!(network.pq_coinbase_step2_height(), step2.map(Height));
+        assert_eq!(network.should_allow_unshielded_coinbase_spends(), !shielded);
+
+        let serialized = toml::to_string(&outer).expect("serializes");
+        assert_eq!(
+            serialized.contains("pq_coinbase_step1_height"),
+            step1 != Some(10),
+            "{serialized}"
+        );
+        assert_eq!(
+            serialized.contains("pq_coinbase_step2_height"),
+            step2.is_some()
+        );
+        assert_eq!(serialized.contains("regtest_shield_coinbase"), shielded);
+        let back: Outer = toml::from_str(&serialized).expect("round-trips");
+        assert_eq!(outer, back);
+    }
+
+    // The schedule refusals reach the operator with the builder's text (ycashd's).
+    const STEP1_BELOW_PQREADY: &str =
+        "The post-quantum coinbase height (step 1) requires PQREADY active at or below it";
+    const STEP2_NOT_ABOVE_STEP1: &str = "The post-quantum-only coinbase height (step 2) must be above the post-quantum coinbase height (step 1)";
+    for (steps, text) in [
+        ("pq_coinbase_step1_height = 9", STEP1_BELOW_PQREADY),
+        ("pq_coinbase_step2_height = 10", STEP2_NOT_ABOVE_STEP1),
+        (
+            "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 12",
+            STEP2_NOT_ABOVE_STEP1,
+        ),
+    ] {
+        let error = toml::from_str::<Outer>(&toml_text("", steps))
+            .expect_err("the schedule is refused")
+            .to_string();
+        assert!(error.contains(text), "{steps}: {error}");
+    }
+
+    // A configured testnet takes no step height (ycashd: "-pqcoinbaseheight and
+    // -pqcoinbaseonlyheight may only be used on regtest."; a public network's are compiled), and
+    // the Regtest switch is refused.
+    let testnet = |params: &str, steps: &str| {
+        toml::from_str::<Outer>(&format!(
+            "[network]\n\
+             initial_testnet_peers = []\n\
+             [network.network]\n\
+             network_name = \"PqCoinbaseTest\"\n\
+             network_magic = [9, 8, 7, 6]\n\
+             {params}\n\
+             [network.network.activation_heights]\n\
+             Overwinter = 1\n\
+             Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
+             PQReady = 10\n\
+             {steps}\n"
+        ))
+    };
+    const REGTEST_ONLY: &str =
+        "pq_coinbase_step1_height and pq_coinbase_step2_height may only be used on regtest";
+    for (params, steps, text) in [
+        ("", "pq_coinbase_step2_height = 1000000", REGTEST_ONLY),
+        ("", "pq_coinbase_step1_height = 12", REGTEST_ONLY),
+        (
+            "",
+            "pq_coinbase_step1_height = 12\npq_coinbase_step2_height = 1000000",
+            REGTEST_ONLY,
+        ),
+        (shield, "", "regtest_shield_coinbase is for regtest only"),
+    ] {
+        let error = testnet(params, steps)
+            .expect_err("refused on a configured testnet")
+            .to_string();
+        assert!(error.contains(text), "{params} {steps}: {error}");
+    }
+    // Without them a configured testnet has neither height.
+    let outer = testnet("", "").expect("a configured testnet without step heights");
+    assert_eq!(outer.network.network.pq_coinbase_step1_height(), None);
+    assert_eq!(outer.network.network.pq_coinbase_step2_height(), None);
+}
+
 /// kogany (Yugen, free movement): the Regtest pool cap schedule is
 /// `params.yugen_test_value_cap` in ycashd's `-yugentestvaluecap` form, TEST ONLY; it survives a
 /// serialization round trip, a malformed one is refused with ycashd's start-up text, and no
@@ -1919,4 +2057,25 @@ fn regtest_yugen_test_value_cap_parses_and_is_regtest_only() {
         elsewhere.contains("yugen_test_value_cap is for regtest only"),
         "{elsewhere}"
     );
+}
+
+/// kogany: `regtest_shield_coinbase` is ycashd's `-regtestshieldcoinbase`. A Zcash build
+/// (feature `ycash` off) has no such setting and refuses the key instead of ignoring it.
+#[cfg(not(feature = "ycash"))]
+#[test]
+fn regtest_shield_coinbase_is_refused_in_a_zcash_build() {
+    let _init_guard = zakura_test::init();
+
+    for value in ["true", "false"] {
+        let error = toml::from_str::<Config>(&format!(
+            "network = \"Regtest\"\n\n[testnet_parameters]\nregtest_shield_coinbase = {value}\n"
+        ))
+        .expect_err("the key is refused");
+        assert!(
+            error.to_string().contains(
+                "regtest_shield_coinbase is a Ycash setting: this build does not read it"
+            ),
+            "{error}"
+        );
+    }
 }

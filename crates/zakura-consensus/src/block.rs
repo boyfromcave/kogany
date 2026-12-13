@@ -596,6 +596,15 @@ where
                     .map_err(VerifyBlockError::Time)?;
                 let coinbase_tx = check::coinbase_is_first(&block)?;
 
+                // Ycash (kogany), the PQ coinbase rule: what a coinbase may pay from the step 1
+                // and step 2 heights (pqready plan PQ-D5). A no-op below step 1 and on a network
+                // without one. ycashd asks the Heartwood decryption rule of a coinbase before
+                // this one (`ContextualCheckTransaction`), so from step 1 that rule is asked
+                // first here too and a coinbase that breaks both is refused for the same reason
+                // on both lines. No verdict changes: the decryption rule is asked of every
+                // coinbase below.
+                tx::check::pq_coinbase_outputs_after_decryption(&coinbase_tx, &network, height)?;
+
                 check::shielded_action_limits_are_valid(&block.transactions, height, &network)?;
 
                 // ZIP 234 derives the block subsidy from the NSM value balance after the parent

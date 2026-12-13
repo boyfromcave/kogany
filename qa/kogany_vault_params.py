@@ -22,6 +22,11 @@ ycash6's extractor prints them (its `network_params`), so `PENDING_CXX_KEYS` is 
 document without them is a difference. The pinned ycash6 revision of the audit leg
 (`YCASH6_REV`, kogany-audit.yml) must be one whose extractor prints them.
 
+The PQ coinbase rule's two heights (`pq_coinbase_step1_height`, `pq_coinbase_step2_height`: ycash6
+`consensus.nPQCoinbaseHeight` and `consensus.nPQCoinbaseOnlyHeight`, `"NO_ACTIVATION_HEIGHT"` where
+a network sets none) are compared the same way: the pinned ycash6 extractor prints both, per
+network, so a C++ document without them is a difference.
+
 `release TAG` is the release guard of `kogany-release.yml` (ycash6's rule R9, `release_problems`
 and `r9_applies` in its `qa/yellowback-vault-params.py`): a `-ycash.rcN` or final tag, and a
 `-ycash.betaN` tag from v1.8.0-ycash.beta3 on, is refused while testnet-yb-fast's YDF mandate end
@@ -47,8 +52,9 @@ import sys
 REQUIRED_KEYS = ("ydf_mandate_end_height",)
 
 # The keys kogany prints that a C++ extractor may not print yet: compared when the C++ document has
-# them, "not compared" when it does not. Empty: ycash6 prints the PQREADY slot's height and branch id
-# (`pqready_activation_height`, `pqready_branch_id`, named as it names Vault's). A new kogany key goes
+# them, "not compared" when it does not. ycash6 prints the PQREADY slot's height and branch id and,
+# since its pq/coinbase branch (5015acd59), the PQ coinbase rule's two step heights
+# (`pq_coinbase_step1_height`, `pq_coinbase_step2_height`), so none is here. A new kogany key goes
 # here only until the pinned ycash6 extractor prints it.
 PENDING_CXX_KEYS = ()
 

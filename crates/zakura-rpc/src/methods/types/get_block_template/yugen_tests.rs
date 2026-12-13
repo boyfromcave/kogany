@@ -122,10 +122,9 @@ fn transparent_miner(net: &Network) -> MinerParams {
     MinerParams::new(
         net,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Regtest,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Regtest, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
     )
@@ -430,4 +429,92 @@ fn a_bundle_template_fee_leaves_out_its_skipped_transfers_fees() {
 
     // More withheld than the bundle's fee is refused.
     assert!(template(&[(txid, 100_001)]).is_err());
+}
+
+/// The PQ coinbase rule (pqready plan PQ-D11, template policy over the consensus rule): the
+/// record run pays a bundle's payees from the coinbase. From step 2 a coinbase pays value only
+/// to post-quantum scripts: a bundle whose payee table names a legacy script is left out of a
+/// step 2 template, one whose payees are all post-quantum is kept, and below step 2 both are.
+/// From step 1 a coinbase pays no post-quantum script of an inactive scheme: a bundle that
+/// names an FN-DSA-512 payee is left out where Falcon is not active, and kept below step 1.
+#[test]
+fn a_template_leaves_out_a_bundle_the_pq_coinbase_rule_cannot_pay() {
+    let _init_guard = zakura_test::init();
+    let mut p2pkh = vec![0x76, 0xa9, 0x14];
+    p2pkh.extend_from_slice(&[0x12; 20]);
+    p2pkh.extend_from_slice(&[0x88, 0xac]);
+    let mut pqpkh = vec![0x20];
+    pqpkh.extend_from_slice(&[0x13; 32]);
+    pqpkh.extend_from_slice(&[0x51, 0xc2]);
+
+    // The YV bundle with one record, claimed by `payee`.
+    let bundle_paying = |payee: &[u8]| {
+        use kogany_yugen::yugen_ref::bundle::Node;
+        let mut tx = (**yv("bundle-records").transaction.transaction()).clone();
+        if let Transaction::V4 {
+            yugen: Some(field), ..
+        } = &mut tx
+        {
+            let mut b = kogany_yugen::bundle::decode(&field.transfer).expect("decodes");
+            let (Node::Sub { recs, .. } | Node::Merge { recs, .. }) = &mut b.tree;
+            for rec in recs.iter_mut() {
+                *rec = payee.to_vec();
+            }
+            field.transfer = b.encode();
+        }
+        let bundle = VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            amount(100_000),
+            0,
+            0,
+            Arc::new(Vec::new()),
+        )
+        .expect("the test transaction pays the relay fee");
+        zakura_consensus::transaction::yugen_mempool::put_proofs(
+            bundle.transaction.id().mined_id(),
+            vec![vec![0; 1], vec![0; 1]],
+        );
+        bundle
+    };
+    // PQREADY at 8, step 1 at 20, step 2 at 40, no Falcon height (Regtest's default).
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            pqready: Some(8),
+            pq_coinbase_step1: Some(20),
+            pq_coinbase_step2: Some(40),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let keep = |bundle: &VerifiedUnminedTx, height: u32| {
+        TemplateFilter::new(Height(height), None, None)
+            .with_yugen(Some(
+                YugenFilter::new(CAP, Some(state(1_000_000, &[(bundle, 0)])))
+                    .with_pq_coinbase(&network, Height(height)),
+            ))
+            .keep(bundle)
+    };
+
+    let legacy = bundle_paying(&p2pkh);
+    let post_quantum = bundle_paying(&pqpkh);
+    let mut falcon_script = pqpkh.clone();
+    falcon_script[33] = 0x52;
+    let falcon = bundle_paying(&falcon_script);
+    for height in [19, 20, 39] {
+        assert!(keep(&legacy, height), "below step 2 a legacy payee is paid");
+        assert!(keep(&post_quantum, height));
+    }
+    assert!(!keep(&legacy, 40), "no step 2 coinbase can pay it");
+    assert!(keep(&post_quantum, 40));
+    // An inactive scheme: paid below step 1 (the coinbase is not examined there), left out
+    // from it.
+    assert!(keep(&falcon, 19));
+    for height in [20, 39, 40] {
+        assert!(!keep(&falcon, height), "no coinbase at {height} can pay it");
+    }
 }

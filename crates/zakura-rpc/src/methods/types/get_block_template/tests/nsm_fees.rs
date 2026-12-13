@@ -38,10 +38,9 @@ fn nsm_fee_templates_pay_miner_and_credit_balance_once() {
     let miner = MinerParams::new(
         &network,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Regtest,
-                [0x7e; 20],
-            )),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Regtest, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
     )

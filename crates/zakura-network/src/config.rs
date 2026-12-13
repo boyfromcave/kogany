@@ -1028,6 +1028,12 @@ struct DTestnetParameters {
     /// from height 0). Refused on any other network and when malformed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     yugen_test_value_cap: Option<String>,
+    /// kogany, Regtest only: `true` turns the forced-shielding rule for coinbase outputs on
+    /// (ycashd `-regtestshieldcoinbase`): a transaction with a transparent output cannot spend
+    /// a coinbase output, as on Mainnet and Testnet. Off by default. Refused on any other
+    /// network, where the rule is always on, and in a Zcash build (feature `ycash` off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    regtest_shield_coinbase: Option<bool>,
     /// The Regtest form's `params` table. Read here so `network` needs no buffering, and
     /// rejected anywhere other than directly inside `network`.
     #[serde(default, skip_serializing)]
@@ -1223,6 +1229,15 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                 if params.pq_falcon_height() != default_falcon {
                     heights.pq_falcon = params.pq_falcon_height().map(|h| h.0);
                 }
+                // kogany: the PQ coinbase step heights, written only where they differ from
+                // the network's default (step 1: the PQREADY height on Regtest, none elsewhere;
+                // step 2: none).
+                let step1 = params.pq_coinbase_step1_height().map(|h| h.0);
+                let default_step1 = params.is_regtest().then_some(heights.pqready).flatten();
+                if step1 != default_step1 {
+                    heights.pq_coinbase_step1 = step1;
+                }
+                heights.pq_coinbase_step2 = params.pq_coinbase_step2_height().map(|h| h.0);
                 heights
             }),
             inherit_activation_heights: None,
@@ -1264,6 +1279,10 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                 let schedule = params.yugen_pool_cap_schedule();
                 (schedule != DEFAULT_SCHEDULE.as_slice()).then(|| format_test_value_cap(schedule))
             },
+            // kogany: written only where Regtest turned the forced-shielding rule on.
+            regtest_shield_coinbase: (params.is_regtest()
+                && !params.should_allow_unshielded_coinbase_spends())
+            .then_some(true),
             params: None,
             regtest: None,
         }
@@ -1581,15 +1600,34 @@ where
         temporary_orchard_disabling_soft_fork_height,
         initial_nsm_value_balance,
         yugen_test_value_cap,
+        regtest_shield_coinbase,
         // Deserialization only builds a configured Testnet from a table without these.
         params: _,
         regtest: _,
     } = params;
 
+    // kogany: ycashd's -regtestshieldcoinbase is read on regtest only.
+    if regtest_shield_coinbase.is_some() {
+        return Err(de::Error::custom(
+            "regtest_shield_coinbase is for regtest only",
+        ));
+    }
+
     // kogany: ycashd `InitError("-yugentestvaluecap is for regtest only")`.
     if yugen_test_value_cap.is_some() {
         return Err(de::Error::custom(
             "yugen_test_value_cap is for regtest only",
+        ));
+    }
+
+    // kogany: ycashd `InitError("-pqcoinbaseheight and -pqcoinbaseonlyheight may only be used on
+    // regtest.")`. A public network's step heights are compiled into its parameters (the
+    // default Testnet's included), as ycashd's are, so a configured Testnet does not take them.
+    if activation_heights.as_ref().is_some_and(|heights| {
+        heights.pq_coinbase_step1.is_some() || heights.pq_coinbase_step2.is_some()
+    }) {
+        return Err(de::Error::custom(
+            "pq_coinbase_step1_height and pq_coinbase_step2_height may only be used on regtest",
         ));
     }
 
@@ -1739,8 +1777,16 @@ where
         max_block_time_start_height,
         initial_nsm_value_balance,
         yugen_test_value_cap,
+        regtest_shield_coinbase,
         ..
     } = params;
+
+    // kogany: the switch is ycashd's; a Zcash build has no such setting.
+    if regtest_shield_coinbase.is_some() && !cfg!(feature = "ycash") {
+        return Err(de::Error::custom(
+            "regtest_shield_coinbase is a Ycash setting: this build does not read it",
+        ));
+    }
 
     // kogany, TEST ONLY: ycashd's regtest-only -yugentestvaluecap, with its start-up refusal.
     let yugen_test_value_cap = yugen_test_value_cap
@@ -1793,6 +1839,7 @@ where
         extend_funding_stream_addresses_as_required,
         initial_nsm_value_balance,
         yugen_test_value_cap,
+        shield_coinbase: regtest_shield_coinbase.unwrap_or(false),
         ..Default::default()
     };
 
