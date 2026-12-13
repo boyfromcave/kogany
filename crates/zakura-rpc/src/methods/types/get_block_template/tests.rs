@@ -349,7 +349,12 @@ fn distinct_coinbase_tags_give_shared_address_miners_distinct_work() {
     let addr: ZcashAddress = default_miner_address(net.kind(), &MinerAddressType::Transparent)
         .parse()
         .expect("default miner address parses");
+    #[cfg(not(feature = "ycash"))]
     let height = Height(4_420_700);
+    // kogany: below the fast testnet's PQ coinbase step 1, where a transparent miner address
+    // is still a valid coinbase payee (PQ-D29).
+    #[cfg(feature = "ycash")]
+    let height = Height(zakura_chain::parameters::ycash::testnet::PQ_COINBASE_STEP1_FAST.0 - 1);
     let coinbase_auth_digest = |tag: Option<&str>| {
         let params = MinerParams::new(
             &net,

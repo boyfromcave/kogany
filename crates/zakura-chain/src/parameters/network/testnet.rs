@@ -1338,6 +1338,13 @@ impl ParametersBuilder {
         }
 
         self.network_magic = network_magic;
+        // kogany: the compiled PQ coinbase step heights are the `fast` testnet's only (PQ-D29); a
+        // configured testnet with a magic of its own has none (PQ-D22).
+        #[cfg(feature = "ycash")]
+        if network_magic != crate::parameters::ycash::magics::TESTNET_FAST {
+            self.pq_coinbase_step1_height = None;
+            self.pq_coinbase_step2_height = None;
+        }
 
         Ok(self)
     }
