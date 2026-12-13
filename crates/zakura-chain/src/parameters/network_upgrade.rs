@@ -631,10 +631,12 @@ impl Network {
     /// kogany: the PQ coinbase step 1 height on this network (pqready plan PQ-D4, PQ-D22;
     /// ycash6 `Consensus::Params::nPQCoinbaseHeight`), `None` when step 1 never applies.
     ///
-    /// Not a network upgrade. No public network has one: Mainnet and every built-in testnet
-    /// return `None`. Only Regtest sets it, with `activation_heights.pq_coinbase_step1_height`
-    /// (a configured Testnet refuses it, as ycashd does); Regtest reads an unset one as the
-    /// PQREADY height.
+    /// Not a network upgrade. Mainnet and the shadow-fork testnets (`slow`, `legacy`) return
+    /// `None`. The default (`fast`) testnet returns 525,856
+    /// ([`ycash::testnet::PQ_COINBASE_STEP1_FAST`](super::ycash::testnet::PQ_COINBASE_STEP1_FAST),
+    /// pqready plan PQ-D29; ycash6 `CTestNetFastParams`). Regtest sets it with
+    /// `activation_heights.pq_coinbase_step1_height` (a configured Testnet refuses it, as ycashd
+    /// does); Regtest reads an unset one as the PQREADY height.
     pub fn pq_coinbase_step1_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]
@@ -648,9 +650,11 @@ impl Network {
     /// kogany: the PQ coinbase step 2 height on this network (pqready plan PQ-D5, PQ-D22;
     /// ycash6 `Consensus::Params::nPQCoinbaseOnlyHeight`), `None` when step 2 is never enforced.
     ///
-    /// Not a network upgrade. No public network has one. Only Regtest sets it, with
-    /// `activation_heights.pq_coinbase_step2_height` (a configured Testnet refuses it, as
-    /// ycashd does); it has no default anywhere.
+    /// Not a network upgrade. Mainnet and the shadow-fork testnets return `None`. The default
+    /// (`fast`) testnet returns 533,920
+    /// ([`ycash::testnet::PQ_COINBASE_STEP2_FAST`](super::ycash::testnet::PQ_COINBASE_STEP2_FAST),
+    /// pqready plan PQ-D29). Regtest sets it with `activation_heights.pq_coinbase_step2_height`
+    /// (a configured Testnet refuses it, as ycashd does); it has no default there.
     pub fn pq_coinbase_step2_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]

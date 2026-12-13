@@ -101,6 +101,14 @@ pub mod testnet {
     /// (`CTestNetFastParams` in ycashd 6.23.0-beta5; a multiple of 16, above `VAULT_FAST`).
     /// Scheduled only in a `yugen` build.
     pub const YUGEN_FAST: Height = Height(513_488);
+    /// The PQ coinbase step 1 height on the `fast` testnet profile only (pqready plan PQ-D29,
+    /// the lead architect 2026-12-13; ycash6 `CTestNetFastParams` `nPQCoinbaseHeight`): the
+    /// deployment height (2026-12-14 16:00 UTC at 75 s blocks) plus one day (1,152 blocks),
+    /// rounded up to a multiple of 16. Above the tip at the cut, so no mined block changes.
+    pub const PQ_COINBASE_STEP1_FAST: Height = Height(525_856);
+    /// The PQ coinbase step 2 height on the `fast` testnet profile only (pqready plan PQ-D29;
+    /// ycash6 `CTestNetFastParams` `nPQCoinbaseOnlyHeight`): step 1 plus one week (8,064 blocks).
+    pub const PQ_COINBASE_STEP2_FAST: Height = Height(533_920);
 
     /// The first height of the maximum block time rule on the Ycash testnet:
     /// `nFutureTimestampSoftForkHeight = Blossom + 6` (`ycash6 src/chainparams.cpp:538`).
@@ -253,6 +261,15 @@ const _: () = assert!(
         ydf::mandate_end::MAINNET,
     ),
     "The PQ coinbase step heights of Mainnet break a schedule refusal: step 1 at or above PQREADY, step 2 above step 1, not below the end of the development-fund mandate and not before the Ycash upgrade"
+);
+const _: () = assert!(
+    compiled_pq_coinbase_schedule_is_valid(
+        TESTNET_ACTIVATION_HEIGHTS,
+        Some(testnet::PQ_COINBASE_STEP1_FAST),
+        Some(testnet::PQ_COINBASE_STEP2_FAST),
+        ydf::mandate_end::TESTNET_FAST,
+    ),
+    "The PQ coinbase step heights of the fast testnet break a schedule refusal: step 1 at or above PQREADY, step 2 above step 1, not below the end of the development-fund mandate and not before the Ycash upgrade"
 );
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

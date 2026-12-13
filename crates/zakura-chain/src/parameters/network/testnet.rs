@@ -1270,9 +1270,21 @@ impl Default for ParametersBuilder {
             pq_falcon_height: Some(Height(0)),
             #[cfg(not(feature = "ycash"))]
             pq_falcon_height: None,
-            // kogany: no network has a PQ coinbase step height unless one is configured
-            // (pqready plan PQ-D22); Regtest reads an unset step 1 as the PQREADY height.
+            // kogany: the default (`fast`) Ycash testnet compiles its PQ coinbase step heights
+            // (pqready plan PQ-D29; ycash6 `CTestNetFastParams`). Every other network has none
+            // unless one is configured: `with_activation_heights` replaces them with the
+            // configured ones (PQ-D22); Regtest reads an unset step 1 as the PQREADY height.
+            #[cfg(feature = "ycash")]
+            pq_coinbase_step1_height: Some(
+                crate::parameters::ycash::testnet::PQ_COINBASE_STEP1_FAST,
+            ),
+            #[cfg(feature = "ycash")]
+            pq_coinbase_step2_height: Some(
+                crate::parameters::ycash::testnet::PQ_COINBASE_STEP2_FAST,
+            ),
+            #[cfg(not(feature = "ycash"))]
             pq_coinbase_step1_height: None,
+            #[cfg(not(feature = "ycash"))]
             pq_coinbase_step2_height: None,
             // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
             yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
@@ -1508,12 +1520,11 @@ impl ParametersBuilder {
         if let Some(pq_falcon) = pq_falcon {
             self.pq_falcon_height = Some(Height(pq_falcon));
         }
-        if let Some(step1) = pq_coinbase_step1 {
-            self.pq_coinbase_step1_height = Some(Height(step1));
-        }
-        if let Some(step2) = pq_coinbase_step2 {
-            self.pq_coinbase_step2_height = Some(Height(step2));
-        }
+        // kogany: the step heights go with the activation list they are replaced with: a network
+        // that names its own heights (Regtest, a configured Testnet, the shadow forks) has the
+        // step heights it names, never the default `fast` testnet's compiled ones (PQ-D29).
+        self.pq_coinbase_step1_height = pq_coinbase_step1.map(Height);
+        self.pq_coinbase_step2_height = pq_coinbase_step2.map(Height);
 
         Ok(self)
     }

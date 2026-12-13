@@ -91,21 +91,41 @@ fn steps(network: &Network) -> (Option<u32>, Option<u32>) {
     )
 }
 
-/// No public network has a step height: Mainnet and every built-in testnet enforce neither
-/// step at any height.
+/// Only the default (`fast`) testnet compiles step heights (pqready plan PQ-D29): Mainnet, the
+/// shadow-fork testnets and default Regtest enforce neither step at any height.
 #[test]
-fn no_public_network_has_a_step_height() {
+fn only_the_fast_testnet_has_step_heights() {
     let networks = [
         Network::Mainnet,
-        Network::new_default_testnet(),
         Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
         Network::new_regtest(Default::default()),
     ];
     for network in networks {
         assert_eq!(steps(&network), (None, None), "{network}");
-        for height in [0, 1, 510_400, 3_200_000, u32::MAX / 2] {
+        for height in [0, 1, 510_400, 525_856, 533_920, 3_200_000, u32::MAX / 2] {
             assert_eq!(network.pq_coinbase_step(Height(height)), 0, "{network}");
         }
+    }
+
+    let fast = Network::new_default_testnet();
+    assert_eq!(steps(&fast), (Some(525_856), Some(533_920)));
+    assert_eq!(
+        (
+            super::ycash::testnet::PQ_COINBASE_STEP1_FAST,
+            super::ycash::testnet::PQ_COINBASE_STEP2_FAST
+        ),
+        (Height(525_856), Height(533_920))
+    );
+    for (height, step) in [
+        (510_400, 0),
+        (525_855, 0),
+        (525_856, 1),
+        (533_919, 1),
+        (533_920, 2),
+        (3_200_000, 2),
+    ] {
+        assert_eq!(fast.pq_coinbase_step(Height(height)), step, "{height}");
     }
 }
 
