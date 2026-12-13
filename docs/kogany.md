@@ -312,7 +312,7 @@ behaviours follow ycashd's there, each against Zakura's own:
   `yugen-bundle-payee-scheme-inactive`) and left out of templates; one already in the mempool
   when the tip reaches such a height leaves it, with its descendants, so its nullifiers are
   free for a corrected bundle (ycashd's sweep when a block connects).
-  - *Schedule.* The node does not start with a schedule that leaves a height no coinbase can
+  - _Schedule._ The node does not start with a schedule that leaves a height no coinbase can
     meet, with ycashd's texts: step 1 below PQREADY, step 2 without or not above step 1, step 2
     below the end of the development-fund mandate, step 2 at a height that still requires the
     founders' reward of before the Ycash upgrade. The same is asked of Mainnet's compiled
@@ -324,7 +324,7 @@ behaviours follow ycashd's there, each against Zakura's own:
     active at a step 2 height. Their outputs pay P2SH scripts, so no coinbase is valid from
     that height and the chain stops there. Do not configure funding streams with a step 2
     height.
-  - *The miner address.* `mining.miner_address` is the one miner address, as `-mineraddress`
+  - _The miner address._ `mining.miner_address` is the one miner address, as `-mineraddress`
     is: it takes a plain-YEC post-quantum address (`sqf…`/`sqs…`, `tqf…`/`tqs…`, `rqf…`/`rqs…`)
     on a network that has the PQREADY upgrade. A template pays it from PQREADY (before step 1
     its reward is shielded like any coinbase output) and only where its scheme is active at the
@@ -340,17 +340,17 @@ behaviours follow ycashd's there, each against Zakura's own:
     The texts are ycashd's with `mining.miner_address` for `-mineraddress`; where ycashd's text
     names its wallet (`getnewaddress pq`, `getnewaddress pqslh`) kogany, which has none, names
     its setting or the scheme.
-  - *The calls.* `getblocktemplate` and `getcoinbasetemplatefor` carry
+  - _The calls._ `getblocktemplate` and `getcoinbasetemplatefor` carry
     `"pqcoinbase": {"step": 0|1|2, "step1height": n, "step2height": n}` (-1 for a step 2 height
     that is not set), on a network that has a step 1 height and on no other.
     `getcoinbasetemplatefor` refuses a post-quantum address of a scheme that is not active at
     the height ("... pq (the address's signature scheme is not active at that height)") and a
     named bundle whose run pays one (`pq-coinbase-record-run-scheme-inactive`), beside the
     step 2 refusals.
-  - *Reorgs.* A reorg to below either height puts the old rule back: the mempool is emptied
+  - _Reorgs._ A reorg to below either height puts the old rule back: the mempool is emptied
     and verified again at the new tip on every reorg, so a transaction that needed the step
     leaves it.
-  - *Changed heights.* The two heights are not upgrades, so nothing in the state notices a
+  - _Changed heights._ The two heights are not upgrades, so nothing in the state notices a
     restart with other heights. The state database keeps the heights its chain was validated
     under, and the Falcon height its scheme test reads from step 1 (the file
     `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon>`, each a height
@@ -371,13 +371,13 @@ behaviours follow ycashd's there, each against Zakura's own:
     running an older release past a step height, delete the state cache: an older release
     leaves the record as it was. A regtest datadir made before this rule, with its chain at or
     above PQREADY (step 1's default there), meets the missing-record refusal.
-  - *Checkpoints.* A checkpoint-verified block is not examined by the rule (it is pinned by
+  - _Checkpoints._ A checkpoint-verified block is not examined by the rule (it is pinned by
     hash). When a public network sets the heights, its release note says that a checkpoint
     above step 2 stands in for the rule there.
-  - *Regtest.* `regtest_shield_coinbase = true` turns the forced-shielding rule on (ycashd's
+  - _Regtest._ `regtest_shield_coinbase = true` turns the forced-shielding rule on (ycashd's
     `-regtestshieldcoinbase`); only a `ycash` build reads the key. Two regtest nodes that
     differ in it, or in a step height, share one network magic and split, as two ycashd would.
-  - *Different from ycashd, by reason only.* A coinbase that breaks this rule and a rule
+  - _Different from ycashd, by reason only._ A coinbase that breaks this rule and a rule
     ycashd asks in `CheckBlock` (a JoinSplit in the coinbase, sigops, its version or expiry)
     is refused on both lines; ycashd names the other rule, kogany this one. An immature legacy
     coinbase spent to a transparent output answers the shielding reason on kogany and
