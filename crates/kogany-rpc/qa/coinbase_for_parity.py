@@ -360,6 +360,10 @@ class Pool:
             return
         theirs = self.call(self.y, address, t)
         skip = ('data', 'hash') if kind == SAPLING else ()
+        # `pqcoinbase` is compared where both lines print it (a ycashd from before the PQ coinbase rule
+        # does not).
+        if 'pqcoinbase' not in theirs:
+            skip += ('pqcoinbase',)
         mine = {k: v for k, v in res.items() if k not in skip}
         check(mine == {k: v for k, v in theirs.items() if k not in skip},
               '%s at %d: kogany answers %r, ycashd %r' % (kind, t['height'], mine, theirs))
