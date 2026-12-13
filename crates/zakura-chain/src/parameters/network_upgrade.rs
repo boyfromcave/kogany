@@ -661,6 +661,34 @@ impl Network {
         }
     }
 
+    /// kogany: the Sapling withdraw-only height on this network (PQREADY plan PQ-D8, PQ-D13;
+    /// ycash6 `Consensus::Params::nSaplingWithdrawOnlyHeight`), `None` when the rule never
+    /// applies.
+    ///
+    /// Not a network upgrade: no branch ID, no epoch. No public network has one yet: Mainnet's
+    /// is compiled ([`super::ycash::mainnet::SAPLING_WITHDRAW_ONLY`], none), the default (fast)
+    /// Testnet's is unset until a release sets it, and only Regtest configures one, with
+    /// `activation_heights.sapling_withdraw_only_height` (a configured Testnet refuses it, as
+    /// ycashd refuses `-saplingwithdrawonlyheight` off regtest).
+    pub fn sapling_withdraw_only_height(&self) -> Option<block::Height> {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::SAPLING_WITHDRAW_ONLY,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.sapling_withdraw_only_height(),
+        }
+    }
+
+    /// kogany: whether the Sapling withdraw-only rule applies at `height` (ycash6
+    /// `IsSaplingWithdrawOnlyActive`): the network has a withdraw-only height and `height` is at
+    /// or above it. Keyed on that height alone, never on a network upgrade, branch ID or epoch
+    /// (cross-line contract rule 1).
+    pub fn is_sapling_withdraw_only_active(&self, height: block::Height) -> bool {
+        self.sapling_withdraw_only_height()
+            .is_some_and(|withdraw_only| height >= withdraw_only)
+    }
+
     /// kogany: the PQ coinbase step in force at `height`: 0 before the step 1 height (or with
     /// none), 1 from the step 1 height (the grace period), 2 from the step 2 height.
     ///

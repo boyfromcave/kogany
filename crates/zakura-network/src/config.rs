@@ -1238,6 +1238,8 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                     heights.pq_coinbase_step1 = step1;
                 }
                 heights.pq_coinbase_step2 = params.pq_coinbase_step2_height().map(|h| h.0);
+                // kogany: and the Sapling withdraw-only height (none unless set).
+                heights.sapling_withdraw_only = params.sapling_withdraw_only_height().map(|h| h.0);
                 heights
             }),
             inherit_activation_heights: None,
@@ -1628,6 +1630,16 @@ where
     }) {
         return Err(de::Error::custom(
             "pq_coinbase_step1_height and pq_coinbase_step2_height may only be used on regtest",
+        ));
+    }
+
+    // kogany: ycashd `InitError("-saplingwithdrawonlyheight may only be used on regtest.")`.
+    if activation_heights
+        .as_ref()
+        .is_some_and(|heights| heights.sapling_withdraw_only.is_some())
+    {
+        return Err(de::Error::custom(
+            "sapling_withdraw_only_height may only be used on regtest",
         ));
     }
 

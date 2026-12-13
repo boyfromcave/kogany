@@ -1377,6 +1377,59 @@ impl Storage {
         removed
     }
 
+    /// Ycash, Sapling withdraw-only (PQREADY plan PQ-D8; cross-line contract rule 6, ycashd
+    /// `CTxMemPool::removeSaplingDeposits`): where the next block, at `next`, is at or above the
+    /// withdraw-only height, removes every transaction whose Sapling value balance is negative,
+    /// with its descendants. Nothing removed is kept aside: such a transaction is accepted again
+    /// only if it is sent again below the height. Each removal is logged at `info` with its id.
+    /// Returns every removed id.
+    ///
+    /// ycashd sweeps when the block before the height connects and after a reorganisation whose
+    /// next height is at or above it. Here it runs on every tip growth from that block on: the
+    /// mempool refuses such a transaction at the next block's height, so above the boundary the
+    /// sweep finds nothing, and the result is the same. A reset (a reorganisation) re-verifies
+    /// every transaction at the new tip, where the transaction verifier refuses them.
+    #[cfg(feature = "ycash")]
+    pub(super) fn remove_sapling_deposits(
+        &mut self,
+        network: &zakura_chain::parameters::Network,
+        next: zakura_chain::block::Height,
+    ) -> HashSet<UnminedTxId> {
+        if !network.is_sapling_withdraw_only_active(next) {
+            return HashSet::new();
+        }
+        let deposits: Vec<transaction::Hash> = self
+            .verified
+            .transactions()
+            .iter()
+            .filter(|(_, tx)| is_sapling_deposit(tx.transaction.transaction()))
+            .map(|(id, _)| *id)
+            .collect();
+        let mut removed = HashSet::new();
+        for mined_id in deposits {
+            let with_descendants = self
+                .verified
+                .remove_all_that(|tx| tx.transaction.id().mined_id() == mined_id);
+            if with_descendants.is_empty() {
+                // Already removed as a descendant of an earlier one.
+                continue;
+            }
+            tracing::info!(
+                "Sapling withdraw-only: removed from the mempool a transaction that adds value to \
+                 Sapling (txid {}, {} with its descendants) at height {}; its coins return to the \
+                 sender's wallet",
+                mined_id,
+                with_descendants.len(),
+                next.0
+            );
+            removed.extend(with_descendants);
+        }
+        if !removed.is_empty() {
+            self.pending_outputs.prune();
+        }
+        removed
+    }
+
     /// Ycash (Yugen): removes, with their descendants, the Yugen bundles that the PQ coinbase
     /// rule's payee policy refuses for a block at `next`
     /// (`zakura_consensus::transaction::yugen_mempool::payee_policy_refusal`): the tip crossed
@@ -1448,4 +1501,12 @@ impl Storage {
         metrics::gauge!("mempool.rejected.transaction.ids.bytes",)
             .set((self.rejected_transaction_count() * item_size) as f64);
     }
+}
+
+/// Ycash, Sapling withdraw-only: does `tx` add value to the Sapling pool, that is, is its
+/// `valueBalanceSapling` negative (cross-line contract rule 1)?
+#[cfg(feature = "ycash")]
+fn is_sapling_deposit(tx: &zakura_chain::transaction::Transaction) -> bool {
+    tx.sapling_value_balance().sapling_amount()
+        < zakura_chain::amount::Amount::<zakura_chain::amount::NegativeAllowed>::zero()
 }
