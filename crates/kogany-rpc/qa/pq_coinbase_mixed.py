@@ -39,13 +39,16 @@ What is asked of both lines, in order:
                  judged per output (its post-quantum output is spent, its legacy output is
                  refused); an immature post-quantum coinbase spend is refused; a coinbase paying
                  value to FN-DSA-512 (not active) is refused, one with a zero-value output to it
-                 is accepted
+                 is accepted; the post-quantum shape with OP_3 or OP_0 for its scheme (no
+                 registered scheme) is accepted with value; an undecryptable Sapling output beside
+                 an FN-DSA-512 output is refused under the decryption rule on both lines
     from 215     blocks whose coinbase pays a P2PKH, a P2SH or a P2PK script, a post-quantum
                  shape that is not eligible (an unregistered scheme, a 31-byte hash, a trailing
                  byte, a PUSHDATA1 push), or a legacy output beside a post-quantum one, or has a
                  Sapling output, are refused with one reason on both lines; so is FN-DSA-512;
-                 coinbases that break two rules at once are refused on both lines and the reason
-                 each line gives is recorded; the legacy coinbase mined long before is accepted
+                 coinbases that break two rules at once are refused on both lines with the same
+                 reason, the one the contract's order (or ycashd's check order) names first (a
+                 Sapling output beside an FN-DSA-512 one, an undecryptable one beside it); the legacy coinbase mined long before is accepted
                  into both mempools while the next block is the step 2 block, a reorg across the
                  step 2 height takes it out and puts it back on both nodes, and it is mined in
                  the step 2 block; a block from ycashd's own template is accepted by koganyd; a
@@ -53,6 +56,10 @@ What is asked of both lines, in order:
                  height an FN-DSA-512 coinbase is accepted
     restart      each node, restarted with another step 2 height, refuses to start (the
                  changed-heights guard), and starts again on its tip with the old one
+    second chain the Falcon height inside the grace period (208): FN-DSA-512 refused below it
+                 and accepted from it in the grace period (alone and beside a legacy output), and
+                 at step 2 with Falcon active a legacy or Sapling output beside an FN-DSA-512 one
+                 refused under the step 2 rules (`--no-second-schedule` leaves it out)
 
 At each stage `getcoinbasetemplatefor` is asked on both lines and its `pqcoinbase` object, its
 refusals and the coinbase it builds must be equal.
@@ -88,6 +95,7 @@ AWARE = '-i-am-aware-zcashd-will-be-replaced-by-zebrad-and-zallet-in-2025'
 PQREADY_BRANCH, VAULT_BRANCH = '50515231', '6d5b7a31'
 PQREADY, VAULT, STEP1, STEP2 = 190, 200, 205, 215
 FALCON = STEP2 + 2                    # FN-DSA-512 is registered and not active below this height
+FALCON_IN_GRACE = STEP1 + 3           # the second schedule's Falcon height, inside the grace period
 PQ_COINBASE_HEIGHTS = (101, 102)      # mature at step 1, mined before PQREADY
 MIXED_COINBASE_HEIGHT = 103           # a post-quantum and a legacy output in one coinbase
 FEE = 100000
@@ -97,13 +105,14 @@ NOT_PQ = 'bad-cb-pq-only-output-not-pq'
 SHIELDED_OUT = 'bad-cb-pq-only-shielded-output'
 SCHEME_INACTIVE = 'bad-cb-pq-scheme-inactive'
 HEIGHTS_CHANGED = 'The heights of the post-quantum coinbase rule have changed'
+UNDECRYPTABLE = 'bad-cb-output-desc-invalid-ct'
 ACCEPT, REFUSE = 'accept', 'refuse'
 
 
-def kogany_toml(workdir, p2p, rpc, v2, miner, step2=STEP2):
+def kogany_toml(workdir, p2p, rpc, v2, miner, step2=STEP2, falcon=FALCON):
     root = os.path.join(workdir, 'kogany')
     heights = '\n'.join(['%s = 1' % k for k in km.ACTIVATION_KEYS]
-                        + ['PQReady = %d' % PQREADY, 'Vault = %d' % VAULT, 'pq_falcon_height = %d' % FALCON,
+                        + ['PQReady = %d' % PQREADY, 'Vault = %d' % VAULT, 'pq_falcon_height = %d' % falcon,
                            'pq_coinbase_step1_height = %d' % STEP1, 'pq_coinbase_step2_height = %d' % step2])
     return '''[network]
 listen_addr = "127.0.0.1:{p2p}"
@@ -146,7 +155,7 @@ filter = "info"
 '''.format(p2p=p2p, rpc=rpc, v2=v2, root=root, heights=heights, miner=miner)
 
 
-def start_ycashd(binary, workdir, name, port, rpcport, step2):
+def start_ycashd(binary, workdir, name, port, rpcport, step2, falcon=FALCON):
     """`step2`: the node's step 2 height, or a false value for a node with step 1 only."""
     datadir = os.path.join(workdir, name)
     os.makedirs(datadir, exist_ok=True)
@@ -154,7 +163,7 @@ def start_ycashd(binary, workdir, name, port, rpcport, step2):
         f.write('regtest=1\nshowmetrics=0\nrpcuser=u\nrpcpassword=p\nport=%d\nrpcport=%d\n'
                 'listenonion=0\n' % (port, rpcport))
     args = [binary, '-datadir=' + datadir, '-discover=0', '-listen=0', '-connect=0', '-txindex',
-            '-experimentalfeatures', AWARE, '-pqfalconheight=%d' % FALCON, '-regtestshieldcoinbase',
+            '-experimentalfeatures', AWARE, '-pqfalconheight=%d' % falcon, '-regtestshieldcoinbase',
             '-pqcoinbaseheight=%d' % STEP1]
     args += ['-nuparams=%s:1' % b for b in r1.NUPARAMS]
     args += ['-nuparams=%s:%d' % (PQREADY_BRANCH, PQREADY), '-nuparams=%s:%d' % (VAULT_BRANCH, VAULT)]
@@ -173,9 +182,12 @@ def reason_of(text):
 
 
 class Mixed:
-    def __init__(self, args, fw):
-        self.args, self.fw = args, fw
-        self.rec = {'schedule': {'pqready': PQREADY, 'vault': VAULT, 'step1': STEP1, 'step2': STEP2},
+    def __init__(self, args, fw, falcon=FALCON, port_base=None, workdir=None):
+        self.args, self.fw, self.falcon = args, fw, falcon
+        self.port_base = args.port_base if port_base is None else port_base
+        self.workdir = workdir
+        self.rec = {'schedule': {'pqready': PQREADY, 'vault': VAULT, 'step1': STEP1, 'step2': STEP2,
+                                 'falcon': falcon},
                     'rows': [], 'disagreements': [], 'text_differences': []}
         self.procs = []
 
@@ -206,17 +218,17 @@ class Mixed:
     # ---------------------------------------------------------------- the nodes
 
     def start(self):
-        a, pb, wd = self.args, self.args.port_base, self.workdir
-        proc, argv = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, STEP2)
+        a, pb, wd = self.args, self.port_base, self.workdir
+        proc, argv = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, STEP2, self.falcon)
         self.procs.append(proc)
         self.rec['ycashd_args'] = argv[1:]
         self.y = r1.Node('ycashd', pb + 2)
-        proc, _ = start_ycashd(a.ycashd, wd, 'builder', pb + 3, pb + 4, False)
+        proc, _ = start_ycashd(a.ycashd, wd, 'builder', pb + 3, pb + 4, False, self.falcon)
         self.procs.append(proc)
         self.b = r1.Node('builder', pb + 4)
         for node in (self.y, self.b):
             r1.wait(lambda: node.ok('getblockcount') == 0, node.name)
-        toml = kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address)
+        toml = kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address, falcon=self.falcon)
         self.rec['koganyd_toml'] = toml
         self.k = km.Node('koganyd', pb + 6)
         proc = km.start_zakurad(a.koganyd, wd, toml, False)
@@ -327,13 +339,14 @@ class Mixed:
             self.settle()
         return block, answers
 
-    def two_rules(self, stage, label, coinbase, source=None):
-        """A block whose coinbase breaks two rules at once: both lines must refuse it, and the reason each
-        gives is recorded (`two_rules` in the record), equal or not."""
-        _, answers = self.builder_block(stage, label, coinbase, (REFUSE,), source=source, compare='verdict')
+    def two_rules(self, stage, label, coinbase, reason, source=None):
+        """A block whose coinbase breaks two rules at once: both lines must refuse it with `reason`, the one
+        the contract's order (or ycashd's check order) names first; each line's reason is also recorded
+        (`two_rules` in the record)."""
+        _, answers = self.builder_block(stage, label, coinbase, (REFUSE, reason), source=source, compare='reason')
         self.rec.setdefault('two_rules', []).append(
-            {'stage': stage, 'what': label, 'ycashd': answers['ycashd'][1], 'koganyd': answers['koganyd'][1],
-             'same_reason': answers['ycashd'][1] == answers['koganyd'][1]})
+            {'stage': stage, 'what': label, 'expected': reason, 'ycashd': answers['ycashd'][1],
+             'koganyd': answers['koganyd'][1], 'same_reason': answers['ycashd'][1] == answers['koganyd'][1]})
         print('               reasons: ycashd %s, koganyd %s' % (answers['ycashd'][1], answers['koganyd'][1]))
 
     def with_outputs(self, coinbase_hex, first, extra=()):
@@ -352,6 +365,18 @@ class Mixed:
         tx.vout = made + kept + [fw.CTxOut(zat, bytes(script)) for zat, script in extra]
         tx.rehash()
         return tx.serialize().hex(), '%064x' % tx.sha256
+
+    def undecryptable(self, coinbase_hex):
+        """`coinbase_hex` (a Sapling coinbase) with its first Sapling output's out_ciphertext changed, so the
+        null outgoing viewing key no longer recovers the note (the Heartwood rule's
+        `bad-cb-output-desc-invalid-ct`; its binding signature no longer holds either)."""
+        tx = self.fw.CTransaction()
+        tx.deserialize(BytesIO(bytes.fromhex(coinbase_hex)))
+        assert tx.shieldedOutputs, 'a Sapling coinbase'
+        out = tx.shieldedOutputs[0]
+        out.outCiphertext = bytes(b ^ 0xff for b in out.outCiphertext)
+        tx.rehash()
+        return tx.serialize().hex()
 
     def reorg_across(self, stage, label, tx_hex, txid):
         """`tx_hex` is in both mempools and valid only from the next block's height on. Take the tip one
@@ -488,7 +513,7 @@ class Mixed:
 
     def run(self):
         fw, v, pq = self.fw, self.fw.v, self.fw.pq
-        self.workdir = self.args.workdir or tempfile.mkdtemp(prefix='pq-coinbase-mixed-')
+        self.workdir = self.workdir or self.args.workdir or tempfile.mkdtemp(prefix='pq-coinbase-mixed-')
         os.makedirs(self.workdir, exist_ok=True)
         self.solver = km.load_solver(self.args.ycash6_qa)
         self.k1 = v.pq_owner_secret('pq-coinbase-mixed-k1')
@@ -612,6 +637,19 @@ class Mixed:
         self.builder_block(stage, 'a coinbase with a legacy and an FN-DSA-512 output',
                            lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0],
                            (REFUSE, SCHEME_INACTIVE))
+        # The post-quantum shape with a scheme byte that is not a registered scheme's: not a PQ key-hash
+        # script, so the scheme rule is silent and the grace period takes it (step 2 refuses it below).
+        key_hash = bytes(self.k1_spk)[1:33]
+        self.builder_block(stage, 'a TX_PQPKH shape with OP_3 (no registered scheme), with value',
+                           lambda gbt: self.repaid(own(gbt), bytes([0x20]) + key_hash + bytes([0x53, 0xc2]))[0], (ACCEPT,))
+        self.builder_block(stage, 'a TX_PQPKH shape with OP_0, with value',
+                           lambda gbt: self.repaid(own(gbt), bytes([0x20]) + key_hash + bytes([0x00, 0xc2]))[0], (ACCEPT,))
+        # The Heartwood decryption rule is asked before the scheme rule on both lines.
+        self.two_rules(stage, 'an undecryptable Sapling coinbase with an FN-DSA-512 output (not active)',
+                       lambda gbt: self.with_outputs(self.undecryptable(
+                           b.ok('getcoinbasetemplatefor', sapling_address,
+                                {'previousblockhash': gbt['previousblockhash'], 'txids': []})['data']),
+                           [], extra=[(1, falcon_spk)])[0], UNDECRYPTABLE)
         made = {}
 
         def grace_coinbase(gbt, made=made):
@@ -651,6 +689,7 @@ class Mixed:
         key_hash = bytes(self.k1_spk)[1:33]
         for label, script in [
                 ('a TX_PQPKH with an unregistered scheme (OP_3)', bytes([0x20]) + key_hash + bytes([0x53, 0xc2])),
+                ('a TX_PQPKH shape with OP_0', bytes([0x20]) + key_hash + bytes([0x00, 0xc2])),
                 ('a TX_PQPKH shape with a 31-byte hash', bytes([0x1f]) + key_hash[:31] + bytes([0x51, 0xc2])),
                 ('a TX_PQPKH with a trailing byte', bytes(self.k1_spk) + bytes([0x61])),
                 ('a TX_PQPKH pushed with PUSHDATA1', bytes([0x4c, 0x20]) + key_hash + bytes([0x51, 0xc2]))]:
@@ -661,16 +700,23 @@ class Mixed:
                            (REFUSE, NOT_PQ))
         self.builder_block(stage, 'an FN-DSA-512 coinbase (not active)',
                            lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (REFUSE, SCHEME_INACTIVE))
-        # Two rules broken at once: both lines refuse; the reason each gives is recorded.
+        # Two rules broken at once: both lines refuse with the reason the contract's order names first.
         self.two_rules(stage, 'a coinbase with a legacy output, then an FN-DSA-512 output',
-                       lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0])
+                       lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0], SCHEME_INACTIVE)
         self.two_rules(stage, 'a coinbase with an FN-DSA-512 output, then a legacy output',
-                       lambda gbt: self.with_outputs(own(gbt), [(50, falcon_spk), (50, self.to_spk)])[0])
+                       lambda gbt: self.with_outputs(own(gbt), [(50, falcon_spk), (50, self.to_spk)])[0], SCHEME_INACTIVE)
         self.two_rules(stage, 'a Sapling coinbase with a legacy output added (its signature no longer holds)',
                        lambda gbt: self.with_outputs(b.ok('getcoinbasetemplatefor', sapling_address, ref(gbt))['data'],
-                                                     [], extra=[(1, self.to_spk)])[0])
+                                                     [], extra=[(1, self.to_spk)])[0], SHIELDED_OUT)
+        self.two_rules(stage, 'a Sapling coinbase with an FN-DSA-512 output added (its signature no longer holds)',
+                       lambda gbt: self.with_outputs(b.ok('getcoinbasetemplatefor', sapling_address, ref(gbt))['data'],
+                                                     [], extra=[(1, falcon_spk)])[0], SHIELDED_OUT)
+        self.two_rules(stage, 'an undecryptable Sapling coinbase with an FN-DSA-512 output',
+                       lambda gbt: self.with_outputs(self.undecryptable(
+                           b.ok('getcoinbasetemplatefor', sapling_address, ref(gbt))['data']),
+                           [], extra=[(1, falcon_spk)])[0], UNDECRYPTABLE)
         self.two_rules(stage, 'a legacy coinbase that pays one zatoshi too much',
-                       lambda gbt: self.with_outputs(own(gbt), [(100, self.to_spk)], extra=[(1, self.to_spk)])[0])
+                       lambda gbt: self.with_outputs(own(gbt), [(100, self.to_spk)], extra=[(1, self.to_spk)])[0], NOT_PQ)
         km.check(self.height() == STEP2 - 1, 'nothing was accepted')
         for node in (y, k):
             result, error = node.call('getblocktemplate')
@@ -730,13 +776,60 @@ class Mixed:
         if not self.args.no_restart_guard:
             self.restart_with_other_heights(tips)
 
+    def run_falcon_in_grace(self):
+        """The second schedule: the Falcon height inside the grace period (step 1 < Falcon < step 2), on a
+        chain of its own. FN-DSA-512 is refused below the Falcon height and accepted from it in the grace
+        period, and under step 2 with Falcon active a legacy output beside an FN-DSA-512 one is refused
+        under the step 2 output rule (`bad-cb-pq-only-output-not-pq`), a Sapling one under the shielded
+        rule."""
+        v, pq = self.fw.v, self.fw.pq
+        os.makedirs(self.workdir, exist_ok=True)
+        self.solver = km.load_solver(self.args.ycash6_qa)
+        self.k1 = v.pq_owner_secret('pq-coinbase-mixed-k1')
+        self.k1_spk = pq.pqpkh_script_of(pq.SCHEME_SLH_DSA_SHA2_128S, bytes(self.k1)[32:64])
+        self.k_address, self.k2_spk = regtest_pq_address()
+        falcon_address, falcon_spk = regtest_pq_address(2)
+        print('== the second schedule (Falcon at %d, in the grace period); workdir %s' % (self.falcon, self.workdir))
+        self.start()
+        y, b = self.y, self.b
+        self.to_spk = bytes.fromhex(y.ok('validateaddress', y.ok('getnewaddress'))['scriptPubKey'])
+        sapling_address = y.ok('z_getnewaddress', 'sapling')
+        own = lambda gbt: gbt['coinbasetxn']['data']  # noqa: E731
+        ref = lambda gbt: {'previousblockhash': gbt['previousblockhash'], 'txids': []}  # noqa: E731
+        stage = 'Falcon in the grace period'
+        self.mine_to(STEP1 - 1)
+        self.builder_block(stage, 'an FN-DSA-512 coinbase in the grace period, below the Falcon height',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (REFUSE, SCHEME_INACTIVE))
+        self.mine_to(self.falcon - 1)
+        self.coinbase_for(stage, falcon_address, 'pq (FN-DSA-512, active)', 1)
+        self.builder_block(stage, 'an FN-DSA-512 coinbase at the Falcon height, in the grace period',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (ACCEPT,))
+        self.builder_block(stage, 'a coinbase with a legacy and an FN-DSA-512 output, Falcon active',
+                           lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0], (ACCEPT,))
+        self.mine_to(STEP2 - 1)
+        stage = 'step 2, Falcon active'
+        self.builder_block(stage, 'an FN-DSA-512 coinbase at the step 2 height',
+                           lambda gbt: self.repaid(own(gbt), falcon_spk)[0], (ACCEPT,))
+        self.two_rules(stage, 'a coinbase with a legacy output, then an FN-DSA-512 output',
+                       lambda gbt: self.with_outputs(own(gbt), [(50, self.to_spk), (50, falcon_spk)])[0], NOT_PQ)
+        self.two_rules(stage, 'a coinbase with an FN-DSA-512 output, then a legacy output',
+                       lambda gbt: self.with_outputs(own(gbt), [(50, falcon_spk), (50, self.to_spk)])[0], NOT_PQ)
+        self.two_rules(stage, 'a Sapling coinbase with an FN-DSA-512 output added (its signature no longer holds)',
+                       lambda gbt: self.with_outputs(b.ok('getcoinbasetemplatefor', sapling_address, ref(gbt))['data'],
+                                                     [], extra=[(1, falcon_spk)])[0], SHIELDED_OUT)
+        tips = self.tips()
+        self.rec['tips'], self.rec['height'] = tips, self.height()
+        if tips['ycashd'] != tips['koganyd']:
+            self.rec['disagreements'].append({'what': 'the tips', 'tips': tips})
+        print('tips at %d: %s' % (self.rec['height'], json.dumps(tips, sort_keys=True)))
+
     def restart_with_other_heights(self, tips):
         """The changed-heights guard (not a consensus rule): each node, restarted with a step 2 height
         that differs at or below its tip, refuses to start and says so; with the old height it starts on
         its tip. ycashd names -reindex, koganyd its state cache directory."""
         stage = 'restart'
         print('== %s' % stage)
-        a, pb, wd = self.args, self.args.port_base, self.workdir
+        a, pb, wd = self.args, self.port_base, self.workdir
         other = STEP2 - 1
 
         def stopped(node, proc):
@@ -815,18 +908,37 @@ def main(argv=None):
     ap.add_argument('--sign-processes', type=int, default=2)
     ap.add_argument('--no-restart-guard', action='store_true',
                     help='leave the restart leg out (a ycashd without the changed-heights guard)')
+    ap.add_argument('--no-second-schedule', action='store_true',
+                    help='leave out the second chain, with the Falcon height inside the grace period')
     args = ap.parse_args(argv)
-    run = Mixed(args, Framework(os.path.abspath(args.ycash6_qa)))
+    fw = Framework(os.path.abspath(args.ycash6_qa))
+    run = Mixed(args, fw)
     failure = None
+    legs = [(run, run.run)]
     try:
         run.run()
+        run.stop()
+        run.procs = []
+        if not args.no_second_schedule:
+            second = Mixed(args, fw, falcon=FALCON_IN_GRACE, port_base=args.port_base + 20,
+                           workdir=os.path.join(run.workdir, 'falcon-in-grace'))
+            legs.append((second, second.run_falcon_in_grace))
+            run.rec['second_schedule'] = second.rec['schedule']
+            second.run_falcon_in_grace()
     except (km.Failure, km.RpcError, r1.RpcError, AssertionError) as e:
         failure = '%s: %s' % (type(e).__name__, e)
         run.rec['failure'] = failure
     finally:
         try:
-            run.stop()
+            for leg, _ in legs:
+                if leg.procs:
+                    leg.stop()
         finally:
+            for leg, _ in legs[1:]:
+                run.rec['rows'] += leg.rec['rows']
+                run.rec['disagreements'] += leg.rec['disagreements']
+                run.rec['text_differences'] += leg.rec['text_differences']
+                run.rec.setdefault('two_rules', []).extend(leg.rec.get('two_rules', []))
             if args.record:
                 with open(args.record, 'w', encoding='utf8') as fh:
                     json.dump(run.rec, fh, indent=1, sort_keys=True, default=str)

@@ -51,7 +51,8 @@ field values and verdicts with and without them.
   one-way: nothing takes the database back to 30.2.0, though a beta2 `koganyd` still opens it
   ("The upgrade", below). ycashd fills its own index at its first beta3 start too; on kogany it
   is a database format step.
-- **`rpcversion` is 10** (`yed_getinfo`), as on ycashd 6.22.0-beta3. It was 9 in beta2.
+- **`rpcversion` was 10** (`yed_getinfo`) in beta3, as on ycashd 6.22.0-beta3; it was 9 in
+  beta2. It is 14 since the post-quantum coinbase rule (below), with and without `yugen`.
 - **`mining.ydf`: the development-fund donation is opt-in.** After the fund's mandate ends a
   block this node builds pays the miner the whole subsidy and every fee by default
   (`ydf = 0`). A miner who wants to keep donating sets `ydf = 5` under `[mining]` (ycashd's
@@ -296,8 +297,10 @@ behaviours follow ycashd's there, each against Zakura's own:
   cost nothing, are always served, as on every ycashd.
 - **The post-quantum coinbase rule** (ycashd `doc/pqready.md`, "The coinbase rule"). Mining
   rewards move to post-quantum addresses in two steps, each at a height of its own per network
-  (`pq_coinbase_step1_height`, `pq_coinbase_step2_height` beside the activation heights; no
-  public network has either). From step 1 a coinbase output that pays a post-quantum address is
+  (`pq_coinbase_step1_height`, `pq_coinbase_step2_height` beside the activation heights, on
+  regtest only, as ycashd's `-pqcoinbaseheight` and `-pqcoinbaseonlyheight`; a configured
+  testnet refuses them, and a public network's, the fast testnet's included, are compiled into
+  its parameters. No public network has either yet). From step 1 a coinbase output that pays a post-quantum address is
   spent without being shielded first, and a coinbase may not pay value to a post-quantum script
   whose signature scheme is not active at the block's height (`bad-cb-pq-scheme-inactive`:
   FN-DSA-512 below the Falcon height, or on a network with none, such as regtest by default);
@@ -306,7 +309,9 @@ behaviours follow ycashd's there, each against Zakura's own:
   `bad-cb-pq-only-output-not-pq`, in that order, as on ycashd) and no coinbase coin must be
   shielded. A Yugen bundle whose payee table names a script the rule refuses is refused by the
   mempool where the next block is under the rule (`yugen-bundle-payee-not-pq`,
-  `yugen-bundle-payee-scheme-inactive`) and left out of templates.
+  `yugen-bundle-payee-scheme-inactive`) and left out of templates; one already in the mempool
+  when the tip reaches such a height leaves it, with its descendants, so its nullifiers are
+  free for a corrected bundle (ycashd's sweep when a block connects).
   - *Schedule.* The node does not start with a schedule that leaves a height no coinbase can
     meet, with ycashd's texts: step 1 below PQREADY, step 2 without or not above step 1, step 2
     below the end of the development-fund mandate, step 2 at a height that still requires the
@@ -314,7 +319,7 @@ behaviours follow ycashd's there, each against Zakura's own:
     heights at build time. The last refusal cannot occur on kogany, which reads "Ycash is
     active" from the upgrade order (PQREADY is above Ycash in it); ycashd reads the Ycash
     upgrade's own height and refuses a `-nuparams` schedule that leaves it out.
-    One schedule is not refused, on a regtest or a configured testnet only: Zcash funding
+    One schedule is not refused, on a regtest only: Zcash funding
     streams (a setting of Zakura's that no Ycash network and no ycashd has) that are still
     active at a step 2 height. Their outputs pay P2SH scripts, so no coinbase is valid from
     that height and the chain stops there. Do not configure funding streams with a step 2
@@ -347,12 +352,25 @@ behaviours follow ycashd's there, each against Zakura's own:
     leaves it.
   - *Changed heights.* The two heights are not upgrades, so nothing in the state notices a
     restart with other heights. The state database keeps the heights its chain was validated
-    under (the file `ycash-pq-coinbase-heights` in its directory). Where a height differs and
-    the node holds a block at or above the smaller of the old and the new one, the node does
-    not start: "The heights of the post-quantum coinbase rule have changed (step 1: ..., was
-    ...; step 2: ..., was ...) and this node's chain (height N) has blocks validated under the
-    old ones." ycashd then names `-reindex`; kogany has none, and names the state cache
-    directory to delete before syncing again. Not a consensus rule.
+    under, and the Falcon height its scheme test reads from step 1 (the file
+    `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon>`, each a height
+    or `none`). Where a height differs and the node holds a block at or above the smaller of
+    the old and the new one (for the Falcon height, also at or above a step 1 height), the node
+    does not start: "The heights of the post-quantum coinbase rule have changed (step 1: ...,
+    was ...; step 2: ..., was ...; Falcon: ..., was ...) and this node's chain (height N) has
+    blocks validated under the old ones." ycashd then names `-reindex`; kogany has none, and
+    names the state cache directory to delete before syncing again. Not a consensus rule.
+    The record is a file and not a database entry: the state's format rules make any new key a
+    format version change. **The file is part of the state.** A copy of the state (a snapshot,
+    a backup) keeps it; the snapshot bundles copy the whole directory and do. A database with
+    blocks and no record (one made before this rule, or a copy that left the file out) starts
+    and is recorded where no step height is at or below its highest block; otherwise the node
+    does not start, says so, and names the remedy: if the copy came from a node with the same
+    heights, write the line it prints to the file; else delete the state cache and sync
+    again. An unreadable record stops the node with the same advice (delete the file). After
+    running an older release past a step height, delete the state cache: an older release
+    leaves the record as it was. A regtest datadir made before this rule, with its chain at or
+    above PQREADY (step 1's default there), meets the missing-record refusal.
   - *Checkpoints.* A checkpoint-verified block is not examined by the rule (it is pinned by
     hash). When a public network sets the heights, its release note says that a checkpoint
     above step 2 stands in for the rule there.
