@@ -296,14 +296,16 @@ pub enum StateInitError {
         path: PathBuf,
     },
 
-    /// kogany: the PQ coinbase rule's step heights differ from the ones this database's chain
-    /// was validated under, and the chain has blocks at or above a changed height (ycashd's
-    /// start-up refusal, which names `-reindex`; `service::pq_coinbase_guard`).
+    /// kogany: the PQ coinbase rule's heights (its two steps and the Falcon height its scheme
+    /// test reads) differ from the ones this database's chain was validated under, and the chain
+    /// has blocks at or above a changed height (ycashd's start-up refusal, which names
+    /// `-reindex`; `service::pq_coinbase_guard`).
     #[error(
         "The heights of the post-quantum coinbase rule have changed (step 1: {step1}, was \
-         {step1_was}; step 2: {step2}, was {step2_was}) and this node's chain (height {height}) \
-         has blocks validated under the old ones. You need to rebuild the state database: stop \
-         the node, delete the state cache directory {path:?} and sync again"
+         {step1_was}; step 2: {step2}, was {step2_was}; Falcon: {falcon}, was {falcon_was}) and \
+         this node's chain (height {height}) has blocks validated under the old ones. You need \
+         to rebuild the state database: stop the node, delete the state cache directory \
+         {path:?} and sync again"
     )]
     PqCoinbaseHeightsChanged {
         /// The configured step 1 height, or `none`.
@@ -314,16 +316,45 @@ pub enum StateInitError {
         step2: String,
         /// The recorded step 2 height, or `none`.
         step2_was: String,
+        /// The configured Falcon (FN-DSA-512) height, or `none`.
+        falcon: String,
+        /// The recorded Falcon height, or `none`.
+        falcon_was: String,
         /// The height of the highest block the node holds.
         height: u32,
         /// The state database's directory.
         path: PathBuf,
     },
 
-    /// kogany: the record of the PQ coinbase rule's step heights beside the state database
-    /// could not be read, parsed or written (ycashd: "Error writing the post-quantum coinbase
+    /// kogany: the state database holds blocks at or above a step height of the PQ coinbase
+    /// rule and has no record of the heights they were validated under (a copy of the state
+    /// that left the record out; `service::pq_coinbase_guard`).
+    #[error(
+        "The state database has no record of the heights of the post-quantum coinbase rule its \
+         chain (height {height}) was validated under, and this node's step heights are at or \
+         below that height. If the database was copied from a node that ran with these same \
+         heights, write the line \"{record}\" to {path:?} and start the node again; otherwise \
+         stop the node, delete the state cache directory {db_path:?} and sync again"
+    )]
+    PqCoinbaseHeightsRecordMissing {
+        /// The record of this node's heights, as the file would hold it.
+        record: String,
+        /// The height of the highest block the node holds.
+        height: u32,
+        /// The record's path.
+        path: PathBuf,
+        /// The state database's directory.
+        db_path: PathBuf,
+    },
+
+    /// kogany: the record of the PQ coinbase rule's heights beside the state database could
+    /// not be read, parsed or written (ycashd: "Error writing the post-quantum coinbase
     /// heights to the block database").
-    #[error("cannot read or write the post-quantum coinbase heights record at {path:?}: {source}")]
+    #[error(
+        "cannot read or write the post-quantum coinbase heights record at {path:?}: {source}. \
+         Delete the file to have the node compare against no recorded heights (it refuses to \
+         start if its step heights are at or below its chain's height)"
+    )]
     PqCoinbaseHeightsRecord {
         /// The record's path.
         path: PathBuf,

@@ -2069,9 +2069,11 @@ async fn kogany_regtest_pq_coinbase_blocks() -> Result<()> {
     assert!(
         all.contains(&format!(
             "The heights of the post-quantum coinbase rule have changed (step 1: {PQC_STEP1}, \
-             was {PQC_STEP1}; step 2: {}, was {PQC_STEP2}) and this node's chain (height {}) has \
-             blocks validated under the old ones. You need to rebuild the state database",
+             was {PQC_STEP1}; step 2: {}, was {PQC_STEP2}; Falcon: ",
             PQC_STEP2 - 2,
+        )) && all.contains(&format!(
+            "and this node's chain (height {}) has blocks validated under the old ones. You \
+             need to rebuild the state database",
             PQC_STEP2 + 1
         )),
         "{all}"
