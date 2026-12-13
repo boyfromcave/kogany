@@ -37,9 +37,21 @@ impl Version {
         let height = height.into().unwrap_or(block::Height(0));
         let min_spec = Version::min_specified_for_height(network, height);
 
+        // kogany: PQ coinbase step 2 raises the minimum on the default (`fast`) testnet only
+        // (pqready plan PQ-D26, RC-3), where kogany also advertises the raised version.
+        #[cfg(feature = "ycash")]
+        let min_spec = max(
+            min_spec,
+            crate::ycash::pq_coinbase_step2_min_version(network, height).unwrap_or(min_spec),
+        );
+        #[cfg(feature = "ycash")]
+        let own_version = crate::ycash::advertised_version(network);
+        #[cfg(not(feature = "ycash"))]
+        let own_version = constants::CURRENT_NETWORK_PROTOCOL_VERSION;
+
         // shut down if our own version is too old
         assert!(
-            constants::CURRENT_NETWORK_PROTOCOL_VERSION >= min_spec,
+            own_version >= min_spec,
             "Zakura does not implement the minimum specified {:?} protocol version for {:?} at {:?}",
             NetworkUpgrade::current(network, height),
             network,

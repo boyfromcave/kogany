@@ -160,7 +160,7 @@ fn minimum_peer_version_never_exceeds_the_advertised_version() {
         for height in heights {
             let minimum = Version::min_remote_for_height(&network, Height(height));
             assert!(
-                minimum <= CURRENT_NETWORK_PROTOCOL_VERSION,
+                minimum <= advertised_version(&network),
                 "{minimum:?} above the advertised version at {height} on {network:?}",
             );
             assert!(minimum >= MIN_PEER_PROTO_VERSION);
@@ -177,6 +177,48 @@ fn minimum_peer_version_never_exceeds_the_advertised_version() {
         Version::min_remote_for_height(&network, Height(103)),
         Version(270_200)
     );
+}
+
+/// PQ coinbase step 2 raises the minimum peer version on the default (`fast`) testnet only
+/// (pqready plan PQ-D26, RC-3), and only there does kogany advertise the raised version:
+/// Mainnet, the shadow-fork testnets and Regtest advertise and ask exactly what they did.
+#[test]
+fn pq_coinbase_step2_raises_the_minimum_on_the_fast_testnet_only() {
+    let raised = Version(PQ_COINBASE_STEP2_PROTOCOL_VERSION);
+    assert_eq!(raised, Version(270_300));
+
+    let fast = Network::new_default_testnet();
+    let step2 = fast
+        .pq_coinbase_step2_height()
+        .expect("the fast testnet has a step 2 height");
+    assert_eq!(step2, Height(533_920));
+    assert_eq!(advertised_version(&fast), raised);
+    assert_eq!(
+        Version::min_remote_for_height(&fast, Height(step2.0 - 1)),
+        Version(270_200)
+    );
+    assert_eq!(Version::min_remote_for_height(&fast, step2), raised);
+    assert_eq!(Version::min_remote_for_height(&fast, Height::MAX), raised);
+
+    for network in [
+        Network::Mainnet,
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+        regtest(),
+        vault_regtest(103),
+    ] {
+        assert_eq!(
+            advertised_version(&network),
+            CURRENT_NETWORK_PROTOCOL_VERSION
+        );
+        for height in [0, 103, 533_919, 533_920, 3_000_000, Height::MAX.0] {
+            assert_eq!(
+                pq_coinbase_step2_min_version(&network, Height(height)),
+                None,
+                "{network:?} at {height}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -212,7 +254,9 @@ fn minimum_peer_version_is_the_ycash_floor_in_every_band() {
             "testnet height {height}",
         );
     }
-    for height in [510_400, 2_000_000] {
+    // From Vault to PQ coinbase step 2 (533,920) the minimum is Vault's; from step 2 it is raised
+    // (`pq_coinbase_step2_raises_the_minimum_on_the_fast_testnet_only`).
+    for height in [510_400, 533_919] {
         assert_eq!(
             Version::min_remote_for_height(&Network::new_default_testnet(), Height(height)),
             Version(270_200),

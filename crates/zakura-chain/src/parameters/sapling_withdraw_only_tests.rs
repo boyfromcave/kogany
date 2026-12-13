@@ -51,16 +51,25 @@ fn the_four_refusals() {
     assert_eq!(check(h(1_000), h(40), h(32)), Ok(()));
 }
 
-/// No built-in network has a withdraw-only height, so the rule is never active there, and the
-/// final-parameters check passes.
+/// No built-in network but the default (`fast`) Testnet has a withdraw-only height, so the rule
+/// is never active there, and the final-parameters check passes.
 #[test]
 fn no_built_in_network_has_a_height() {
     let _init_guard = zakura_test::init();
-    for network in [
+    #[cfg(not(feature = "ycash"))]
+    let networks = [
         Network::Mainnet,
         Network::new_default_testnet(),
         Network::new_regtest(Default::default()),
-    ] {
+    ];
+    #[cfg(feature = "ycash")]
+    let networks = [
+        Network::Mainnet,
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+        Network::new_regtest(Default::default()),
+    ];
+    for network in networks {
         assert_eq!(network.sapling_withdraw_only_height(), None, "{network}");
         assert!(!network.is_sapling_withdraw_only_active(Height::MAX));
         assert_eq!(
@@ -159,4 +168,92 @@ fn a_zcash_build_refuses_a_height() {
         ..Default::default()
     });
     assert!(result.is_err());
+}
+
+/// The default (`fast`) Testnet compiles W = 535,072 (ycash6 `CTestNetFastParams`
+/// `nSaplingWithdrawOnlyHeight`); the predicate turns on at W, not at W - 1. A configured Testnet
+/// never inherits it (PQ-D29), with no activation-height map, overlaid or replaced, and so is
+/// not compatible with the default Testnet's peers.
+#[cfg(feature = "ycash")]
+#[test]
+fn only_the_fast_testnet_has_a_height() {
+    use crate::parameters::testnet::{ConfiguredActivationHeights, Parameters};
+    let _init_guard = zakura_test::init();
+    assert_eq!(ycash::testnet::SAPLING_WITHDRAW_ONLY_FAST, Height(535_072));
+    let fast = Network::new_default_testnet();
+    assert_eq!(fast.sapling_withdraw_only_height(), h(535_072));
+    assert!(!fast.is_sapling_withdraw_only_active(Height(535_071)));
+    assert!(fast.is_sapling_withdraw_only_active(Height(535_072)));
+    // At or above step 2 and Yugen (rule 5).
+    assert!(fast.sapling_withdraw_only_height() >= fast.pq_coinbase_step2_height());
+    assert!(ycash::testnet::SAPLING_WITHDRAW_ONLY_FAST >= ycash::testnet::YUGEN_FAST);
+
+    let builder = || {
+        Parameters::build()
+            .with_network_name("ConfiguredTestnet")
+            .expect("a valid network name")
+    };
+    let no_map = builder().to_network().expect("the fast schedule, renamed");
+    let overlaid = builder()
+        .with_activation_height_overlay(ConfiguredActivationHeights {
+            pq_falcon: Some(600_000),
+            ..Default::default()
+        })
+        .expect("an overlay that leaves the schedule alone")
+        .to_network()
+        .expect("valid parameters");
+    let replaced = builder()
+        .with_activation_heights(ConfiguredActivationHeights::from(fast.activation_list()))
+        .expect("the fast testnet's own heights")
+        .to_network()
+        .expect("valid parameters");
+    for network in [no_map, overlaid, replaced] {
+        assert!(!network.is_default_testnet());
+        assert_eq!(network.sapling_withdraw_only_height(), None);
+    }
+}
+
+/// In a `yugen` build the default Testnet's final parameters pass the four refusals (its
+/// compiled list schedules Yugen at 513,488, below W).
+#[cfg(feature = "yugen")]
+#[test]
+fn the_fast_testnet_schedule_passes_the_refusals() {
+    let _init_guard = zakura_test::init();
+    assert_eq!(
+        testnet::check_sapling_withdraw_only_schedule_of(&Network::new_default_testnet()),
+        Ok(())
+    );
+}
+
+/// Cross-line contract rule 1: the checkpoint verifier skips every transaction rule up to its
+/// checkpoint, so on every built-in network that sets W the highest checkpoint is below W.
+#[test]
+fn every_checkpoint_is_below_the_height() {
+    let _init_guard = zakura_test::init();
+    let mut networks = vec![
+        Network::Mainnet,
+        Network::new_default_testnet(),
+        Network::new_regtest(Default::default()),
+    ];
+    #[cfg(feature = "ycash")]
+    networks.extend([
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+    ]);
+    let mut with_height = 0;
+    for network in networks {
+        let Some(withdraw_only) = network.sapling_withdraw_only_height() else {
+            continue;
+        };
+        with_height += 1;
+        let highest = network.checkpoint_list().max_height();
+        assert!(
+            highest < withdraw_only,
+            "{network}: highest checkpoint {highest:?} is not below W {withdraw_only:?}"
+        );
+    }
+    #[cfg(feature = "ycash")]
+    assert_eq!(with_height, 1, "the fast testnet");
+    #[cfg(not(feature = "ycash"))]
+    assert_eq!(with_height, 0);
 }
