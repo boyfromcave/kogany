@@ -1229,15 +1229,18 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                 if params.pq_falcon_height() != default_falcon {
                     heights.pq_falcon = params.pq_falcon_height().map(|h| h.0);
                 }
-                // kogany: the PQ coinbase step heights, written only where they differ from
-                // the network's default (step 1: the PQREADY height on Regtest, none elsewhere;
-                // step 2: none).
-                let step1 = params.pq_coinbase_step1_height().map(|h| h.0);
-                let default_step1 = params.is_regtest().then_some(heights.pqready).flatten();
-                if step1 != default_step1 {
-                    heights.pq_coinbase_step1 = step1;
+                // kogany: the PQ coinbase step heights are written for Regtest only, the one
+                // network that reads them back (a configured Testnet refuses the keys, as ycashd
+                // refuses `-pqcoinbaseheight` off regtest, and the default Testnet's compiled
+                // ones are never written): step 1 where it differs from Regtest's default, the
+                // PQREADY height, and step 2, which has no default.
+                if params.is_regtest() {
+                    let step1 = params.pq_coinbase_step1_height().map(|h| h.0);
+                    if step1 != heights.pqready {
+                        heights.pq_coinbase_step1 = step1;
+                    }
+                    heights.pq_coinbase_step2 = params.pq_coinbase_step2_height().map(|h| h.0);
                 }
-                heights.pq_coinbase_step2 = params.pq_coinbase_step2_height().map(|h| h.0);
                 heights
             }),
             inherit_activation_heights: None,

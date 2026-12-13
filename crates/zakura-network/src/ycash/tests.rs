@@ -226,6 +226,42 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
     }
 }
 
+/// A configured Testnet is not the default one, so it neither enforces the `fast` step heights
+/// nor advertises or asks the raised version, whether it has a magic of its own or keeps the
+/// `fast` magic and changes another key (one predicate, `is_default_testnet()`).
+#[test]
+fn a_configured_testnet_has_no_pq_coinbase_peer_minimum() {
+    use zakura_chain::parameters::{testnet::Parameters, Magic};
+
+    let configured = [
+        Parameters::build()
+            .with_network_magic(Magic([9, 8, 7, 6]))
+            .expect("a free magic"),
+        Parameters::build()
+            .with_network_name("Renamed")
+            .expect("a valid network name"),
+        Parameters::build().with_disable_pow(true),
+        Parameters::build().with_slow_start_interval(Height(1)),
+    ];
+    for builder in configured {
+        let network = builder.to_network().expect("valid parameters");
+        assert!(!network.is_default_testnet());
+        assert_eq!(network.pq_coinbase_step1_height(), None);
+        assert_eq!(network.pq_coinbase_step2_height(), None);
+        assert_eq!(
+            advertised_version(&network),
+            CURRENT_NETWORK_PROTOCOL_VERSION
+        );
+        for height in [525_855, 525_856, 533_920, Height::MAX.0] {
+            assert_eq!(pq_coinbase_min_version(&network, Height(height)), None);
+            assert!(
+                Version::min_remote_for_height(&network, Height(height))
+                    < Version(PQ_COINBASE_PROTOCOL_VERSION)
+            );
+        }
+    }
+}
+
 #[test]
 fn minimum_peer_version_is_the_ycash_floor_in_every_band() {
     let mainnet_band_starts = [

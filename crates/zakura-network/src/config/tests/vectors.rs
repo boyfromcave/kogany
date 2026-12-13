@@ -1981,6 +1981,94 @@ fn regtest_pq_coinbase_steps_parse_and_roundtrip() {
     assert_eq!(outer.network.network.pq_coinbase_step2_height(), None);
 }
 
+/// kogany: a configured Testnet's serialized form never names a PQ coinbase step height, which
+/// its deserialization refuses: not one that keeps the `fast` magic and changes another key, not
+/// one with a magic of its own, and not one built in code with step heights. The first two
+/// survive the round trip with no step heights; the default Testnet serializes as the kind.
+#[cfg(feature = "ycash")]
+#[test]
+fn a_configured_testnet_roundtrip_never_writes_pq_coinbase_steps() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let roundtrip = |outer: &Outer| {
+        let serialized = toml::to_string(outer).expect("serializes");
+        assert!(!serialized.contains("pq_coinbase"), "{serialized}");
+        let back: Outer = toml::from_str(&serialized).expect("its own output parses");
+        assert_eq!(back.network.network.pq_coinbase_step1_height(), None);
+        assert_eq!(back.network.network.pq_coinbase_step2_height(), None);
+        back
+    };
+
+    for table in [
+        "network_name = \"Renamed\"",
+        "disable_pow = true",
+        "slow_start_interval = 1",
+        "network_magic = [9, 8, 7, 6]",
+        "network_name = \"OwnMagic\"\nnetwork_magic = [9, 8, 7, 6]",
+    ] {
+        let outer: Outer = toml::from_str(&format!(
+            "[network]\ninitial_testnet_peers = []\n[network.network]\ncheckpoints = true\n{table}\n"
+        ))
+        .unwrap_or_else(|error| panic!("{table}: {error}"));
+        let network = &outer.network.network;
+        assert!(!network.is_default_testnet(), "{table}");
+        assert_eq!(network.pq_coinbase_step1_height(), None, "{table}");
+        assert_eq!(network.pq_coinbase_step2_height(), None, "{table}");
+        assert_eq!(
+            zakura_chain::parameters::ycash::pq_coinbase_peer_min_version(network),
+            None,
+            "{table}"
+        );
+        assert_eq!(roundtrip(&outer), outer, "{table}");
+    }
+
+    // A Testnet built in code with step heights: they are not written, so the output parses.
+    let network = testnet::Parameters::build()
+        .with_activation_heights(ConfiguredActivationHeights {
+            canopy: Some(1),
+            pqready: Some(8),
+            pq_coinbase_step1: Some(8),
+            pq_coinbase_step2: Some(1_000_000),
+            ..Default::default()
+        })
+        .expect("a valid schedule")
+        .clear_funding_streams()
+        .to_network()
+        .expect("valid parameters");
+    assert_eq!(network.pq_coinbase_step1_height(), Some(Height(8)));
+    roundtrip(&Outer {
+        network: Config {
+            network,
+            initial_testnet_peers: Default::default(),
+            ..Config::default()
+        },
+    });
+
+    // The default Testnet is written as its kind, with no parameter table at all.
+    let fast = Outer {
+        network: Config {
+            network: Network::new_default_testnet(),
+            ..Config::default()
+        },
+    };
+    let serialized = toml::to_string(&fast).expect("serializes");
+    assert!(!serialized.contains("pq_coinbase"), "{serialized}");
+    let back: Outer = toml::from_str(&serialized).expect("round-trips");
+    assert!(back.network.network.is_default_testnet());
+    assert_eq!(
+        back.network.network.pq_coinbase_step1_height(),
+        Some(Height(525_856))
+    );
+    assert_eq!(
+        back.network.network.pq_coinbase_step2_height(),
+        Some(Height(533_920))
+    );
+}
+
 /// kogany (Yugen, free movement): the Regtest pool cap schedule is
 /// `params.yugen_test_value_cap` in ycashd's `-yugentestvaluecap` form, TEST ONLY; it survives a
 /// serialization round trip, a malformed one is refused with ycashd's start-up text, and no
