@@ -615,6 +615,23 @@ pub fn pq_coinbase_outputs(
     Ok(())
 }
 
+/// Ycash (kogany): [`pq_coinbase_outputs`] in ycashd's order against the Heartwood decryption
+/// rule. ycashd's `ContextualCheckTransaction` asks [`coinbase_outputs_are_decryptable`] before
+/// the PQ coinbase rule at every height, so wherever the PQ rule can refuse (from step 1) the
+/// decryption rule is asked first here, and a coinbase that breaks both is refused with
+/// `bad-cb-output-desc-invalid-ct` on both lines. Below step 1 the PQ rule refuses nothing and
+/// the decryption rule is left where the block verifier asks it of every coinbase.
+pub fn pq_coinbase_outputs_after_decryption(
+    transaction: &Transaction,
+    network: &Network,
+    height: Height,
+) -> Result<(), TransactionError> {
+    if network.pq_coinbase_step(height) >= 1 {
+        coinbase_outputs_are_decryptable(transaction, network, height)?;
+    }
+    pq_coinbase_outputs(transaction, network, height)
+}
+
 /// Returns `Ok(())` if the expiry height for the coinbase transaction is valid
 /// according to specifications [7.1] and [ZIP-203].
 ///

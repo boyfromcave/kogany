@@ -23,7 +23,7 @@ use zakura_chain::{
     transparent,
 };
 
-use super::pq_coinbase_outputs;
+use super::{pq_coinbase_outputs, pq_coinbase_outputs_after_decryption};
 use crate::error::TransactionError;
 
 const PQREADY: u32 = 8;
@@ -369,6 +369,48 @@ fn two_broken_tests_are_refused_in_ycashd_order() {
     };
     assert_eq!(grace(&[(1, p2pkh())]), Ok(()));
     assert_eq!(grace(&[(1, p2pkh()), (1, pqpkh(2))]), scheme_inactive(1));
+}
+
+/// The Heartwood decryption rule is asked before the PQ coinbase rule wherever the PQ rule can
+/// refuse, as ycashd's `ContextualCheckTransaction` does (review S-1): in the grace period and
+/// from step 2 a coinbase with an undecryptable Sapling output and a value output to an inactive
+/// scheme is refused with `bad-cb-output-desc-invalid-ct` (`CoinbaseOutputsNotDecryptable`),
+/// not under the scheme rule. (The Sapling output here is arbitrary bytes, which no null
+/// outgoing viewing key decrypts.) Below step 1 the PQ rule refuses nothing.
+#[test]
+fn an_undecryptable_output_is_refused_before_the_scheme_rule() {
+    let network = network_with_falcon(Some(STEP2), None);
+    let ordered = |height: u32, outputs: &[(i64, Vec<u8>)]| {
+        pq_coinbase_outputs_after_decryption(
+            &coinbase(height, outputs, true),
+            &network,
+            Height(height),
+        )
+    };
+    for height in [STEP1, STEP1 + 1, STEP2 - 1, STEP2, STEP2 + 1] {
+        for outputs in [
+            vec![(1, pqpkh(2))],
+            vec![(1, p2pkh()), (1, pqpkh(2))],
+            vec![(1, pqpkh(2)), (1, p2pkh())],
+        ] {
+            assert_eq!(
+                ordered(height, &outputs),
+                Err(TransactionError::CoinbaseOutputsNotDecryptable),
+                "{height}"
+            );
+        }
+    }
+    // Below step 1: no PQ refusal, and the decryption rule is the block verifier's elsewhere.
+    assert_eq!(ordered(STEP1 - 1, &[(1, pqpkh(2))]), Ok(()));
+    // Without the Sapling output the scheme rule answers as before.
+    assert_eq!(
+        pq_coinbase_outputs_after_decryption(
+            &coinbase(STEP1, &[(1, pqpkh(2))], false),
+            &network,
+            Height(STEP1)
+        ),
+        scheme_inactive(0)
+    );
 }
 
 /// A network with no step 2 height never enforces step 2, at any height; nor does Mainnet.
