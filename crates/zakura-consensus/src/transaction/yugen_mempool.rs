@@ -154,20 +154,73 @@ pub fn fits_template_budget(size: u64, proof_bytes: u64, run: u64) -> bool {
 }
 
 /// Does every script of the bundle's payee table pass `pred` (ycashd `TxRunScriptsAll(tx,
-/// pred)`)? `true` for a transaction that is no bundle, and, as on ycashd, for a bundle whose
-/// payee table cannot be read: that bundle is another rule's to refuse, with that rule's
-/// reason and score, not this policy's.
+/// pred)`)? `true` for a transaction that is no bundle. The table is walked byte by byte as
+/// ycashd walks it ([`run_scripts_all`]), not decoded, so a malformed table is judged as on
+/// ycashd: the scripts that can be read are tested, a truncated last one as the bytes that are
+/// left (which no post-quantum test passes), and a table cut off before its payees passes.
 fn payees_all(tx: &UnminedTx, pred: impl Fn(&zakura_chain::transparent::Script) -> bool) -> bool {
     let Some(field) = tx.transaction().yugen().filter(|f| f.is_bundle()) else {
         return true;
     };
-    kogany_yugen::bundle::decode(&field.transfer).map_or(true, |bundle| {
-        bundle
-            .tree
-            .payees()
-            .iter()
-            .all(|script| pred(&zakura_chain::transparent::Script::new(script)))
+    run_scripts_all(&field.transfer, |script| {
+        pred(&zakura_chain::transparent::Script::new(script))
     })
+}
+
+/// The PQ coinbase rule's policy over a Yugen bundle's payee table for a block at `next` (ycashd
+/// `yugen::PayeePolicyRefusal`): the record run is coinbase outputs, so
+///
+/// - from step 2 a bundle with a payee script that is not post-quantum has no valid block
+///   (`bad-cb-pq-only-output-not-pq`): `yugen-bundle-payee-not-pq`;
+/// - from step 1 a bundle with a payee script of a post-quantum scheme that is not active at
+///   `next` has none either (`bad-cb-pq-scheme-inactive`): `yugen-bundle-payee-scheme-inactive`.
+///
+/// `None` for anything else, and for every transaction that is no bundle. The mempool refuses
+/// such a bundle at admission and removes it when the tip moves to where it is refused
+/// ([`payee_policy_refusal`] at each new tip), so that its nullifiers are freed.
+pub fn payee_policy_refusal(
+    tx: &UnminedTx,
+    network: &Network,
+    next: block::Height,
+) -> Option<&'static str> {
+    let step = network.pq_coinbase_step(next);
+    if step >= 2 && !payees_all(tx, |script| script.is_pq_coinbase_eligible()) {
+        return Some("yugen-bundle-payee-not-pq");
+    }
+    if step >= 1
+        && !payees_all(tx, |script| {
+            !network.is_pq_coinbase_scheme_inactive(next, script)
+        })
+    {
+        return Some("yugen-bundle-payee-scheme-inactive");
+    }
+    None
+}
+
+/// ycashd `yugen::TxRunScriptsAll`'s walk of a bundle's transfer bytes (`ycash6
+/// src/yugen/state.cpp`): version, count `n`, `n` entries of 129 bytes, the payee count (2 bytes,
+/// little endian), then `<len> <script>` per payee. Stops at the end of the bytes; a length that
+/// runs past the end gives the bytes that are left.
+pub(crate) fn run_scripts_all(b: &[u8], mut pred: impl FnMut(&[u8]) -> bool) -> bool {
+    if b.len() < 2 {
+        return true;
+    }
+    let mut o = 2 + 129 * usize::from(b[1]);
+    if o + 2 > b.len() {
+        return true;
+    }
+    let payees = usize::from(b[o]) | (usize::from(b[o + 1]) << 8);
+    o += 2;
+    let mut i = 0;
+    while i < payees && o < b.len() {
+        let len = usize::from(b[o]).min(b.len() - o - 1);
+        if !pred(&b[o + 1..o + 1 + len]) {
+            return false;
+        }
+        o += 1 + usize::from(b[o]);
+        i += 1;
+    }
+    true
 }
 
 /// ycashd `TxRunBytesMax` of a bundle (0 for anything else, or a field that does not decode,
@@ -309,31 +362,13 @@ where
                         false,
                     ));
                 }
-                // The PQ coinbase rule, step 2 (policy, as N-D20; ycashd
-                // `yugen-bundle-payee-not-pq`, DoS 0): the record run is coinbase outputs, so
-                // a bundle with a payee script that is not post-quantum has no valid block
-                // from that height; no template selects it.
-                let next_step = tip_height
+                // The PQ coinbase rule's payee policy at the next height (DoS 0).
+                if let Some(reason) = tip_height
                     .next()
-                    .map_or(0, |next| network.pq_coinbase_step(next));
-                if next_step >= 2 && !payees_all(tx, |script| script.is_pq_coinbase_eligible()) {
-                    return Err(Refusal::new("yugen-bundle-payee-not-pq", false, false));
-                }
-                // From step 1 the same for a payee script of a post-quantum scheme that is not
-                // active at the next height (`bad-cb-pq-scheme-inactive` refuses the coinbase
-                // that would pay it; ycashd `yugen-bundle-payee-scheme-inactive`, DoS 0).
-                if let Ok(next) = tip_height.next() {
-                    if next_step >= 1
-                        && !payees_all(tx, |script| {
-                            !network.is_pq_coinbase_scheme_inactive(next, script)
-                        })
-                    {
-                        return Err(Refusal::new(
-                            "yugen-bundle-payee-scheme-inactive",
-                            false,
-                            false,
-                        ));
-                    }
+                    .ok()
+                    .and_then(|next| payee_policy_refusal(tx, network, next))
+                {
+                    return Err(Refusal::new(reason, false, false));
                 }
                 Some(p)
             }
@@ -967,5 +1002,108 @@ mod relay_budget_tests {
         assert!(!fits_template_budget(10_000, w5 - 10_000 - 500, 500));
         let bytes = BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64;
         assert!(!fits_template_budget(bytes, 0, 1));
+    }
+}
+
+#[cfg(test)]
+mod payee_walk_tests {
+    use super::run_scripts_all;
+
+    /// TX_PQPKH `0x20 <keyHash:32> OP_<scheme> OP_CHECKPQSIG`.
+    fn pq(scheme: u8) -> Vec<u8> {
+        let mut script = vec![0x20];
+        script.extend([0x11; 32]);
+        script.extend([0x50 + scheme, 0xc2]);
+        script
+    }
+
+    fn p2pkh() -> Vec<u8> {
+        let mut script = vec![0x76, 0xa9, 0x14];
+        script.extend([0x22; 20]);
+        script.extend([0x88, 0xac]);
+        script
+    }
+
+    fn is_pq(script: &[u8]) -> bool {
+        zakura_chain::transparent::Script::new(script).is_pq_coinbase_eligible()
+    }
+
+    /// ycash6 `pq_coinbase_run_scripts_all`'s table: version, count 1, one 129-byte entry, the
+    /// payee count, then `<len> <script>` per payee.
+    fn table(payees: &[Vec<u8>]) -> Vec<u8> {
+        let mut b = vec![1, 0x01, 0x02];
+        b.extend([0xaa; 128]);
+        b.push((payees.len() & 0xff) as u8);
+        b.push((payees.len() >> 8) as u8);
+        for script in payees {
+            b.push(script.len() as u8);
+            b.extend(script);
+        }
+        b
+    }
+
+    /// ycash6 `pq_coinbase_run_scripts_all`, case by case: the same walk gives the same answers,
+    /// malformed tables included.
+    #[test]
+    fn the_walk_answers_as_ycashd() {
+        let (slh, falcon, legacy) = (pq(1), pq(2), p2pkh());
+        assert!(run_scripts_all(
+            &table(&[slh.clone(), falcon.clone()]),
+            is_pq
+        ));
+        assert!(!run_scripts_all(
+            &table(&[slh.clone(), legacy.clone()]),
+            is_pq
+        ));
+        assert!(!run_scripts_all(
+            &table(&[legacy.clone(), slh.clone()]),
+            is_pq
+        ));
+        assert!(run_scripts_all(&table(&[]), is_pq));
+        assert!(run_scripts_all(&table(&[]), |_| false));
+        let mut seen = 0;
+        assert!(run_scripts_all(
+            &table(&[slh.clone(), legacy.clone(), falcon.clone()]),
+            |_| {
+                seen += 1;
+                true
+            }
+        ));
+        assert_eq!(seen, 3);
+        assert!(!run_scripts_all(
+            &table(&[slh.clone(), falcon.clone()]),
+            |s| s != falcon.as_slice()
+        ));
+        // Truncated tables: after the version byte, inside the entries, before the payee count.
+        for len in [1, 2, 60, 131, 132] {
+            let mut b = table(&[legacy.clone()]);
+            b.truncate(len);
+            assert!(run_scripts_all(&b, |_| false), "length {len}");
+        }
+        // The payee count says two, the bytes hold one: the one is read, nothing past the end.
+        let mut b = table(&[slh.clone()]);
+        b[131] = 2;
+        let mut seen = 0;
+        assert!(run_scripts_all(&b, |_| {
+            seen += 1;
+            true
+        }));
+        assert_eq!(seen, 1);
+        // A length byte that runs past the end: the script is what is left.
+        let mut b = table(&[slh.clone()]);
+        b[133] = 200;
+        let mut got = Vec::new();
+        assert!(run_scripts_all(&b, |s| {
+            got = s.to_vec();
+            true
+        }));
+        assert_eq!(got, slh);
+        assert!(!run_scripts_all(&b[..b.len() - 5], is_pq));
+        b.truncate(134);
+        assert!(run_scripts_all(&b, |s| {
+            got = s.to_vec();
+            true
+        }));
+        assert!(got.is_empty());
     }
 }

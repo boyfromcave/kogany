@@ -1377,6 +1377,50 @@ impl Storage {
         removed
     }
 
+    /// Ycash (Yugen): removes, with their descendants, the Yugen bundles that the PQ coinbase
+    /// rule's payee policy refuses for a block at `next`
+    /// (`zakura_consensus::transaction::yugen_mempool::payee_policy_refusal`): the tip crossed
+    /// step 2 with a bundle that pays a script that is not post-quantum, or step 1 or a reorg left
+    /// a payee's scheme inactive. No block can carry such a bundle, and in the mempool it would
+    /// hold its nullifiers until it expires and refuse a corrected bundle over the same transfers
+    /// (ycashd `yugen::StaleInPool`, swept in `ConnectTip`). Returns every removed id.
+    #[cfg(feature = "yugen")]
+    pub(super) fn remove_payee_refused_bundles(
+        &mut self,
+        network: &zakura_chain::parameters::Network,
+        next: zakura_chain::block::Height,
+    ) -> HashSet<UnminedTxId> {
+        use zakura_consensus::transaction::yugen_mempool::payee_policy_refusal;
+        if network.pq_coinbase_step(next) < 1 {
+            return HashSet::new();
+        }
+        let refused: Vec<(transaction::Hash, &'static str)> = self
+            .verified
+            .transactions()
+            .iter()
+            .filter_map(|(id, tx)| {
+                payee_policy_refusal(&tx.transaction, network, next).map(|reason| (*id, reason))
+            })
+            .collect();
+        let mut removed = HashSet::new();
+        for (mined_id, reason) in refused {
+            tracing::info!(
+                "yugen: removing bundle {} from the mempool: {} at height {}",
+                mined_id,
+                reason,
+                next.0
+            );
+            removed.extend(
+                self.verified
+                    .remove_all_that(|tx| tx.transaction.id().mined_id() == mined_id),
+            );
+        }
+        if !removed.is_empty() {
+            self.pending_outputs.prune();
+        }
+        removed
+    }
+
     /// Check if transaction should be downloaded and/or verified.
     ///
     /// If it is already in the mempool (or in its rejected list)
