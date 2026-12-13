@@ -45,34 +45,33 @@ pub const MIN_PEER_PROTO_VERSION: Version = Version(270_013);
 /// holds them.
 pub const CURRENT_PROTOCOL_VERSION: u32 = 270_200;
 
-/// The protocol version a node that follows PQ coinbase step 2 advertises on the default
-/// (`fast`) Ycash testnet, and the minimum it asks of a peer from that network's step 2 height
-/// on (pqready plan PQ-D26, RC-3; ycash6 `Consensus::Params::nPQCoinbaseOnlyProtocolVersion`).
-/// Every other network keeps [`CURRENT_PROTOCOL_VERSION`] and no such minimum, so Mainnet, the
-/// shadow-fork testnets and Regtest behave exactly as before.
-pub const PQ_COINBASE_STEP2_PROTOCOL_VERSION: u32 = 270_300;
+/// The protocol version a node of this release advertises on the default (`fast`) Ycash
+/// testnet, and the minimum it asks of a peer from that network's PQ coinbase step 1 height on
+/// (pqready plan PQ-D26, RC-3; [`profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`], ycash6
+/// `PQ_COINBASE_PROTOCOL_VERSION`). Every other network keeps [`CURRENT_PROTOCOL_VERSION`] and
+/// no such minimum, so Mainnet, the shadow-fork testnets and Regtest behave exactly as before.
+pub const PQ_COINBASE_PROTOCOL_VERSION: u32 = profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST;
 
-/// Returns the protocol version kogany advertises on `network`: [`PQ_COINBASE_STEP2_PROTOCOL_VERSION`]
-/// on the default (`fast`) testnet, [`CURRENT_PROTOCOL_VERSION`] everywhere else.
+/// Returns the protocol version kogany advertises on `network`: the PQ coinbase peer minimum
+/// where the network has one ([`profile::pq_coinbase_peer_min_version`], the default `fast`
+/// testnet), [`CURRENT_PROTOCOL_VERSION`] everywhere else.
 pub fn advertised_version(network: &Network) -> Version {
-    Version(if network.is_default_testnet() {
-        PQ_COINBASE_STEP2_PROTOCOL_VERSION
-    } else {
-        CURRENT_PROTOCOL_VERSION
+    Version(match profile::pq_coinbase_peer_min_version(network) {
+        Some((version, _)) => version.max(CURRENT_PROTOCOL_VERSION),
+        None => CURRENT_PROTOCOL_VERSION,
     })
 }
 
-/// Returns the minimum peer version PQ coinbase step 2 asks at `height` on `network`, if any:
-/// [`PQ_COINBASE_STEP2_PROTOCOL_VERSION`] on the default (`fast`) testnet at or above its step 2
+/// Returns the minimum peer version the PQ coinbase rule asks at `height` on `network`, if any:
+/// [`PQ_COINBASE_PROTOCOL_VERSION`] on the default (`fast`) testnet at or above its step 1
 /// height, `None` on every other network and below the height. ycashd applies it on top of the
 /// current epoch's version (`ycash6 src/main.cpp`, `MinPeerProtoVersionAt`).
-pub fn pq_coinbase_step2_min_version(
+pub fn pq_coinbase_min_version(
     network: &Network,
     height: zakura_chain::block::Height,
 ) -> Option<Version> {
-    let step2 = network.pq_coinbase_step2_height()?;
-    (network.is_default_testnet() && height >= step2)
-        .then_some(Version(PQ_COINBASE_STEP2_PROTOCOL_VERSION))
+    let (version, from) = profile::pq_coinbase_peer_min_version(network)?;
+    (height >= from).then_some(Version(version))
 }
 
 /// The version ycashd gives an upgrade it never schedules (`UPGRADE_ZFUTURE.nProtocolVersion`,

@@ -37,12 +37,12 @@ impl Version {
         let height = height.into().unwrap_or(block::Height(0));
         let min_spec = Version::min_specified_for_height(network, height);
 
-        // kogany: PQ coinbase step 2 raises the minimum on the default (`fast`) testnet only
+        // kogany: the PQ coinbase rule (from step 1) raises the minimum on the default (`fast`) testnet only
         // (pqready plan PQ-D26, RC-3), where kogany also advertises the raised version.
         #[cfg(feature = "ycash")]
         let min_spec = max(
             min_spec,
-            crate::ycash::pq_coinbase_step2_min_version(network, height).unwrap_or(min_spec),
+            crate::ycash::pq_coinbase_min_version(network, height).unwrap_or(min_spec),
         );
         #[cfg(feature = "ycash")]
         let own_version = crate::ycash::advertised_version(network);
