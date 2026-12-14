@@ -13,7 +13,8 @@
 //! ycash6 compiles it), `pqready_branch_id` (eight hex digits, as ycash6 prints
 //! `vault_branch_id`; testnet-yb-slow has its own), `pq_coinbase_step1_height` and
 //! `pq_coinbase_step2_height` (the PQ coinbase rule's two heights, ycash6 `nPQCoinbaseHeight` and
-//! `nPQCoinbaseOnlyHeight`) and `ydf_mandate_end_height`
+//! `nPQCoinbaseOnlyHeight`), `sapling_withdraw_only_height` (the Sapling withdraw-only height W,
+//! ycash6 `nSaplingWithdrawOnlyHeight`) and `ydf_mandate_end_height`
 //! (`nYdfMandateEndHeight`, the first height without a mandatory development-fund output; the
 //! fast profile's is the release-candidate cut gate of beta3 item 5). The protocol version, Falcon
 //! height, set maturity, the other branch ids, shadow split and YED columns are other chunks'
@@ -51,7 +52,7 @@ fn main() {
             json!(format!("{:08x}", u32::from(pqready_branch_id))),
         );
         // The PQ coinbase rule's two heights (ycash6 `nPQCoinbaseHeight`,
-        // `nPQCoinbaseOnlyHeight`): no public network has either.
+        // `nPQCoinbaseOnlyHeight`): only the fast testnet has them.
         fields.insert(
             "pq_coinbase_step1_height".to_owned(),
             height(network.pq_coinbase_step1_height()),
@@ -70,6 +71,12 @@ fn main() {
         fields.insert(
             "pq_peer_min_protocol_version_height".to_owned(),
             height(peer_min.map(|(_, from)| from)),
+        );
+        // The Sapling withdraw-only height W (ycash6 `nSaplingWithdrawOnlyHeight`): only the fast
+        // testnet has one.
+        fields.insert(
+            "sapling_withdraw_only_height".to_owned(),
+            height(network.sapling_withdraw_only_height()),
         );
         fields.insert(
             "ydf_mandate_end_height".to_owned(),

@@ -1240,9 +1240,12 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                         heights.pq_coinbase_step1 = step1;
                     }
                     heights.pq_coinbase_step2 = params.pq_coinbase_step2_height().map(|h| h.0);
+                    // kogany: and the Sapling withdraw-only height, also Regtest's alone (a
+                    // configured Testnet refuses the key, as ycashd refuses
+                    // `-saplingwithdrawonlyheight` off regtest).
+                    heights.sapling_withdraw_only =
+                        params.sapling_withdraw_only_height().map(|h| h.0);
                 }
-                // kogany: and the Sapling withdraw-only height (none unless set).
-                heights.sapling_withdraw_only = params.sapling_withdraw_only_height().map(|h| h.0);
                 heights
             }),
             inherit_activation_heights: None,

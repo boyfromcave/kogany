@@ -95,6 +95,22 @@ class VaultParamsTest(unittest.TestCase):
         self.assertIn("main.pq_coinbase_step1_height", bad[0])
         self.assertIn("test.fast.pq_coinbase_step2_height: 700000 != 700001", bad[1])
 
+    def test_sapling_withdraw_only_height_is_line_optional(self):
+        kogany = {"main": {"sapling_withdraw_only_height": "NO_ACTIVATION_HEIGHT"},
+                  "test": {"fast": {"sapling_withdraw_only_height": 535072}}}
+        # A C++ extractor that does not print it (ycash-dd): "not compared", never a difference.
+        bad, skipped = vault_params.compare(kogany, {"main": {}, "test": {"fast": {}}})
+        self.assertEqual(bad, [])
+        self.assertEqual(skipped, ["main.sapling_withdraw_only_height",
+                                   "test.fast.sapling_withdraw_only_height"])
+        # One that prints it (ycash6): compared.
+        cxx = json.loads(json.dumps(kogany))
+        self.assertEqual(vault_params.compare(kogany, cxx), ([], []))
+        cxx["test"]["fast"]["sapling_withdraw_only_height"] = "NO_ACTIVATION_HEIGHT"
+        bad, skipped = vault_params.compare(kogany, cxx)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("test.fast.sapling_withdraw_only_height: 535072 != 'NO_ACTIVATION_HEIGHT'", bad[0])
+
     def test_main_exit_codes(self):
         d = tempfile.mkdtemp()
         a, b = os.path.join(d, "a.json"), os.path.join(d, "b.json")

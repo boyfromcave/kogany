@@ -1340,7 +1340,8 @@ impl Default for ParametersBuilder {
             // an activation-height map, overlaid or not.
             pq_coinbase_step1_height: None,
             pq_coinbase_step2_height: None,
-            // kogany: nor a Sapling withdraw-only height (the fast testnet's is set at release).
+            // kogany: nor a Sapling withdraw-only height (the default testnet adds its own in
+            // `Parameters::default()`, as the step heights).
             sapling_withdraw_only_height: None,
             // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
             yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
@@ -1583,14 +1584,13 @@ impl ParametersBuilder {
         if let Some(pq_falcon) = pq_falcon {
             self.pq_falcon_height = Some(Height(pq_falcon));
         }
-        // kogany: the step heights go with the activation list they are replaced with: a network
-        // that names its own heights (Regtest, a configured Testnet, the shadow forks) has the
-        // step heights it names, never the default `fast` testnet's compiled ones (PQ-D29).
+        // kogany: the step heights and the Sapling withdraw-only height go with the activation
+        // list they are replaced with: a network that names its own heights (Regtest, a configured
+        // Testnet, the shadow forks) has the heights it names, never the default `fast` testnet's
+        // compiled ones (PQ-D29).
         self.pq_coinbase_step1_height = pq_coinbase_step1.map(Height);
         self.pq_coinbase_step2_height = pq_coinbase_step2.map(Height);
-        if let Some(height) = sapling_withdraw_only {
-            self.sapling_withdraw_only_height = Some(Height(height));
-        }
+        self.sapling_withdraw_only_height = sapling_withdraw_only.map(Height);
 
         Ok(self)
     }
@@ -2005,12 +2005,13 @@ impl ParametersBuilder {
             // kogany: compared with the default Testnet's below, not the builder's (none).
             pq_coinbase_step1_height: _,
             pq_coinbase_step2_height: _,
-            sapling_withdraw_only_height,
+            sapling_withdraw_only_height: _,
             // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
             yugen_pool_cap: _,
         } = Self::default();
-        // kogany: the default Testnet's step heights (PQ-D29). A configured Testnet has none, so
-        // it is not compatible with the `fast` testnet's peers (it would fork at step 2).
+        // kogany: the default Testnet's step and withdraw-only heights (PQ-D29). A configured
+        // Testnet has none, so it is not compatible with the `fast` testnet's peers (it would
+        // fork at step 2, and at the withdraw-only height).
         let default_testnet = Parameters::default();
 
         // Compare the height ranges after NU7 moves the inherited ones, so an explicit copy
@@ -2032,7 +2033,7 @@ impl ParametersBuilder {
             && self.pq_falcon_height == pq_falcon_height
             && self.pq_coinbase_step1_height == default_testnet.pq_coinbase_step1_height
             && self.pq_coinbase_step2_height == default_testnet.pq_coinbase_step2_height
-            && self.sapling_withdraw_only_height == sapling_withdraw_only_height
+            && self.sapling_withdraw_only_height == default_testnet.sapling_withdraw_only_height
     }
 }
 
@@ -2200,6 +2201,12 @@ impl Default for Parameters {
             #[cfg(feature = "ycash")]
             pq_coinbase_step2_height: Some(
                 crate::parameters::ycash::testnet::PQ_COINBASE_STEP2_FAST,
+            ),
+            // kogany: and its Sapling withdraw-only height (PQ-D8, PQ-D13; ycash6
+            // `CTestNetFastParams` `nSaplingWithdrawOnlyHeight`), on this network alone too.
+            #[cfg(feature = "ycash")]
+            sapling_withdraw_only_height: Some(
+                crate::parameters::ycash::testnet::SAPLING_WITHDRAW_ONLY_FAST,
             ),
             ..Self::build().finish()
         }

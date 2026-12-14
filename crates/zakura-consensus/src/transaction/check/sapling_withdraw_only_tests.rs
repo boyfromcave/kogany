@@ -206,8 +206,8 @@ fn the_mempool_score_is_ten() {
     );
 }
 
-/// On a network without a withdraw-only height (every built-in network today, and Regtest by
-/// default) the network form of the rule never refuses.
+/// On a network without a withdraw-only height (every built-in network but the default `fast`
+/// Testnet in a `ycash` build, and Regtest by default) the network form of the rule never refuses.
 #[test]
 fn no_height_on_the_built_in_networks() {
     let _init_guard = zakura_test::init();
@@ -218,17 +218,45 @@ fn no_height_on_the_built_in_networks() {
         .zcash_deserialize_into()
         .expect("parses");
     assert!(vb(&tx) < 0);
-    for network in [
+    #[cfg(not(feature = "ycash"))]
+    let networks = [
         Network::Mainnet,
         Network::new_default_testnet(),
         Network::new_regtest(Default::default()),
-    ] {
+    ];
+    #[cfg(feature = "ycash")]
+    let networks = [
+        Network::Mainnet,
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+        Network::new_regtest(Default::default()),
+    ];
+    for network in networks {
         assert_eq!(network.sapling_withdraw_only_height(), None, "{network}");
         for height in [Height(1), Height(3_000_000), Height::MAX] {
             assert!(!network.is_sapling_withdraw_only_active(height));
             assert_eq!(sapling_withdraw_only(&tx, height, &network), Ok(()));
         }
     }
+}
+
+/// The default (`fast`) Testnet compiles W = 535,072: a Sapling deposit is accepted below W and
+/// refused from W.
+#[cfg(feature = "ycash")]
+#[test]
+fn the_fast_testnet_refuses_from_its_height() {
+    let _init_guard = zakura_test::init();
+    let vectors = load_pinned();
+    let deposit = vectors["cases"][0]["hex"].as_str().expect("hex");
+    let tx: Transaction = hex::decode(deposit)
+        .expect("hex")
+        .zcash_deserialize_into()
+        .expect("parses");
+    assert!(vb(&tx) < 0);
+    let fast = Network::new_default_testnet();
+    assert_eq!(fast.sapling_withdraw_only_height(), Some(Height(535_072)));
+    assert_eq!(sapling_withdraw_only(&tx, Height(535_071), &fast), Ok(()));
+    assert!(sapling_withdraw_only(&tx, Height(535_072), &fast).is_err());
 }
 
 /// With a schedule the start-up refusals accept (step 2 at or below the height, Yugen at or
