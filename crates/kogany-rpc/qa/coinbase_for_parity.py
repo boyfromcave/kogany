@@ -79,6 +79,7 @@ COIN = 100_000_000
 YDF_MANDATE_END = 5          # ycash6 src/chainparams.cpp, regtest nYdfMandateEndHeight
 VAULT = 4                    # a post-quantum address may be paid in a coinbase from here
 TAG_SIZE = 36
+YUGEN_KEYS = ('yugenrun', 'yugenwithheld')  # getcoinbasetemplatefor, a Yugen build only (rpcversion 13)
 QUOTE_MICRO_USD, QUOTE_SOURCES = 50_000, 1
 
 P2PKH, P2SH, SAPLING, PQ_FN, PQ_SLH = 'p2pkh', 'p2sh', 'sapling', 'pq FN-DSA-512', 'pq SLH-DSA-SHA2-128s'
@@ -311,10 +312,15 @@ class Pool:
         # `pqcoinbase` (rpcversion 14, the PQ coinbase rule) is there on a network with a step 1 height:
         # Regtest's step 1 defaults to the PQREADY height, so a koganyd with the rule prints it here,
         # and a ycashd from before the rule does not. Its shape is checked; the rest must be exact.
-        keys = sorted(k for k in res if k != 'pqcoinbase')
+        # `yugenrun` and `yugenwithheld` (rpcversion 13, the Yugen line) are printed by a Yugen build
+        # only (koganyd `--features yugen`, every ycashd from 6.23.0-beta5); 0 before Yugen.
+        keys = sorted(k for k in res if k not in ('pqcoinbase',) + YUGEN_KEYS)
         check(keys == sorted(['data', 'hash', 'height', 'previousblockhash', 'addresstype', 'subsidy',
                               'fund', 'fundrule', 'fees', 'amount', 'txcount', 'flags', 'sigops']),
               'the answer\'s keys are %r' % sorted(res))
+        for k in YUGEN_KEYS:
+            if k in res:
+                check(isinstance(res[k], int) and res[k] >= 0, 'the answer\'s %s is %r' % (k, res[k]))
         if 'pqcoinbase' in res:
             check(sorted(res['pqcoinbase']) == ['step', 'step1height', 'step2height'],
                   'the answer\'s pqcoinbase is %r' % (res['pqcoinbase'],))
@@ -364,6 +370,13 @@ class Pool:
         # does not).
         if 'pqcoinbase' not in theirs:
             skip += ('pqcoinbase',)
+        # A koganyd built without Yugen (the vault line, `--features ycash`) does not print the Yugen
+        # fields; ycashd from 6.23.0-beta5 always does, 0 before Yugen, so there they must be 0.
+        for k in YUGEN_KEYS:
+            if k not in res:
+                check(theirs.get(k, 0) == 0, '%s at %d: ycashd\'s %s is %r, kogany prints none'
+                      % (kind, t['height'], k, theirs.get(k)))
+                skip += (k,)
         mine = {k: v for k, v in res.items() if k not in skip}
         check(mine == {k: v for k, v in theirs.items() if k not in skip},
               '%s at %d: kogany answers %r, ycashd %r' % (kind, t['height'], mine, theirs))

@@ -72,10 +72,10 @@ concurrency:
 
 env:
   YCASH6_REPO: boyfromcave/ycash6
-  # The pin: ycash6 upgrade/vault at the merge of #145 (d50e3b843: beta4 P1, tag v2, SCHEMA_VERSION 16,
-  # rpcversion 11, on top of the 6.22.0-beta3 cut #136), unless a dispatch or caller names another commit. Bump by PR, never a
-  # branch tip.
-  YCASH6_REV: ${{ inputs.ycash6_rev || 'd50e3b843122b46010326a4ea0bbf8cb5bd14ab1' }}
+  # The pin: ycash6 upgrade/pqready at the merge of #230 (0517468916: fast-testnet PQREADY heights, the
+  # PQ coinbase rule, Sapling withdraw-only), unless a dispatch or caller names another commit. Bump by PR, never a
+  # branch tip. (Moved from d50e3b843 2026-12-14: its node-bin expired.)
+  YCASH6_REV: ${{ inputs.ycash6_rev || '0517468916a80ba0adea035ce3eab4276f487bba' }}
   # pq_coinbase_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with the PQ
   # coinbase rule and its review fixes; see the step.
   PQ_COINBASE_MIXED: '0'

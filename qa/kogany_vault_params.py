@@ -49,7 +49,8 @@ import sys
 
 # The C++ keys kogany must print as well (the last component of a flattened key): a key ycash6
 # prints and kogany lacks fails the comparison instead of being "not compared".
-REQUIRED_KEYS = ("ydf_mandate_end_height",)
+# The PQ coinbase peer minimum (pqready plan RC-3) is one: both lines print it.
+REQUIRED_KEYS = ("ydf_mandate_end_height", "pq_peer_min_protocol_version", "pq_peer_min_protocol_version_height")
 
 # The keys kogany prints that a C++ extractor may not print yet: compared when the C++ document has
 # them, "not compared" when it does not. ycash6 prints the PQREADY slot's height and branch id and,
