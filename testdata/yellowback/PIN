@@ -1,5 +1,5 @@
 # Byte-identical copies of the C++ lines' cross-line vector files (plan §4.2 rule 4 (i)).
-# Source: boyfromcave/ycash6 @ 9b0d40c3af (pq/fastnet-wo-height, ycash6 #231 head: upgrade/pqready with #227 (fcf9fea1f, Sapling withdraw-only and its vectors) and #230's fast-testnet step heights and peer minimum, with the fast testnet's W, which the vault-params leg compares; to move to #231's merge commit once it merges). Never edit; a change is a PIN bump.
+# Source: boyfromcave/ycash6 @ 469c0f1dc3 (upgrade/pqready, ycash6 #231 merge: the fast testnet's Sapling withdraw-only height W = 535,072, on top of #230's step heights and peer minimum and #227's Sapling withdraw-only vectors; its parameter extractor prints W, which the vault-params leg compares). Never edit; a change is a PIN bump.
 # sha256  kogany-path  ycash6-path
 2f7a3ab2fc909bca4772957f15696e8ed5f6feec6914f957e016adf5d0fd7dc8  testdata/yellowback/vault_vectors.json  src/test/data/vault_vectors.json
 1a146175d7815b825a3c961bb41d85a5a3b59ae7f62b468a8550ec5bd1f23be5  testdata/yellowback/pq_vectors.json  src/test/data/pq_vectors.json

@@ -401,8 +401,9 @@ fn peer_action(error: &TransactionError) -> PeerAction {
         DisabledAddToSproutPool => Cooldown,
 
         // Ycash, Sapling withdraw-only: a constricting rule keyed on the next block's height
-        // (ycashd DoS 10 in the mempool), so a peer whose tip is a block behind the boundary
-        // can relay such a transaction honestly. A cooldown, as for Sprout deposits.
+        // (ycashd scores it DoS 0 in the mempool and DoS 100 in a block, ycash6 #234), so a peer
+        // whose tip is a block behind the boundary can relay such a transaction honestly. kogany
+        // applies a cooldown, as for Sprout deposits, and never bans for it.
         SaplingWithdrawOnly => Cooldown,
 
         // These failures already received no mempool penalty. Preserve that
