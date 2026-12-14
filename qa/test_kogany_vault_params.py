@@ -97,7 +97,7 @@ class VaultParamsTest(unittest.TestCase):
 
     def test_sapling_withdraw_only_height_is_line_optional(self):
         kogany = {"main": {"sapling_withdraw_only_height": "NO_ACTIVATION_HEIGHT"},
-                  "test": {"fast": {"sapling_withdraw_only_height": 535072}}}
+                  "test": {"fast": {"sapling_withdraw_only_height": 536224}}}
         # A C++ extractor that does not print it (ycash-dd): "not compared", never a difference.
         bad, skipped = vault_params.compare(kogany, {"main": {}, "test": {"fast": {}}})
         self.assertEqual(bad, [])
@@ -109,7 +109,7 @@ class VaultParamsTest(unittest.TestCase):
         cxx["test"]["fast"]["sapling_withdraw_only_height"] = "NO_ACTIVATION_HEIGHT"
         bad, skipped = vault_params.compare(kogany, cxx)
         self.assertEqual(len(bad), 1)
-        self.assertIn("test.fast.sapling_withdraw_only_height: 535072 != 'NO_ACTIVATION_HEIGHT'", bad[0])
+        self.assertIn("test.fast.sapling_withdraw_only_height: 536224 != 'NO_ACTIVATION_HEIGHT'", bad[0])
 
     def test_main_exit_codes(self):
         d = tempfile.mkdtemp()

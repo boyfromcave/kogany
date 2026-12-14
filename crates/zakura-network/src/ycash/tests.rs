@@ -192,7 +192,7 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
     let step1 = fast
         .pq_coinbase_step1_height()
         .expect("the fast testnet has a step 1 height");
-    assert_eq!(step1, Height(525_856));
+    assert_eq!(step1, Height(527_008));
     assert_eq!(advertised_version(&fast), raised);
     assert_eq!(
         Version::min_remote_for_height(&fast, Height(step1.0 - 1)),
@@ -200,7 +200,7 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
     );
     assert_eq!(Version::min_remote_for_height(&fast, step1), raised);
     assert_eq!(
-        Version::min_remote_for_height(&fast, Height(533_920)),
+        Version::min_remote_for_height(&fast, Height(535_072)),
         raised
     );
     assert_eq!(Version::min_remote_for_height(&fast, Height::MAX), raised);
@@ -216,7 +216,7 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
             advertised_version(&network),
             CURRENT_NETWORK_PROTOCOL_VERSION
         );
-        for height in [0, 103, 525_855, 525_856, 533_920, 3_000_000, Height::MAX.0] {
+        for height in [0, 103, 527_007, 527_008, 535_072, 3_000_000, Height::MAX.0] {
             assert_eq!(
                 pq_coinbase_min_version(&network, Height(height)),
                 None,
@@ -252,7 +252,7 @@ fn a_configured_testnet_has_no_pq_coinbase_peer_minimum() {
             advertised_version(&network),
             CURRENT_NETWORK_PROTOCOL_VERSION
         );
-        for height in [525_855, 525_856, 533_920, Height::MAX.0] {
+        for height in [527_007, 527_008, 535_072, Height::MAX.0] {
             assert_eq!(pq_coinbase_min_version(&network, Height(height)), None);
             assert!(
                 Version::min_remote_for_height(&network, Height(height))
@@ -295,9 +295,9 @@ fn minimum_peer_version_is_the_ycash_floor_in_every_band() {
             "testnet height {height}",
         );
     }
-    // From Vault to PQ coinbase step 1 (525,856) the minimum is Vault's; from step 1 it is raised
+    // From Vault to PQ coinbase step 1 (527,008) the minimum is Vault's; from step 1 it is raised
     // (`pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only`).
-    for height in [510_400, 525_855] {
+    for height in [510_400, 527_007] {
         assert_eq!(
             Version::min_remote_for_height(&Network::new_default_testnet(), Height(height)),
             Version(270_200),

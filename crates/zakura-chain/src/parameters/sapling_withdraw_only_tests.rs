@@ -170,7 +170,7 @@ fn a_zcash_build_refuses_a_height() {
     assert!(result.is_err());
 }
 
-/// The default (`fast`) Testnet compiles W = 535,072 (ycash6 `CTestNetFastParams`
+/// The default (`fast`) Testnet compiles W = 536,224 (ycash6 `CTestNetFastParams`
 /// `nSaplingWithdrawOnlyHeight`); the predicate turns on at W, not at W - 1. A configured Testnet
 /// never inherits it (PQ-D29), with no activation-height map, overlaid or replaced, and so is
 /// not compatible with the default Testnet's peers.
@@ -179,14 +179,14 @@ fn a_zcash_build_refuses_a_height() {
 fn only_the_fast_testnet_has_a_height() {
     use crate::parameters::testnet::{ConfiguredActivationHeights, Parameters};
     let _init_guard = zakura_test::init();
-    assert_eq!(ycash::testnet::SAPLING_WITHDRAW_ONLY_FAST, Height(535_072));
+    assert_eq!(ycash::testnet::SAPLING_WITHDRAW_ONLY_FAST, Height(536_224));
     let fast = Network::new_default_testnet();
-    assert_eq!(fast.sapling_withdraw_only_height(), h(535_072));
-    assert!(!fast.is_sapling_withdraw_only_active(Height(535_071)));
-    assert!(fast.is_sapling_withdraw_only_active(Height(535_072)));
+    assert_eq!(fast.sapling_withdraw_only_height(), h(536_224));
+    assert!(!fast.is_sapling_withdraw_only_active(Height(536_223)));
+    assert!(fast.is_sapling_withdraw_only_active(Height(536_224)));
     // At or above step 2 and Yugen (rule 5), and above the network's highest checkpoint
     // (cross-line contract rule 1).
-    assert!(fast.checkpoint_list().max_height() < Height(535_072));
+    assert!(fast.checkpoint_list().max_height() < Height(536_224));
     assert!(fast.sapling_withdraw_only_height() >= fast.pq_coinbase_step2_height());
     assert!(ycash::testnet::SAPLING_WITHDRAW_ONLY_FAST >= ycash::testnet::YUGEN_FAST);
 
@@ -230,7 +230,7 @@ fn the_fast_testnet_schedule_passes_the_refusals() {
 /// Cross-line contract rule 1: a checkpoint-verified block is not examined by any transaction
 /// rule, so on every network with a withdraw-only height the highest checkpoint is below it
 /// (neither line adds a checkpoint at or above W unless the other adds the same one). The
-/// default (`fast`) Testnet is the one built-in network that sets W (535,072).
+/// default (`fast`) Testnet is the one built-in network that sets W (536,224).
 #[test]
 fn checkpoints_stay_below_the_withdraw_only_height() {
     let _init_guard = zakura_test::init();

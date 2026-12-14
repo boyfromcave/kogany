@@ -632,7 +632,7 @@ impl Network {
     /// ycash6 `Consensus::Params::nPQCoinbaseHeight`), `None` when step 1 never applies.
     ///
     /// Not a network upgrade. Mainnet and the shadow-fork testnets (`slow`, `legacy`) return
-    /// `None`. The default (`fast`) testnet returns 525,856
+    /// `None`. The default (`fast`) testnet returns 527,008
     /// ([`ycash::testnet::PQ_COINBASE_STEP1_FAST`](super::ycash::testnet::PQ_COINBASE_STEP1_FAST),
     /// pqready plan PQ-D29; ycash6 `CTestNetFastParams`). A configured Testnet (one that is not
     /// [`is_default_testnet`](Self::is_default_testnet)) returns `None`: it refuses the height,
@@ -654,7 +654,7 @@ impl Network {
     /// ycash6 `Consensus::Params::nPQCoinbaseOnlyHeight`), `None` when step 2 is never enforced.
     ///
     /// Not a network upgrade. Mainnet and the shadow-fork testnets return `None`. The default
-    /// (`fast`) testnet returns 533,920
+    /// (`fast`) testnet returns 535,072
     /// ([`ycash::testnet::PQ_COINBASE_STEP2_FAST`](super::ycash::testnet::PQ_COINBASE_STEP2_FAST),
     /// pqready plan PQ-D29). A configured Testnet returns `None`, as for step 1. Regtest sets it
     /// with `activation_heights.pq_coinbase_step2_height`; it has no default there.

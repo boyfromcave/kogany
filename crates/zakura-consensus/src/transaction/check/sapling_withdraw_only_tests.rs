@@ -240,7 +240,7 @@ fn no_height_on_the_built_in_networks() {
     }
 }
 
-/// The default (`fast`) Testnet compiles W = 535,072: a Sapling deposit is accepted below W and
+/// The default (`fast`) Testnet compiles W = 536,224: a Sapling deposit is accepted below W and
 /// refused from W.
 #[cfg(feature = "ycash")]
 #[test]
@@ -254,9 +254,9 @@ fn the_fast_testnet_refuses_from_its_height() {
         .expect("parses");
     assert!(vb(&tx) < 0);
     let fast = Network::new_default_testnet();
-    assert_eq!(fast.sapling_withdraw_only_height(), Some(Height(535_072)));
-    assert_eq!(sapling_withdraw_only(&tx, Height(535_071), &fast), Ok(()));
-    assert!(sapling_withdraw_only(&tx, Height(535_072), &fast).is_err());
+    assert_eq!(fast.sapling_withdraw_only_height(), Some(Height(536_224)));
+    assert_eq!(sapling_withdraw_only(&tx, Height(536_223), &fast), Ok(()));
+    assert!(sapling_withdraw_only(&tx, Height(536_224), &fast).is_err());
 }
 
 /// With a schedule the start-up refusals accept (step 2 at or below the height, Yugen at or
