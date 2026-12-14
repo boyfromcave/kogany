@@ -108,7 +108,7 @@ pub mod testnet {
     pub const YUGEN_FAST: Height = Height(513_488);
     /// The PQ coinbase step 1 height on the `fast` testnet profile only (pqready plan PQ-D29,
     /// the lead architect 2026-12-13; ycash6 `CTestNetFastParams` `nPQCoinbaseHeight`): the
-    /// deployment height (2026-12-14 16:00 UTC at 75 s blocks) plus one day (1,152 blocks),
+    /// deployment height (2026-12-15 16:00 UTC at 75 s blocks) plus one day (1,152 blocks),
     /// rounded up to a multiple of 16. Above the tip at the cut, so no mined block changes.
     pub const PQ_COINBASE_STEP1_FAST: Height = Height(527_008);
     /// The PQ coinbase step 2 height on the `fast` testnet profile only (pqready plan PQ-D29;
