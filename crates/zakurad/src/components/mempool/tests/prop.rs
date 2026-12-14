@@ -325,6 +325,8 @@ fn is_scored_but_never_bans(error: &TransactionError) -> bool {
         WrongConsensusBranchId
             | MissingConsensusBranchId
             | DisabledAddToSproutPool
+            // Sapling withdraw-only: keyed on the next block's height.
+            | SaplingWithdrawOnly
             | LockedUntilAfterBlockHeight(_)
             | LockedUntilAfterBlockTime(_)
             | ImmatureTransparentCoinbaseSpend { .. }

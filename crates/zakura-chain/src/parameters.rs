@@ -37,6 +37,8 @@ mod pq_coinbase_tests;
 #[cfg(test)]
 mod pqready_tests;
 #[cfg(test)]
+mod sapling_withdraw_only_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vault_tests;
