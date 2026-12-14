@@ -940,3 +940,143 @@ fn the_leaf_pool_cap_counts_leaves_only_and_is_not_cached() {
     assert_eq!(storage.yugen_leaf_bytes(), 0);
     assert_eq!(handle.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
+
+/// kogany, Sapling withdraw-only (cross-line contract rule 6, ycashd `removeSaplingDeposits`):
+/// where the next block is at or above the withdraw-only height, every transaction whose Sapling
+/// value balance is negative leaves the mempool with its descendants; the others stay. Below the
+/// height, and on a network without one, nothing is removed. The transactions are the shared
+/// vectors' (`testdata/yellowback/sapling_withdraw_only_vectors.json`).
+#[test]
+#[cfg(feature = "yugen")]
+fn sapling_deposits_and_descendants_leave_from_the_withdraw_only_height() {
+    use std::sync::Arc;
+    use zakura_chain::{
+        amount::Amount,
+        parameters::testnet::{ConfiguredActivationHeights, RegtestParameters},
+        serialization::ZcashDeserializeInto,
+        transaction::{Transaction, UnminedTx, VerifiedUnminedTx},
+    };
+
+    let _init_guard = zakura_test::init();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/yellowback/sapling_withdraw_only_vectors.json");
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
+    let verified = |name: &str| -> VerifiedUnminedTx {
+        let case = doc["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .find(|case| case["name"] == name)
+            .expect("the case exists");
+        let tx: Transaction = hex::decode(case["hex"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses");
+        VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            Amount::try_from(100_000).expect("fee"),
+            0,
+            0,
+            Arc::new(Vec::new()),
+        )
+        .expect("the fee is enough")
+    };
+    let with_withdraw_only = |w: Option<u32>| {
+        Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            vault: Some(16),
+            yugen: Some(32),
+            pq_coinbase_step2: Some(40),
+            sapling_withdraw_only: w,
+            ..Default::default()
+        }))
+    };
+    let network = with_withdraw_only(Some(50));
+
+    // The deposit with a transparent output added, which the descendant below spends (the vector
+    // has none; the mempool records a spend of an output it holds).
+    let deposit = {
+        let case = doc["cases"][0].clone();
+        assert_eq!(case["name"], "deposit");
+        let mut tx: Transaction = hex::decode(case["hex"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses");
+        if let Transaction::V4 { outputs, .. } = &mut tx {
+            outputs.push(transparent::Output {
+                value: Amount::try_from(1_000_000).expect("an amount"),
+                lock_script: transparent::Script::new(
+                    &[&[0x76, 0xa9, 0x14][..], &[0x12; 20], &[0x88, 0xac]].concat(),
+                ),
+            });
+        }
+        assert!(
+            i64::from(tx.sapling_value_balance().sapling_amount()) < 0,
+            "still a deposit"
+        );
+        VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            Amount::try_from(100_000).expect("fee"),
+            0,
+            0,
+            Arc::new(Vec::new()),
+        )
+        .expect("the fee is enough")
+    };
+    let minus_one = verified("vb-minus-one");
+    let change = verified("withdraw-with-sapling-change");
+    let child = verified("transparent-only");
+    let id = |tx: &VerifiedUnminedTx| tx.transaction.id();
+
+    let mut storage = Storage::new(&config::Config {
+        tx_cost_limit: u64::MAX,
+        eviction_memory_time: EVICTION_MEMORY_TIME,
+        ..Default::default()
+    });
+    for tx in [&deposit, &minus_one, &change] {
+        storage
+            .insert(tx.clone(), Vec::new(), None)
+            .expect("inserted");
+    }
+    // A descendant of the deposit (it spends the deposit's output 0, as the mempool records it).
+    storage
+        .insert(
+            child.clone(),
+            vec![OutPoint::from_usize(id(&deposit).mined_id(), 0)],
+            None,
+        )
+        .expect("inserted");
+    assert_eq!(storage.transaction_count(), 4);
+
+    // Below the height, and with no height, nothing leaves.
+    for next in [Height(1), Height(49)] {
+        assert!(storage.remove_sapling_deposits(&network, next).is_empty());
+    }
+    for next in [Height(50), Height(1_000)] {
+        assert!(storage
+            .remove_sapling_deposits(&with_withdraw_only(None), next)
+            .is_empty());
+    }
+    assert_eq!(storage.transaction_count(), 4);
+
+    // The next block is at the height: both deposits and the descendant leave; the withdrawal
+    // with Sapling change stays.
+    let removed = storage.remove_sapling_deposits(&network, Height(50));
+    assert_eq!(
+        removed,
+        [id(&deposit), id(&minus_one), id(&child)]
+            .into_iter()
+            .collect::<HashSet<_>>()
+    );
+    assert_eq!(storage.transaction_count(), 1);
+    assert!(storage.contains_transaction_exact(&id(&change).mined_id()));
+    // Above it there is nothing left to remove.
+    assert!(storage
+        .remove_sapling_deposits(&network, Height(51))
+        .is_empty());
+}

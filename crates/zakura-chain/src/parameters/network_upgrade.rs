@@ -631,10 +631,15 @@ impl Network {
     /// kogany: the PQ coinbase step 1 height on this network (pqready plan PQ-D4, PQ-D22;
     /// ycash6 `Consensus::Params::nPQCoinbaseHeight`), `None` when step 1 never applies.
     ///
-    /// Not a network upgrade. No public network has one: Mainnet and every built-in testnet
-    /// return `None`. Only Regtest sets it, with `activation_heights.pq_coinbase_step1_height`
-    /// (a configured Testnet refuses it, as ycashd does); Regtest reads an unset one as the
-    /// PQREADY height.
+    /// Not a network upgrade. Mainnet and the shadow-fork testnets (`slow`, `legacy`) return
+    /// `None`. The default (`fast`) testnet returns 527,008
+    /// ([`ycash::testnet::PQ_COINBASE_STEP1_FAST`](super::ycash::testnet::PQ_COINBASE_STEP1_FAST),
+    /// pqready plan PQ-D29; ycash6 `CTestNetFastParams`). A configured Testnet (one that is not
+    /// [`is_default_testnet`](Self::is_default_testnet)) returns `None`: it refuses the height,
+    /// as ycashd does, and never inherits the `fast` one, whether it omits the activation-height
+    /// map, replaces it or overlays it (`inherit_activation_heights`). Regtest sets it with
+    /// `activation_heights.pq_coinbase_step1_height`; Regtest reads an unset one as the PQREADY
+    /// height.
     pub fn pq_coinbase_step1_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]
@@ -648,9 +653,11 @@ impl Network {
     /// kogany: the PQ coinbase step 2 height on this network (pqready plan PQ-D5, PQ-D22;
     /// ycash6 `Consensus::Params::nPQCoinbaseOnlyHeight`), `None` when step 2 is never enforced.
     ///
-    /// Not a network upgrade. No public network has one. Only Regtest sets it, with
-    /// `activation_heights.pq_coinbase_step2_height` (a configured Testnet refuses it, as
-    /// ycashd does); it has no default anywhere.
+    /// Not a network upgrade. Mainnet and the shadow-fork testnets return `None`. The default
+    /// (`fast`) testnet returns 535,072
+    /// ([`ycash::testnet::PQ_COINBASE_STEP2_FAST`](super::ycash::testnet::PQ_COINBASE_STEP2_FAST),
+    /// pqready plan PQ-D29). A configured Testnet returns `None`, as for step 1. Regtest sets it
+    /// with `activation_heights.pq_coinbase_step2_height`; it has no default there.
     pub fn pq_coinbase_step2_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]
@@ -659,6 +666,34 @@ impl Network {
             Network::Mainnet => None,
             Network::Testnet(params) => params.pq_coinbase_step2_height(),
         }
+    }
+
+    /// kogany: the Sapling withdraw-only height on this network (PQREADY plan PQ-D8, PQ-D13;
+    /// ycash6 `Consensus::Params::nSaplingWithdrawOnlyHeight`), `None` when the rule never
+    /// applies.
+    ///
+    /// Not a network upgrade: no branch ID, no epoch. No public network has one yet: Mainnet's
+    /// is compiled ([`super::ycash::mainnet::SAPLING_WITHDRAW_ONLY`], none), the default (fast)
+    /// Testnet's is unset until a release sets it, and only Regtest configures one, with
+    /// `activation_heights.sapling_withdraw_only_height` (a configured Testnet refuses it, as
+    /// ycashd refuses `-saplingwithdrawonlyheight` off regtest).
+    pub fn sapling_withdraw_only_height(&self) -> Option<block::Height> {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::SAPLING_WITHDRAW_ONLY,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.sapling_withdraw_only_height(),
+        }
+    }
+
+    /// kogany: whether the Sapling withdraw-only rule applies at `height` (ycash6
+    /// `IsSaplingWithdrawOnlyActive`): the network has a withdraw-only height and `height` is at
+    /// or above it. Keyed on that height alone, never on a network upgrade, branch ID or epoch
+    /// (cross-line contract rule 1).
+    pub fn is_sapling_withdraw_only_active(&self, height: block::Height) -> bool {
+        self.sapling_withdraw_only_height()
+            .is_some_and(|withdraw_only| height >= withdraw_only)
     }
 
     /// kogany: the PQ coinbase step in force at `height`: 0 before the step 1 height (or with

@@ -22,6 +22,7 @@ use crate::block::Height;
 use super::{
     network::magic::Magic,
     network_upgrade::{NetworkUpgrade, NetworkUpgrade::*},
+    Network,
 };
 
 /// Network upgrade activation heights on Ycash mainnet.
@@ -59,6 +60,10 @@ pub mod mainnet {
     /// The PQ coinbase step 2 height on Ycash mainnet (pqready plan PQ-D5, PQ-D22; ycash6
     /// `nPQCoinbaseOnlyHeight`): none is set.
     pub const PQ_COINBASE_STEP2: Option<Height> = None;
+    /// The Sapling withdraw-only height on Ycash mainnet (PQREADY plan PQ-D8, PQ-D13; ycash6
+    /// `nSaplingWithdrawOnlyHeight`): none is set. A height written here is held to the schedule
+    /// refusals at build time (`compiled_sapling_withdraw_only_schedule_is_valid`).
+    pub const SAPLING_WITHDRAW_ONLY: Option<Height> = None;
 }
 
 /// Network upgrade activation heights on the re-forked Ycash testnet, the `fast` profile.
@@ -101,6 +106,26 @@ pub mod testnet {
     /// (`CTestNetFastParams` in ycashd 6.23.0-beta5; a multiple of 16, above `VAULT_FAST`).
     /// Scheduled only in a `yugen` build.
     pub const YUGEN_FAST: Height = Height(513_488);
+    /// The PQ coinbase step 1 height on the `fast` testnet profile only (pqready plan PQ-D29,
+    /// the lead architect 2026-12-13; ycash6 `CTestNetFastParams` `nPQCoinbaseHeight`): the
+    /// deployment height (2026-12-15 16:00 UTC at 75 s blocks) plus one day (1,152 blocks),
+    /// rounded up to a multiple of 16. Above the tip at the cut, so no mined block changes.
+    pub const PQ_COINBASE_STEP1_FAST: Height = Height(527_008);
+    /// The PQ coinbase step 2 height on the `fast` testnet profile only (pqready plan PQ-D29;
+    /// ycash6 `CTestNetFastParams` `nPQCoinbaseOnlyHeight`): step 1 plus one week (8,064 blocks).
+    pub const PQ_COINBASE_STEP2_FAST: Height = Height(535_072);
+    /// The protocol version a node of this release advertises on the `fast` testnet profile, and
+    /// the minimum it asks of every peer from [`PQ_COINBASE_STEP1_FAST`] on (pqready plan PQ-D26,
+    /// RC-3; the lead architect 2026-12-13: at step 1, so a node that cannot follow the rule drops
+    /// off before an unshielded post-quantum coinbase spend could split it off). ycash6
+    /// `PQ_COINBASE_PROTOCOL_VERSION`, `Consensus::Params::nPQCoinbaseProtocolVersion`.
+    pub const PQ_COINBASE_PROTOCOL_VERSION_FAST: u32 = 270_300;
+    /// The Sapling withdraw-only height on the `fast` testnet profile only (PQREADY plan PQ-D8,
+    /// PQ-D13; ycash6 `CTestNetFastParams` `nSaplingWithdrawOnlyHeight`): step 2 plus 1,152 blocks
+    /// (one day at 75 s), a multiple of 16. Not below step 2 nor [`YUGEN_FAST`], and above every
+    /// checkpoint of the network (cross-line contract rule 1). Carried by the default Testnet
+    /// only (`Parameters::default()`), like the step heights.
+    pub const SAPLING_WITHDRAW_ONLY_FAST: Height = Height(536_224);
 
     /// The first height of the maximum block time rule on the Ycash testnet:
     /// `nFutureTimestampSoftForkHeight = Blossom + 6` (`ycash6 src/chainparams.cpp:538`).
@@ -109,6 +134,21 @@ pub mod testnet {
     /// The highest Zcash testnet height whose checkpoint the Ycash testnet shares: the last block
     /// before the re-fork (`ycash6 src/chainparams.cpp:581-583`, testnet-prefix-v1 manifest).
     pub const LAST_SHARED_HEIGHT: Height = Height(510_247);
+}
+
+/// The PQ coinbase peer minimum on `network`: the protocol version a node advertises there and
+/// asks of every peer from the returned height (the step 1 height) on, or `None` where there is
+/// none. Only the default (`fast`) testnet has one
+/// ([`testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`]); Mainnet, the shadow-fork testnets, configured
+/// testnets and Regtest have none (ycash6 `nPQCoinbaseProtocolVersion` 0).
+pub fn pq_coinbase_peer_min_version(network: &Network) -> Option<(u32, Height)> {
+    if !network.is_default_testnet() {
+        return None;
+    }
+    Some((
+        testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST,
+        network.pq_coinbase_step1_height()?,
+    ))
 }
 
 /// Ycash mainnet activation list, in height order.
@@ -253,6 +293,73 @@ const _: () = assert!(
         ydf::mandate_end::MAINNET,
     ),
     "The PQ coinbase step heights of Mainnet break a schedule refusal: step 1 at or above PQREADY, step 2 above step 1, not below the end of the development-fund mandate and not before the Ycash upgrade"
+);
+const _: () = assert!(
+    compiled_pq_coinbase_schedule_is_valid(
+        TESTNET_ACTIVATION_HEIGHTS,
+        Some(testnet::PQ_COINBASE_STEP1_FAST),
+        Some(testnet::PQ_COINBASE_STEP2_FAST),
+        ydf::mandate_end::TESTNET_FAST,
+    ),
+    "The PQ coinbase step heights of the fast testnet break a schedule refusal: step 1 at or above PQREADY, step 2 above step 1, not below the end of the development-fund mandate and not before the Ycash upgrade"
+);
+
+/// Whether a compiled Sapling withdraw-only height meets ycashd's start-up rules (`ycash6
+/// src/init.cpp`, the refusals of `testnet::check_sapling_withdraw_only_schedule_of`), given the
+/// network's compiled activation list and step 2 height: none, or one at or above step 2 and at
+/// or above the list's `Yugen` key. Mainnet has no builder, so its compiled height is asked here.
+pub(super) const fn compiled_sapling_withdraw_only_schedule_is_valid(
+    list: &[(Height, NetworkUpgrade)],
+    step2: Option<Height>,
+    withdraw_only: Option<Height>,
+) -> bool {
+    let Some(Height(withdraw_only)) = withdraw_only else {
+        return true;
+    };
+    let Some(Height(step2)) = step2 else {
+        return false;
+    };
+    if withdraw_only < step2 {
+        return false;
+    }
+    let mut i = 0;
+    while i < list.len() {
+        if matches!(list[i].1, Yugen) && list[i].0 .0 <= withdraw_only {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// Mainnet's compiled withdraw-only height is refused at build time, where ycashd refuses it at
+// start-up.
+const _: () = assert!(
+    compiled_sapling_withdraw_only_schedule_is_valid(
+        MAINNET_ACTIVATION_HEIGHTS,
+        mainnet::PQ_COINBASE_STEP2,
+        mainnet::SAPLING_WITHDRAW_ONLY,
+    ),
+    "The Sapling withdraw-only height of Mainnet breaks a schedule refusal: it needs a step 2 height at or below it and Yugen at or below it"
+);
+
+// The fast testnet's compiled withdraw-only height, held to the same refusals at build time: not
+// below step 2 and not below Yugen. In a `yugen` build the compiled list carries Yugen's key and is
+// asked as Mainnet's is; every build asks the heights directly (a build without `yugen` schedules
+// no Yugen, so its list has no key to ask).
+const _: () = assert!(
+    testnet::SAPLING_WITHDRAW_ONLY_FAST.0 >= testnet::PQ_COINBASE_STEP2_FAST.0
+        && testnet::SAPLING_WITHDRAW_ONLY_FAST.0 >= testnet::YUGEN_FAST.0,
+    "The Sapling withdraw-only height of the fast testnet must not be below its step 2 height nor its Yugen height"
+);
+#[cfg(feature = "yugen")]
+const _: () = assert!(
+    compiled_sapling_withdraw_only_schedule_is_valid(
+        TESTNET_ACTIVATION_HEIGHTS,
+        Some(testnet::PQ_COINBASE_STEP2_FAST),
+        Some(testnet::SAPLING_WITHDRAW_ONLY_FAST),
+    ),
+    "The Sapling withdraw-only height of the fast testnet breaks a schedule refusal: it needs a step 2 height at or below it and Yugen at or below it"
 );
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

@@ -418,3 +418,25 @@ the verbose `scriptPubKey` of `getrawtransaction 1`). C++: ycash6 and ycash-dd `
 
 Also, not a schema key: `round_trips_on_every_table` (every scheme byte, edge key hashes, and the pre-D-9
 payload of each key refused).
+
+## sapling_withdraw_only_vectors.json
+
+Consumer: `crates/zakura-consensus` (Sapling withdraw-only, PQREADY plan PQ-D8). C++: ycash6
+`src/gtest/test_sapling_withdraw_only.cpp` (`SaplingWithdrawOnly.SharedVectors`). The tests load the
+file after checking its SHA-256 against `PIN`, and replay it through
+`check::sapling_withdraw_only_at` with the file's height (the vectors assume a schedule that sets the
+height alone, which the start-up refusals do not accept, so no node is started with it).
+
+| key | Rust test (`crates/zakura-consensus/src/transaction/check/sapling_withdraw_only_tests.rs`) |
+|---|---|
+| `format` | `shared_vectors_replay` (equals `ycash-sapling-withdraw-only-vectors-1`) |
+| `about` | not consumed (prose) |
+| `network` | `shared_vectors_replay` (equals `regtest`) |
+| `withdrawOnlyHeight` | `shared_vectors_replay` (the height the verdicts are taken against) |
+| `consensusBranchId` | not consumed: the rule reads no branch ID (contract rule 1); the proofs and signatures are not checked by a contextual check |
+| `cases[].name` | `shared_vectors_replay` (the seven cases, in order) |
+| `cases[].note` | not consumed (prose) |
+| `cases[].hex` | `shared_vectors_replay` (parses as a v4 transaction), `the_sign_boundary_is_the_serialized_field`, `no_height_on_the_built_in_networks`, `the_network_form_is_keyed_on_the_height_alone` |
+| `cases[].valueBalanceSapling` | `shared_vectors_replay` (`sapling_value_balance().sapling_amount()`) |
+| `cases[].saplingSpends`, `cases[].saplingOutputs` | `shared_vectors_replay` |
+| `cases[].checks[].height`, `.valid`, `.reason` | `shared_vectors_replay` (`Err(SaplingWithdrawOnly)`, ycashd reason `bad-txns-sapling-withdraw-only`; every case valid with no height) |
