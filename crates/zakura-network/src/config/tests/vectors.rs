@@ -2061,16 +2061,16 @@ fn a_configured_testnet_roundtrip_never_writes_pq_coinbase_steps() {
     assert!(back.network.network.is_default_testnet());
     assert_eq!(
         back.network.network.pq_coinbase_step1_height(),
-        Some(Height(525_856))
+        Some(Height(527_008))
     );
     assert_eq!(
         back.network.network.pq_coinbase_step2_height(),
-        Some(Height(533_920))
+        Some(Height(535_072))
     );
 }
 
 /// kogany: a serialized configuration names the Sapling withdraw-only height W only for Regtest:
-/// the default (`fast`) Testnet, which compiles W = 535,072, is written as its kind and reads W
+/// the default (`fast`) Testnet, which compiles W = 536,224, is written as its kind and reads W
 /// back from its compiled parameters; a configured Testnet (fast magic or its own) and Mainnet
 /// write no W and read none back.
 #[cfg(feature = "ycash")]
@@ -2103,7 +2103,7 @@ fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
     assert!(back.network.network.is_default_testnet());
     assert_eq!(
         back.network.network.sapling_withdraw_only_height(),
-        Some(Height(535_072))
+        Some(Height(536_224))
     );
 
     let mainnet = Outer {

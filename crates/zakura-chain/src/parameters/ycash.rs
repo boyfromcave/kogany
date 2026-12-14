@@ -108,12 +108,12 @@ pub mod testnet {
     pub const YUGEN_FAST: Height = Height(513_488);
     /// The PQ coinbase step 1 height on the `fast` testnet profile only (pqready plan PQ-D29,
     /// the lead architect 2026-12-13; ycash6 `CTestNetFastParams` `nPQCoinbaseHeight`): the
-    /// deployment height (2026-12-14 16:00 UTC at 75 s blocks) plus one day (1,152 blocks),
+    /// deployment height (2026-12-15 16:00 UTC at 75 s blocks) plus one day (1,152 blocks),
     /// rounded up to a multiple of 16. Above the tip at the cut, so no mined block changes.
-    pub const PQ_COINBASE_STEP1_FAST: Height = Height(525_856);
+    pub const PQ_COINBASE_STEP1_FAST: Height = Height(527_008);
     /// The PQ coinbase step 2 height on the `fast` testnet profile only (pqready plan PQ-D29;
     /// ycash6 `CTestNetFastParams` `nPQCoinbaseOnlyHeight`): step 1 plus one week (8,064 blocks).
-    pub const PQ_COINBASE_STEP2_FAST: Height = Height(533_920);
+    pub const PQ_COINBASE_STEP2_FAST: Height = Height(535_072);
     /// The protocol version a node of this release advertises on the `fast` testnet profile, and
     /// the minimum it asks of every peer from [`PQ_COINBASE_STEP1_FAST`] on (pqready plan PQ-D26,
     /// RC-3; the lead architect 2026-12-13: at step 1, so a node that cannot follow the rule drops
@@ -125,7 +125,7 @@ pub mod testnet {
     /// (one day at 75 s), a multiple of 16. Not below step 2 nor [`YUGEN_FAST`], and above every
     /// checkpoint of the network (cross-line contract rule 1). Carried by the default Testnet
     /// only (`Parameters::default()`), like the step heights.
-    pub const SAPLING_WITHDRAW_ONLY_FAST: Height = Height(535_072);
+    pub const SAPLING_WITHDRAW_ONLY_FAST: Height = Height(536_224);
 
     /// The first height of the maximum block time rule on the Ycash testnet:
     /// `nFutureTimestampSoftForkHeight = Blossom + 6` (`ycash6 src/chainparams.cpp:538`).

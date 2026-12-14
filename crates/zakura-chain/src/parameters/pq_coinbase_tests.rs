@@ -103,26 +103,26 @@ fn only_the_fast_testnet_has_step_heights() {
     ];
     for network in networks {
         assert_eq!(steps(&network), (None, None), "{network}");
-        for height in [0, 1, 510_400, 525_856, 533_920, 3_200_000, u32::MAX / 2] {
+        for height in [0, 1, 510_400, 527_008, 535_072, 3_200_000, u32::MAX / 2] {
             assert_eq!(network.pq_coinbase_step(Height(height)), 0, "{network}");
         }
     }
 
     let fast = Network::new_default_testnet();
-    assert_eq!(steps(&fast), (Some(525_856), Some(533_920)));
+    assert_eq!(steps(&fast), (Some(527_008), Some(535_072)));
     assert_eq!(
         (
             super::ycash::testnet::PQ_COINBASE_STEP1_FAST,
             super::ycash::testnet::PQ_COINBASE_STEP2_FAST
         ),
-        (Height(525_856), Height(533_920))
+        (Height(527_008), Height(535_072))
     );
     for (height, step) in [
         (510_400, 0),
-        (525_855, 0),
-        (525_856, 1),
-        (533_919, 1),
-        (533_920, 2),
+        (527_007, 0),
+        (527_008, 1),
+        (535_071, 1),
+        (535_072, 2),
         (3_200_000, 2),
     ] {
         assert_eq!(fast.pq_coinbase_step(Height(height)), step, "{height}");
@@ -164,20 +164,20 @@ fn a_configured_testnet_never_inherits_the_fast_step_heights() {
         assert_eq!(network.activation_list(), fast.activation_list());
         assert!(!network.is_default_testnet());
         assert_eq!(steps(&network), (None, None));
-        for height in [525_856, 533_920, 3_200_000] {
+        for height in [527_008, 535_072, 3_200_000] {
             assert_eq!(network.pq_coinbase_step(Height(height)), 0);
         }
     }
 
     // The default Testnet keeps them, however it is reached.
     assert!(fast.is_default_testnet());
-    assert_eq!(steps(&fast), (Some(525_856), Some(533_920)));
+    assert_eq!(steps(&fast), (Some(527_008), Some(535_072)));
 }
 
 /// One predicate keys both the compiled step heights and the peer minimum (PQ-D26, PQ-D29):
 /// `is_default_testnet()`. A configured Testnet that keeps the `fast` magic but changes any
 /// other key, or takes a magic of its own, has no step heights and no peer minimum; the default
-/// Testnet has both, from 525,856; no other network has either.
+/// Testnet has both, from 527,008; no other network has either.
 #[test]
 fn the_step_heights_and_the_peer_minimum_share_one_predicate() {
     use super::ycash::{magics, pq_coinbase_peer_min_version};
@@ -228,7 +228,7 @@ fn the_step_heights_and_the_peer_minimum_share_one_predicate() {
             .unwrap_or_else(|error| panic!("{key}: {error}"));
         assert_eq!(steps(&network), (None, None), "{key}");
         assert_eq!(pq_coinbase_peer_min_version(&network), None, "{key}");
-        for height in [525_855, 525_856, 533_920, 3_200_000] {
+        for height in [527_007, 527_008, 535_072, 3_200_000] {
             assert_eq!(network.pq_coinbase_step(Height(height)), 0, "{key}");
         }
         // A builder that changes nothing is the default Testnet's value without its compiled
@@ -250,10 +250,10 @@ fn the_step_heights_and_the_peer_minimum_share_one_predicate() {
 
     let fast = Network::new_default_testnet();
     assert!(fast.is_default_testnet());
-    assert_eq!(steps(&fast), (Some(525_856), Some(533_920)));
+    assert_eq!(steps(&fast), (Some(527_008), Some(535_072)));
     assert_eq!(
         pq_coinbase_peer_min_version(&fast),
-        Some((270_300, Height(525_856)))
+        Some((270_300, Height(527_008)))
     );
 
     for network in [
