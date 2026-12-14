@@ -79,6 +79,10 @@ env:
   # pq_coinbase_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with the PQ
   # coinbase rule and its review fixes; see the step.
   PQ_COINBASE_MIXED: '0'
+  # sapling_withdraw_only_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with
+  # Sapling withdraw-only (ycash6 #227) and the koganyd under test is a `--features yugen` build; see
+  # the step.
+  SAPLING_WITHDRAW_ONLY_MIXED: '0'
 
 jobs:
   koganyd:
@@ -269,6 +273,26 @@ jobs:
             --ycashd "$GITHUB_WORKSPACE/src/ycashd" --ycash6-qa "$GITHUB_WORKSPACE/qa/rpc-tests" \
             --workdir "$RUNNER_TEMP/mixed-tests/pq-coinbase-mixed" \
             --record "$RUNNER_TEMP/mixed-tests/pq-coinbase-mixed.json"
+      # Sapling withdraw-only against ycashd (ycash6 doc/yugen-node.md "Sapling withdraw-only"): the
+      # rule below, at and from W in the mempool and in blocks, the boundary sweep with a
+      # descendant, a reorg across W, getblockchaininfo.saplingWithdrawOnly and the changed-height
+      # guard, with zero disagreements required. OFF: the rule needs Yugen at or below W, so it
+      # needs (1) YCASH6_REV at a ycash6 commit carrying #227 whose node-bin also holds
+      # src/yugen-leafverify (ycashd refuses to start Yugen without its verifier helper), and (2) a
+      # koganyd built with `--features yugen` (the koganyd job above builds `--features ycash`;
+      # point KOGANY_YUGEN_BIN at a yugen build). Then set SAPLING_WITHDRAW_ONLY_MIXED to '1'.
+      - name: sapling_withdraw_only_mixed.py (Sapling withdraw-only against ycashd)
+        id: sapling_withdraw_only
+        if: ${{ !cancelled() && matrix.group == 'node' && env.SAPLING_WITHDRAW_ONLY_MIXED == '1' }}
+        timeout-minutes: 45
+        run: |
+          mkdir -p "$RUNNER_TEMP/mixed-tests"
+          python3 kogany/crates/kogany-rpc/qa/sapling_withdraw_only_mixed.py \
+            --koganyd "${KOGANY_YUGEN_BIN:-$KOGANY_BIN}" \
+            --ycashd "$GITHUB_WORKSPACE/src/ycashd" --ycash6-qa "$GITHUB_WORKSPACE/qa/rpc-tests" \
+            --yugen-leafverify "$GITHUB_WORKSPACE/src/yugen-leafverify" \
+            --workdir "$RUNNER_TEMP/mixed-tests/sapling-withdraw-only-mixed" \
+            --record "$RUNNER_TEMP/mixed-tests/sapling-withdraw-only-mixed.json"
       - name: the group's report scripts (a failure is reported, the job stays green)
         id: report
         if: ${{ !cancelled() }}
@@ -280,7 +304,7 @@ jobs:
           mkdir -p "$TMPDIR"
           python3 qa/kogany_mixed_shards.py run "$GROUP" --state report --jobs 2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() && (steps.gate.outcome == 'failure' || steps.report.outcome == 'failure' || steps.reorg.outcome == 'failure' || steps.coinbase_for.outcome == 'failure' || steps.value_pools.outcome == 'failure' || steps.insight_inputs.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.gate.outcome == 'failure' || steps.report.outcome == 'failure' || steps.reorg.outcome == 'failure' || steps.sapling_withdraw_only.outcome == 'failure' || steps.coinbase_for.outcome == 'failure' || steps.value_pools.outcome == 'failure' || steps.insight_inputs.outcome == 'failure') }}
         with:
           name: kogany-mixed-logs-${{ matrix.group }}
           path: |

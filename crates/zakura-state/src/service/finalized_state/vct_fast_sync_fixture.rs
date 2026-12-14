@@ -118,6 +118,7 @@ impl VctFastSyncedChain {
                 pq_falcon: None,
                 pq_coinbase_step1: None,
                 pq_coinbase_step2: None,
+                sapling_withdraw_only: None,
                 before_overwinter: Some(1),
                 overwinter: Some(10),
                 sapling: Some(15),

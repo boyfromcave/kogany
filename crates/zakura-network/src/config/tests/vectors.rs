@@ -2069,6 +2069,122 @@ fn a_configured_testnet_roundtrip_never_writes_pq_coinbase_steps() {
     );
 }
 
+/// kogany: the Sapling withdraw-only height is `activation_heights.sapling_withdraw_only_height`
+/// (ycashd's `-saplingwithdrawonlyheight`, regtest only). It survives a serialization round
+/// trip; the four schedule refusals (cross-line contract rule 5) fail the configuration with
+/// ycashd's texts, `W = B` and `W = Y` are accepted; a configured testnet refuses the key.
+#[cfg(feature = "yugen")]
+#[test]
+fn regtest_sapling_withdraw_only_parses_refuses_and_is_regtest_only() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let regtest = |heights: &str| {
+        toml::from_str::<Outer>(&format!(
+            "[network]\n\
+             initial_testnet_peers = []\n\
+             [network.network]\n\
+             regtest = true\n\
+             [network.network.params.activation_heights]\n\
+             Overwinter = 1\n\
+             Sapling = 1\n\
+             Blossom = 1\n\
+             Heartwood = 1\n\
+             Canopy = 1\n\
+             Vault = 16\n\
+             {heights}\n"
+        ))
+    };
+
+    for (heights, w) in [
+        ("Yugen = 32\npq_coinbase_step2_height = 40", None),
+        (
+            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 50",
+            Some(50),
+        ),
+        // W = B and W = Y.
+        (
+            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 40",
+            Some(40),
+        ),
+        (
+            "Yugen = 48\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 48",
+            Some(48),
+        ),
+    ] {
+        let outer = regtest(heights).expect("an accepted schedule");
+        let network = &outer.network.network;
+        assert_eq!(network.sapling_withdraw_only_height(), w.map(Height));
+        let serialized = toml::to_string(&outer).expect("serializes");
+        assert_eq!(
+            serialized.contains("sapling_withdraw_only_height"),
+            w.is_some(),
+            "{serialized}"
+        );
+        let back: Outer = toml::from_str(&serialized).expect("round-trips");
+        assert_eq!(outer, back);
+    }
+
+    const WITHOUT_STEP2: &str =
+        "The Sapling withdraw-only height requires a post-quantum-only coinbase height (step 2)";
+    const BELOW_STEP2: &str = "The Sapling withdraw-only height must not be below the post-quantum-only coinbase height (step 2)";
+    const WITHOUT_YUGEN: &str =
+        "The Sapling withdraw-only height requires Yugen active at or below it";
+    for (heights, text) in [
+        // W set and B not.
+        (
+            "Yugen = 32\nsapling_withdraw_only_height = 50",
+            WITHOUT_STEP2,
+        ),
+        // W < B.
+        (
+            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 39",
+            BELOW_STEP2,
+        ),
+        // W set and Y not.
+        (
+            "pq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 50",
+            WITHOUT_YUGEN,
+        ),
+        // W < Y.
+        (
+            "Yugen = 64\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 50",
+            WITHOUT_YUGEN,
+        ),
+    ] {
+        let error = regtest(heights)
+            .expect_err("the schedule is refused")
+            .to_string();
+        assert!(error.contains(text), "{heights}: {error}");
+    }
+
+    // A configured testnet takes no withdraw-only height (ycashd: "-saplingwithdrawonlyheight may
+    // only be used on regtest.").
+    let error = toml::from_str::<Outer>(
+        "[network]\n\
+         initial_testnet_peers = []\n\
+         [network.network]\n\
+         network_name = \"WithdrawOnlyTest\"\n\
+         network_magic = [9, 8, 7, 5]\n\
+         [network.network.activation_heights]\n\
+         Overwinter = 1\n\
+         Sapling = 1\n\
+         Blossom = 1\n\
+         Heartwood = 1\n\
+         Canopy = 1\n\
+         sapling_withdraw_only_height = 1000000\n",
+    )
+    .expect_err("refused on a configured testnet")
+    .to_string();
+    assert!(
+        error.contains("sapling_withdraw_only_height may only be used on regtest"),
+        "{error}"
+    );
+}
+
 /// kogany (Yugen, free movement): the Regtest pool cap schedule is
 /// `params.yugen_test_value_cap` in ycashd's `-yugentestvaluecap` form, TEST ONLY; it survives a
 /// serialization round trip, a malformed one is refused with ycashd's start-up text, and no

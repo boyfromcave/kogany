@@ -400,6 +400,12 @@ fn peer_action(error: &TransactionError) -> PeerAction {
         // cooldown because an honest peer can still be before activation.
         DisabledAddToSproutPool => Cooldown,
 
+        // Ycash, Sapling withdraw-only: a constricting rule keyed on the next block's height
+        // (ycashd scores it DoS 0 in the mempool and DoS 100 in a block, ycash6 #234), so a peer
+        // whose tip is a block behind the boundary can relay such a transaction honestly. kogany
+        // applies a cooldown, as for Sprout deposits, and never bans for it.
+        SaplingWithdrawOnly => Cooldown,
+
         // These failures already received no mempool penalty. Preserve that
         // policy when peers disagree about the tip or network upgrade.
         WrongConsensusBranchId | UnsupportedByNetworkUpgrade(..) | ExpiredTransaction { .. } => {
@@ -1431,6 +1437,15 @@ impl Service<Request> for Mempool {
 
                 mined_mempool_ids.extend(mined);
                 invalidated_ids.extend(invalidated);
+
+                // Ycash, Sapling withdraw-only: from the block before the height, the
+                // transactions that add value to Sapling, and their descendants, leave the
+                // mempool (ycashd `ConnectTip`, `removeSaplingDeposits`). A reorg re-verifies
+                // every transaction at the new tip, which refuses them from the height.
+                #[cfg(feature = "ycash")]
+                if let Ok(next) = block.height.next() {
+                    invalidated_ids.extend(storage.remove_sapling_deposits(network, next));
+                }
 
                 // Ycash (Yugen): the PQ coinbase rule's payee policy at the next height; a
                 // bundle no block can carry any more leaves the mempool and frees its

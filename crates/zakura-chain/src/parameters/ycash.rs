@@ -60,6 +60,10 @@ pub mod mainnet {
     /// The PQ coinbase step 2 height on Ycash mainnet (pqready plan PQ-D5, PQ-D22; ycash6
     /// `nPQCoinbaseOnlyHeight`): none is set.
     pub const PQ_COINBASE_STEP2: Option<Height> = None;
+    /// The Sapling withdraw-only height on Ycash mainnet (PQREADY plan PQ-D8, PQ-D13; ycash6
+    /// `nSaplingWithdrawOnlyHeight`): none is set. A height written here is held to the schedule
+    /// refusals at build time (`compiled_sapling_withdraw_only_schedule_is_valid`).
+    pub const SAPLING_WITHDRAW_ONLY: Option<Height> = None;
 }
 
 /// Network upgrade activation heights on the re-forked Ycash testnet, the `fast` profile.
@@ -292,6 +296,45 @@ const _: () = assert!(
         ydf::mandate_end::TESTNET_FAST,
     ),
     "The PQ coinbase step heights of the fast testnet break a schedule refusal: step 1 at or above PQREADY, step 2 above step 1, not below the end of the development-fund mandate and not before the Ycash upgrade"
+);
+
+/// Whether a compiled Sapling withdraw-only height meets ycashd's start-up rules (`ycash6
+/// src/init.cpp`, the refusals of `testnet::check_sapling_withdraw_only_schedule_of`), given the
+/// network's compiled activation list and step 2 height: none, or one at or above step 2 and at
+/// or above the list's `Yugen` key. Mainnet has no builder, so its compiled height is asked here.
+pub(super) const fn compiled_sapling_withdraw_only_schedule_is_valid(
+    list: &[(Height, NetworkUpgrade)],
+    step2: Option<Height>,
+    withdraw_only: Option<Height>,
+) -> bool {
+    let Some(Height(withdraw_only)) = withdraw_only else {
+        return true;
+    };
+    let Some(Height(step2)) = step2 else {
+        return false;
+    };
+    if withdraw_only < step2 {
+        return false;
+    }
+    let mut i = 0;
+    while i < list.len() {
+        if matches!(list[i].1, Yugen) && list[i].0 .0 <= withdraw_only {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// Mainnet's compiled withdraw-only height is refused at build time, where ycashd refuses it at
+// start-up.
+const _: () = assert!(
+    compiled_sapling_withdraw_only_schedule_is_valid(
+        MAINNET_ACTIVATION_HEIGHTS,
+        mainnet::PQ_COINBASE_STEP2,
+        mainnet::SAPLING_WITHDRAW_ONLY,
+    ),
+    "The Sapling withdraw-only height of Mainnet breaks a schedule refusal: it needs a step 2 height at or below it and Yugen at or below it"
 );
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

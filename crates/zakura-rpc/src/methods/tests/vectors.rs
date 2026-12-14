@@ -6929,3 +6929,49 @@ async fn ycash_long_poll_before_step2_keeps_serving_a_legacy_miner() {
     );
     queue.abort();
 }
+
+/// kogany, Sapling withdraw-only: `getblockchaininfo.saplingWithdrawOnly` is ycashd's
+/// `{"height": n, "nextblock": bool}`, present only on a network with the height, and
+/// `nextblock` turns true when the tip is the block before the height.
+#[cfg(feature = "yugen")]
+#[test]
+fn sapling_withdraw_only_info_matches_ycashd() {
+    use zakura_chain::{
+        block::Height,
+        parameters::{
+            testnet::{ConfiguredActivationHeights, RegtestParameters},
+            Network,
+        },
+    };
+
+    use crate::methods::SaplingWithdrawOnlyInfo;
+
+    let _init_guard = zakura_test::init();
+    for network in [
+        Network::Mainnet,
+        Network::new_default_testnet(),
+        Network::new_regtest(Default::default()),
+    ] {
+        assert_eq!(SaplingWithdrawOnlyInfo::of(&network, Height(1)), None);
+    }
+    let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        vault: Some(16),
+        yugen: Some(32),
+        pq_coinbase_step2: Some(40),
+        sapling_withdraw_only: Some(50),
+        ..Default::default()
+    }));
+    for (tip, next_block) in [(0, false), (48, false), (49, true), (50, true), (900, true)] {
+        let info = SaplingWithdrawOnlyInfo::of(&network, Height(tip)).expect("the height is set");
+        assert_eq!(
+            serde_json::to_value(info).expect("serializes"),
+            serde_json::json!({"height": 50, "nextblock": next_block}),
+            "tip {tip}"
+        );
+    }
+}

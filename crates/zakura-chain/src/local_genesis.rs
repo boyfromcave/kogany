@@ -443,6 +443,7 @@ fn configured_activation_heights(
         // kogany: nor a PQ coinbase step height.
         pq_coinbase_step1: None,
         pq_coinbase_step2: None,
+        sapling_withdraw_only: None,
         nu5: (latest_network_upgrade >= Nu5).then_some(activation_height),
         nu6: (latest_network_upgrade >= Nu6).then_some(activation_height),
         nu6_1: (latest_network_upgrade >= Nu6_1).then_some(activation_height),
