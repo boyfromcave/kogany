@@ -3,8 +3,10 @@
 #
 # kogany: the package is `kogany`, the Ycash node (the Yellowback lead architect, 2026-11-02), so
 # cargo prints "Compiling kogany v<version>". The directory (`crates/zakurad`), the `[lib]` name
-# (`zakurad`) and the version line (upstream Zakura's, below) stay upstream's, so upstream syncs keep
-# merging; the build metadata is kogany's (`+kogany.<n>.g<sha>`, `build/metadata.rs`).
+# (`zakurad`) stay upstream's, so upstream syncs keep merging. The version was upstream Zakura's
+# through 1.8.0-rc1; from v1.9.0-ycash.beta6 it is kogany's release number, because the release
+# guard (kogany-release.yml) requires a tag's X.Y.Z to equal it (the Yellowback lead architect named
+# the tag, 2026-12-13). The build metadata is kogany's (`+kogany.<n>.g<sha>`, `build/metadata.rs`).
 name = "kogany"
 # When bumping this version, also update the `cargo install --git ... --tag`
 # line in the top-level README.md: it is this package's crates.io readme, so a
@@ -12,7 +14,7 @@ name = "kogany"
 # [package.metadata.release] below does it automatically, but only under the
 # full `cargo release` flow (`cargo release version` skips the replace step) -
 # keep the two in sync when bumping by hand.
-version = "1.8.0-rc1"
+version = "1.9.0-ycash.beta6"
 authors.workspace = true
 description = "Zakura, an independent, consensus-compatible implementation of a Zcash node"
 license.workspace = true
