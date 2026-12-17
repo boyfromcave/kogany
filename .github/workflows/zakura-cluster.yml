@@ -46,6 +46,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
         with:
+          retention-days: 2
           name: zakura-testkit-traces
           path: target/zakura-traces
           if-no-files-found: ignore
