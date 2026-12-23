@@ -5322,7 +5322,7 @@ where
         // Ycash (S5 parity): ycashd's `banscore`, the misbehavior score of the peer's address.
         #[cfg(feature = "ycash")]
         for peer in &mut peers {
-            peer.banscore = address_book.misbehavior_score(peer.addr.ip());
+            peer.banscore = address_book.misbehavior_score(peer.addr);
         }
         Ok(peers)
     }
