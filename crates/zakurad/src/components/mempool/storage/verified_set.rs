@@ -121,6 +121,10 @@ pub struct VerifiedSet {
     /// Owners of transparent outpoints spent by verified transactions.
     spent_outpoints: HashMap<transparent::OutPoint, transaction::Hash>,
 
+    /// Ycash: the Sprout nullifiers revealed by transactions in the mempool, with their owners.
+    #[cfg(feature = "ycash")]
+    sprout_nullifiers: HashMap<zakura_chain::sprout::Nullifier, transaction::Hash>,
+
     /// Owners of revealed Sapling nullifiers.
     sapling_nullifiers: HashMap<sapling::Nullifier, transaction::Hash>,
 
@@ -259,6 +263,8 @@ impl VerifiedSet {
         self.expiry_order.clear();
         self.transaction_dependencies.clear();
         self.spent_outpoints.clear();
+        #[cfg(feature = "ycash")]
+        self.sprout_nullifiers.clear();
         self.sapling_nullifiers.clear();
         self.orchard_nullifiers.clear();
         self.ironwood_nullifiers.clear();
@@ -345,6 +351,9 @@ impl VerifiedSet {
         }
         self.spent_outpoints
             .extend(tx.spent_outpoints().map(|outpoint| (outpoint, tx_id)));
+        #[cfg(feature = "ycash")]
+        self.sprout_nullifiers
+            .extend(tx.sprout_nullifiers().map(|&nullifier| (nullifier, tx_id)));
         self.sapling_nullifiers
             .extend(tx.sapling_nullifiers().map(|&nullifier| (nullifier, tx_id)));
         self.orchard_nullifiers
@@ -944,8 +953,17 @@ impl VerifiedSet {
         &'a self,
         tx: &'a Transaction,
     ) -> impl Iterator<Item = UnminedTxId> + 'a {
+        // Ycash accepts Sprout spends.
+        #[cfg(feature = "ycash")]
+        let sprout = tx
+            .sprout_nullifiers()
+            .filter_map(|nf| self.sprout_nullifiers.get(nf));
+        #[cfg(not(feature = "ycash"))]
+        let sprout = std::iter::empty();
+
         tx.spent_outpoints()
             .filter_map(|outpoint| self.spent_outpoints.get(&outpoint))
+            .chain(sprout)
             .chain(
                 tx.sapling_nullifiers()
                     .filter_map(|nf| self.sapling_nullifiers.get(nf)),
@@ -979,6 +997,11 @@ impl VerifiedSet {
         let ironwood_nullifiers = tx.ironwood_nullifiers().map(Cow::Borrowed);
 
         Self::remove_spends(&mut self.spent_outpoints, spent_outpoints);
+        #[cfg(feature = "ycash")]
+        Self::remove_spends(
+            &mut self.sprout_nullifiers,
+            tx.sprout_nullifiers().map(Cow::Borrowed),
+        );
         Self::remove_spends(&mut self.sapling_nullifiers, sapling_nullifiers);
         Self::remove_spends(&mut self.orchard_nullifiers, orchard_nullifiers);
         Self::remove_spends(&mut self.ironwood_nullifiers, ironwood_nullifiers);

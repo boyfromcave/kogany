@@ -375,6 +375,8 @@ impl Storage {
 
         // NU7 excludes versions 1-4. Keep Sprout out of storage even on custom
         // pre-NU7 networks, so conflict tracking needs no Sprout index.
+        // Ycash keeps Sprout spends: `VerifiedSet` has an index of their nullifiers.
+        #[cfg(not(feature = "ycash"))]
         if transaction.has_sprout_joinsplit_data() {
             return self.reject_non_standard(tx, NonStandardTransactionError::SproutJoinSplit);
         }
