@@ -45,11 +45,18 @@ use zakura_chain::{
     block::{self, Height},
     transaction::Transaction,
 };
+use zakura_node_services::block_memory::{is_read_capacity_refusal, TransactionHandle};
 use zakura_state as zs;
 
 /// How many recent best-chain blocks are kept: the non-finalized state's depth
 /// (`MAX_BLOCK_REORG_HEIGHT` + 1). A block below it is finalized and cannot be disconnected.
 pub(super) const KEPT_BLOCKS: usize = zs::MAX_BLOCK_REORG_HEIGHT as usize + 1;
+
+/// How often a read the state refused for lack of capacity is sent again.
+const CAPACITY_RETRIES: usize = 50;
+
+/// The pause before such a read is sent again.
+const CAPACITY_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// One kept best-chain block.
 #[derive(Clone, Debug)]
@@ -121,12 +128,12 @@ impl ReorgResurrect {
         &mut self,
         height: Height,
         hash: block::Hash,
-        transactions: &[Arc<Transaction>],
+        transactions: &[TransactionHandle],
     ) {
         self.insert(KeptBlock {
             height,
             hash,
-            transactions: transactions.to_vec(),
+            transactions: transactions.iter().map(own).collect(),
         });
     }
 
@@ -259,20 +266,48 @@ fn is_bundle(tx: &Transaction) -> bool {
 /// transactions (ycashd's `SidecarFits`: none for another transaction).
 #[cfg(feature = "yugen")]
 fn bundle_proofs(
-    block: &zakura_chain::block::Block,
+    block: &zakura_chain::block::BlockRef,
 ) -> impl Iterator<Item = zakura_chain::block::YugenProofEntry> + '_ {
     let bundles: std::collections::HashSet<_> = block
-        .transactions
-        .iter()
+        .transactions()
         .filter(|tx| is_bundle(tx))
         .map(|tx| tx.hash())
         .collect();
     block
-        .yugen_proofs
+        .yugen_proofs()
         .entries
         .iter()
         .filter(move |entry| bundles.contains(&entry.txid))
         .cloned()
+}
+
+/// A transaction without its block's memory charge: the kept blocks outlive every reader, so a
+/// handle would hold the shared read and pipeline limits.
+fn own(transaction: &TransactionHandle) -> Arc<Transaction> {
+    match transaction {
+        TransactionHandle::Shared(transaction) => transaction.clone(),
+        TransactionHandle::Block { .. } | TransactionHandle::Standalone(_) => {
+            Arc::new(Transaction::clone(transaction))
+        }
+    }
+}
+
+/// Reads from the state, again after a pause while it refuses for lack of read capacity, at most
+/// [`CAPACITY_RETRIES`] times. Any other error is `None`.
+async fn read<ZS>(state: &ZS, request: zs::ReadRequest) -> Option<zs::ReadResponse>
+where
+    ZS: Service<zs::ReadRequest, Response = zs::ReadResponse, Error = BoxError> + Clone,
+{
+    for _ in 0..=CAPACITY_RETRIES {
+        match state.clone().oneshot(request.clone()).await {
+            Ok(response) => return Some(response),
+            Err(error) if is_read_capacity_refusal(&*error) => {
+                tokio::time::sleep(CAPACITY_RETRY_DELAY).await
+            }
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// The reset task (see the module documentation).
@@ -305,41 +340,36 @@ where
             if walked.len() >= KEPT_BLOCKS {
                 break;
             }
-            let Ok(zs::ReadResponse::OffChainBlock(Some((block, _)))) = read_state
-                .clone()
-                .oneshot(zs::ReadRequest::OffChainBlock(hash))
-                .await
+            let Some(zs::ReadResponse::OffChainBlock(Some((block, _)))) =
+                read(&read_state, zs::ReadRequest::OffChainBlock(hash)).await
             else {
                 break;
             };
-            next = Some(block.header.previous_block_hash);
+            next = Some(block.header().previous_block_hash);
             #[cfg(feature = "yugen")]
             found.yugen_proofs.extend(bundle_proofs(&block));
             if let Some(height) = block.coinbase_height() {
                 lowest_disconnected = Some(lowest_disconnected.map_or(height, |l| l.min(height)));
             }
-            walked.push(block);
+            // Not the block's handle: up to `KEPT_BLOCKS` of them would use up the read limit.
+            let transactions: Vec<_> = block
+                .transactions()
+                .filter(|transaction| !transaction.is_coinbase())
+                .map(|transaction| own(&transaction))
+                .collect();
+            walked.push(transactions);
         }
-        for block in walked.iter().rev() {
-            found.transactions.extend(
-                block
-                    .transactions
-                    .iter()
-                    .filter(|transaction| !transaction.is_coinbase())
-                    .cloned(),
-            );
+        for transactions in walked.into_iter().rev() {
+            found.transactions.extend(transactions);
         }
     }
     for block in kept {
-        let depth = read_state
-            .clone()
-            .oneshot(zs::ReadRequest::Depth(block.hash))
-            .await;
+        let depth = read(&read_state, zs::ReadRequest::Depth(block.hash)).await;
         match depth {
-            Ok(zs::ReadResponse::Depth(Some(_))) => {
+            Some(zs::ReadResponse::Depth(Some(_))) => {
                 highest_connected = highest_connected.max(Some(block.height));
             }
-            Ok(zs::ReadResponse::Depth(None)) => {
+            Some(zs::ReadResponse::Depth(None)) => {
                 lowest_disconnected =
                     Some(lowest_disconnected.map_or(block.height, |l| l.min(block.height)));
                 found.disconnected.push(block.hash);
@@ -353,10 +383,8 @@ where
                 // KY-36: the chain tip carries no sidecar; the state's copy of the block does.
                 #[cfg(feature = "yugen")]
                 if block.transactions.iter().any(|tx| is_bundle(tx)) {
-                    if let Ok(zs::ReadResponse::OffChainBlock(Some((full, _)))) = read_state
-                        .clone()
-                        .oneshot(zs::ReadRequest::OffChainBlock(block.hash))
-                        .await
+                    if let Some(zs::ReadResponse::OffChainBlock(Some((full, _)))) =
+                        read(&read_state, zs::ReadRequest::OffChainBlock(block.hash)).await
                     {
                         found.yugen_proofs.extend(bundle_proofs(&full));
                     }
@@ -375,17 +403,15 @@ where
         .saturating_sub(u32::try_from(KEPT_BLOCKS).unwrap_or(u32::MAX) - 1);
     let start = highest_connected.map_or(lowest, |height| (height.0 + 1).max(lowest));
     for height in start..=tip.0 .0 {
-        let Ok(zs::ReadResponse::Block(Some(block))) = read_state
-            .clone()
-            .oneshot(zs::ReadRequest::Block(Height(height).into()))
-            .await
+        let Some(zs::ReadResponse::Block(Some(block))) =
+            read(&read_state, zs::ReadRequest::Block(Height(height).into())).await
         else {
             continue;
         };
         found.filled.push(KeptBlock {
             height: Height(height),
             hash: block.hash(),
-            transactions: block.transactions.clone(),
+            transactions: block.transactions().map(|tx| own(&tx)).collect(),
         });
     }
 
@@ -463,7 +489,7 @@ mod tests {
                         off_chain
                             .iter()
                             .find(|(h, _)| *h == hash)
-                            .map(|(_, block)| (block.clone(), Height(1))),
+                            .map(|(_, block)| (block.clone().into(), Height(1))),
                     ),
                     zs::ReadRequest::Block(_) => zs::ReadResponse::Block(None),
                     other => panic!("unexpected request {other:?}"),
@@ -511,9 +537,21 @@ mod tests {
         assert_eq!(spends.len(), 3, "the test vectors hold three transactions");
 
         let mut resurrect = ReorgResurrect::default();
-        resurrect.grew(Height(10), hash(10), &[coinbase.clone(), spends[0].clone()]);
-        resurrect.grew(Height(11), hash(11), &[coinbase.clone(), spends[1].clone()]);
-        resurrect.grew(Height(12), hash(12), &[coinbase, spends[2].clone()]);
+        resurrect.grew(
+            Height(10),
+            hash(10),
+            &[coinbase.clone().into(), spends[0].clone().into()],
+        );
+        resurrect.grew(
+            Height(11),
+            hash(11),
+            &[coinbase.clone().into(), spends[1].clone().into()],
+        );
+        resurrect.grew(
+            Height(12),
+            hash(12),
+            &[coinbase.into(), spends[2].clone().into()],
+        );
 
         // Blocks 11 and 12 left the best chain; the new tip is block 10.
         let connected: HashSet<block::Hash> = [hash(10)].into();
@@ -694,7 +732,8 @@ mod tests {
     ) -> Returned {
         let mut resurrect = ReorgResurrect::default();
         resurrect.grew(Height(10), hash(10), &[]);
-        resurrect.grew(Height(11), block.hash(), &block.transactions);
+        let transactions: Vec<_> = block.transactions.iter().cloned().map(Into::into).collect();
+        resurrect.grew(Height(11), block.hash(), &transactions);
         let connected: HashSet<block::Hash> = [hash(10)].into();
         let read_state = service_fn(move |request: zs::ReadRequest| {
             let connected = connected.clone();
@@ -708,7 +747,7 @@ mod tests {
                     zs::ReadRequest::Block(_) => zs::ReadResponse::Block(None),
                     // The state's copy of the disconnected block carries its sidecar.
                     zs::ReadRequest::OffChainBlock(hash) => zs::ReadResponse::OffChainBlock(
-                        (hash == block.hash()).then(|| (block.clone(), Height(11))),
+                        (hash == block.hash()).then(|| (block.clone().into(), Height(11))),
                     ),
                     zs::ReadRequest::YugenStale { disconnected, .. } => {
                         assert_eq!(disconnected, Some(Height(11)));
