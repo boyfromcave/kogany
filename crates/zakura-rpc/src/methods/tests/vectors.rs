@@ -1528,7 +1528,7 @@ async fn ycash_getblock_v1_blockfee(
         .expect_request(ReadRequest::BlockHeader(height.into()))
         .await
         .respond(ReadResponse::BlockHeader {
-            header: block.header.clone(),
+            header: block.header.clone().into(),
             hash,
             height,
             next_block_hash: None,
@@ -1578,7 +1578,7 @@ async fn ycash_getblock_v1_blockfee(
             .expect_request(ReadRequest::Transaction(coinbase.hash()))
             .await
             .respond(ReadResponse::Transaction(coinbase_found.then(|| {
-                zakura_state::MinedTx::new(coinbase.clone(), height, 1, block.header.time)
+                zakura_state::MinedTx::new(coinbase.clone().into(), height, 1, block.header.time)
             })));
     }
 
@@ -2792,7 +2792,7 @@ async fn rpc_getblock_side_chain_verbosity2_does_not_panic() {
             .expect_request(ReadRequest::OffChainBlock(block_hash))
             .await
             .respond(ReadResponse::OffChainBlock(Some((
-                block,
+                block.into(),
                 zakura_chain::block::Height(0),
             ))));
         // The node-side index read, by the block's hash; this state has no index.
@@ -4369,7 +4369,7 @@ async fn long_poll_from_old_tip_does_not_wait_for_mempool() {
             miner_address: Some(ZcashAddress::from_transparent_p2pkh(
                 NetworkType::Main,
                 [0x7e; 20],
-            )),
+            ).into()),
             ..Default::default()
         },
         false,
@@ -4488,7 +4488,7 @@ async fn template_trace_records_the_tip_to_template_path() {
             miner_address: Some(ZcashAddress::from_transparent_p2pkh(
                 NetworkType::Main,
                 [0x7e; 20],
-            )),
+            ).into()),
             ..Default::default()
         },
         false,
