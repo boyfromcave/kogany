@@ -440,3 +440,30 @@ height alone, which the start-up refusals do not accept, so no node is started w
 | `cases[].valueBalanceSapling` | `shared_vectors_replay` (`sapling_value_balance().sapling_amount()`) |
 | `cases[].saplingSpends`, `cases[].saplingOutputs` | `shared_vectors_replay` |
 | `cases[].checks[].height`, `.valid`, `.reason` | `shared_vectors_replay` (`Err(SaplingWithdrawOnly)`, ycashd reason `bad-txns-sapling-withdraw-only`; every case valid with no height) |
+
+## sapling_withdraw_only_vectors_2.json
+
+Consumer: `crates/zakura-consensus` (Sapling withdraw-only, the cases the first file cannot hold). C++: ycash6
+`src/gtest/test_sapling_withdraw_only.cpp` (`SaplingWithdrawOnlyV2.SharedVectors`). The tests load the file
+after checking its SHA-256 against `PIN`. The schedule is one the start-up refusals accept, so the replay runs
+the checks before this rule's too: the parse, for a coinbase the block verifier's PQ coinbase and decryption
+rules, the transaction verifier's quick checks and the Yugen check, and the transaction verifier service.
+
+| key | Rust test (`crates/zakura-consensus/src/transaction/check/sapling_withdraw_only_tests.rs`) |
+|---|---|
+| `format` | `shared_vectors_2_parse_and_rule` (equals `ycash-sapling-withdraw-only-vectors-2`) |
+| `about` | not consumed (prose) |
+| `network` | `shared_vectors_2_parse_and_rule` (equals `regtest`) |
+| `schedule.*` | `shared_vectors_2_replay_with_the_schedule` (the regtest activation heights; `saplingWithdrawOnly` also in `shared_vectors_2_parse_and_rule`) |
+| `withdrawOnlyHeight` | `shared_vectors_2_parse_and_rule` (equals `schedule.saplingWithdrawOnly`) |
+| `consensusBranchId` | not consumed: no check here reads a branch ID, and no proof or signature is verified |
+| `cases[].name` | `shared_vectors_2_parse_and_rule` (the six cases, in order) |
+| `cases[].note` | not consumed (prose) |
+| `cases[].hex` | `shared_vectors_2_parse_and_rule`, `shared_vectors_2_replay_with_the_schedule` |
+| `cases[].coinbase` | `shared_vectors_2_parse_and_rule` (`is_coinbase`) |
+| `cases[].parses.kogany` | `shared_vectors_2_parse_and_rule` (the parser accepts or refuses the bytes) |
+| `cases[].parses.ycashd` | not consumed (ycashd's parser) |
+| `cases[].valueBalanceSapling`, `.saplingSpends`, `.saplingOutputs` | `shared_vectors_2_parse_and_rule` (where kogany parses) |
+| `cases[].checks[].height`, `.valid`, `.validWithoutW` | `shared_vectors_2_replay_with_the_schedule` (with and without W; block, and mempool unless a coinbase); `shared_vectors_2_parse_and_rule` (the rule alone) |
+| `cases[].checks[].reason.kogany` | `shared_vectors_2_replay_with_the_schedule` (the first refusal: a `TransactionError` variant, a Yugen reject reason, or `parse:<SerializationError>`) |
+| `cases[].checks[].reason.ycashd` | not consumed (ycashd's reason, contract rule 7) |

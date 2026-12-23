@@ -35,6 +35,13 @@ What is asked of both lines, in order:
                  payment and a Sapling withdrawal with Sapling change are accepted and mined
     a reorg      both judges go back to the block before W-1 (next block W-1): the new deposit
                  is accepted; the tip returns (next block above W): it leaves both mempools
+    a deeper reorg
+                 all three nodes go back to W-3 and a side branch is mined whose tip is exactly
+                 W-1, its blocks W-2 and W-1 each holding a deposit: a deposit in both mempools
+                 before it leaves them when W-1 connects (next block W), is refused when sent
+                 again, and a block W on the side branch with it is refused; then the longer
+                 chain returns, disconnecting the side block W-1 that holds a deposit: neither
+                 side deposit is in a mempool (next block above W), and it is refused when sent
     restart      each judge, restarted with another W, refuses to start (the changed-height
                  guard), and starts again on its tip with the old one
 
@@ -287,11 +294,11 @@ class WithdrawOnly(Mixed):
 
         # ---- coins: the builder's wallet, all made below step 2 ----
         self.empty_blocks_to(110)
-        t1 = b.ok('getnewaddress')
+        t1 = self.t1 = b.ok('getnewaddress')
         self.t2 = b.ok('getnewaddress')
         z1 = b.ok('z_getnewaddress', 'sapling')
-        z2 = b.ok('z_getnewaddress', 'sapling')
-        for _ in range(4):
+        z2 = self.z2 = b.ok('z_getnewaddress', 'sapling')
+        for _ in range(6):   # two more coins than the first legs use: the deeper reorg's deposits
             b.ok('sendtoaddress', t1, 10)
         self.generate(1)
 
@@ -358,11 +365,58 @@ class WithdrawOnly(Mixed):
         self.in_mempools(stage, 'the tip returned above W: the deposit left the mempool', d2_txid, False)
         self.give_tx(stage, 'the new deposit, sent again above W', d2, (REFUSE, RULE))
 
+        self.deeper_reorg(d2, d2_txid)
+
         tips = self.tips()
         self.row('end', 'both lines on one tip', (ACCEPT,), (ACCEPT, None, tips['ycashd']),
                  (ACCEPT if tips['koganyd'] == tips['ycashd'] else REFUSE, None, tips['koganyd']))
         if not self.args.no_restart_guard:
             self.restart_with_other_height(tips)
+
+    def left_mempools(self, txid):
+        """Wait (a mempool may update after the tip moves) until `txid` is in neither judge's mempool."""
+        deadline = time.time() + 60
+        while time.time() < deadline and any(txid in n.ok('getrawmempool') for n in (self.y, self.k)):
+            time.sleep(0.5)
+
+    def deeper_reorg(self, d2, d2_txid):
+        """A side branch whose tip is exactly W-1, then a reorg that disconnects its block W-1 holding
+        a deposit (contract rule 6: a reorg to a next height >= W removes every deposit)."""
+        stage = 'a deeper reorg'
+        print('== %s' % stage)
+        y, k, b = self.y, self.k, self.b
+        tip = b.ok('getbestblockhash')
+        fork = b.ok('getblockhash', W - 2)               # invalidated: every node's tip becomes W - 3
+        for node in (y, k, b):
+            node.ok('invalidateblock', fork)
+        for node in (y, k, b):
+            r1.wait(lambda: node.ok('getblockcount') == W - 3, node.name + ' back at W-3', 60)
+        self.info(stage, 'next block W-2 on the side branch')
+        # The side block W-2 holds a deposit, so it is not the invalidated block again.
+        self.block(stage, 'W-2 on the side branch, holding the deposit %s' % d2_txid[:16], [d2], (ACCEPT,))
+        d4, d4_txid = self.wallet_tx(self.t1, [(self.z2, Decimal('1'))])
+        d5, d5_txid = self.wallet_tx(self.t1, [(self.z2, Decimal('1'))])
+        km.check(self.vb(d4_txid) < 0 and self.vb(d5_txid) < 0, 'a deposit has a negative value balance')
+        self.give_tx(stage, 'a deposit, next block W-1 on the side branch', d5, (ACCEPT,))
+        self.block(stage, 'W-1 on the side branch, holding the deposit %s' % d4_txid[:16], [d4], (ACCEPT,))
+        km.check(self.height() == W - 1, 'the side branch\'s tip is W-1')
+        self.info(stage, 'the side branch\'s tip is W-1, next block W')
+        self.left_mempools(d5_txid)
+        self.in_mempools(stage, 'the side branch reached W-1: the other deposit left the mempool', d5_txid, False)
+        self.give_tx(stage, 'that deposit, sent again on the side branch (next block W)', d5, (REFUSE, RULE))
+        self.block(stage, 'W on the side branch with a deposit', [d5], (REFUSE, RULE))
+        for node in (y, k, b):
+            node.ok('reconsiderblock', fork)
+        for node in (y, k, b):
+            r1.wait(lambda: node.ok('getbestblockhash') == tip, node.name + ' back on the longer chain', 60)
+        for txid in (d2_txid, d4_txid):
+            self.left_mempools(txid)
+        self.in_mempools(stage, 'the side block W-1 was disconnected (next block above W): its deposit is not '
+                         'in the mempool', d4_txid, False)
+        self.in_mempools(stage, 'nor is the side block W-2\'s deposit', d2_txid, False)
+        self.give_tx(stage, 'the disconnected block W-1\'s deposit, sent again above W', d4, (REFUSE, RULE))
+        self.in_mempools(stage, 'the other deposit is not in the mempool either', d5_txid, False)
+        self.info(stage, 'next block %d' % (self.height() + 1))
 
     def restart_with_other_height(self, tips):
         stage = 'restart'
