@@ -904,6 +904,7 @@ pub trait RpcServer {
     ///
     /// Returns at least 1,000 zatoshis per action, with `version` 0.
     /// Uses Zakura's ZIP 317 marginal fee when it exceeds this floor.
+    /// On Ycash it is ycashd's marginal fee, 500 zatoshis.
     /// A dynamic estimate can replace this value without changing the parameters or
     /// result shape.
     ///
@@ -5364,7 +5365,11 @@ where
 
     async fn get_standard_fee(&self) -> Result<GetStandardFeeResponse> {
         Ok(GetStandardFeeResponse {
+            #[cfg(not(feature = "ycash"))]
             standard_fee: transaction::zip317::MARGINAL_FEE.max(1_000),
+            // Ycash: the marginal fee of this node's own relay rule, ycashd's 500 zatoshis.
+            #[cfg(feature = "ycash")]
+            standard_fee: transaction::ycash_relay::MARGINAL_FEE,
             version: 0,
         })
     }
