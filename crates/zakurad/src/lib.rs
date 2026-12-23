@@ -126,6 +126,10 @@
 #[macro_use]
 extern crate tracing;
 
+// Ycash blocks before Canopy and pool spends carry Sprout JoinSplits.
+#[cfg(all(feature = "ycash", not(feature = "sprout")))]
+compile_error!("the `ycash` feature needs the `sprout` feature");
+
 // Keep the build-only dependency explicit: it builds the checkpoint utility
 // for acceptance tests, and the feature forwards that utility's build flag.
 #[cfg(any(test, feature = "zakura-checkpoints"))]
