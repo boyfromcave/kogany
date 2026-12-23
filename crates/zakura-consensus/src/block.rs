@@ -591,8 +591,16 @@ where
                     )?;
                     Ok(coinbase)
                 })();
+                // kogany: ycashd asks a proposal for its time, then its Merkle root, then its
+                // coinbase (`TestNewBlockAtTipValidity`), and its reason is an RPC answer.
                 let quick_checks = match quick_checks {
-                    Err(error) if request.is_proposal() => return Err(error),
+                    Err(error)
+                        if request.is_proposal()
+                            && (!cfg!(feature = "ycash")
+                                || matches!(error, VerifyBlockError::Time(_))) =>
+                    {
+                        return Err(error)
+                    }
                     result => result,
                 };
 
