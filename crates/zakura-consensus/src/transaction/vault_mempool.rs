@@ -43,8 +43,8 @@ use zcash_script::interpreter;
 use crate::{error::TransactionError, BoxError};
 
 use super::check::ycash_standard::{
-    find_vault_template_input, is_standard_tx, require_standard, vault_template_fails_on_set_state,
-    RelayPolicy,
+    configured_relay_policy, find_vault_template_input, is_standard_tx, require_standard,
+    vault_template_fails_on_set_state,
 };
 
 /// `MAX_OP_RETURN_RELAY` (ycash6 `script/standard.h`): an act output longer than this is what
@@ -120,8 +120,8 @@ pub fn is_vault_relevant(
 
 /// ycashd's order for a transaction `zakura_state::vault::mempool_vault_check` refused: `IsStandardTx` (outputs
 /// included) runs first where standardness is required, so a non-standard transaction is
-/// reported as that (W6-a finding F-3, for the vault pair). The relay knobs are ycashd's
-/// defaults (`-datacarriersize` 83; the mempool storage applies the configured ones).
+/// reported as that (W6-a finding F-3, for the vault pair). The relay knobs are the node's own,
+/// which the mempool storage applies too ([`configured_relay_policy`]).
 pub fn non_standard_first(
     network: &Network,
     tx: &Transaction,
@@ -130,7 +130,7 @@ pub fn non_standard_first(
     if !require_standard(network) {
         return None;
     }
-    is_standard_tx(tx, network, height, &RelayPolicy::default())
+    is_standard_tx(tx, network, height, &configured_relay_policy())
         .err()
         .map(|reason| TransactionError::NonStandardTransaction {
             reason: reason.as_str().to_owned(),
