@@ -37,6 +37,20 @@ pub(crate) fn check_max_block_bytes(
     Ok(())
 }
 
+/// kogany: decodes a value of at most [`MAX_BLOCK_BYTES`] from untrusted bytes that may hold more
+/// after it, and leaves `bytes` at the first unread byte. A longer value fails as if the input
+/// had ended at the limit.
+pub(crate) fn deserialize_limited_prefix<T: ZcashDeserialize>(
+    bytes: &mut &[u8],
+) -> Result<T, SerializationError> {
+    let limit = usize::try_from(MAX_BLOCK_BYTES).unwrap_or(usize::MAX);
+    let prefix = &bytes[..bytes.len().min(limit)];
+    let mut unread = prefix;
+    let value = T::zcash_deserialize_from_slice(&mut unread)?;
+    *bytes = &bytes[prefix.len() - unread.len()..];
+    Ok(value)
+}
+
 /// Checks if a block header version is valid.
 ///
 /// Zebra could encounter a [`Header`] with an invalid version when serializing a block header constructed
@@ -216,8 +230,11 @@ impl Block {
     /// kogany: decodes a block from bytes whose end is known, then the Yugen proof sidecar
     /// from what follows the transactions (ycash6 `CBlock` read from a `CDataStream`). Bytes
     /// that do not read as a sidecar are ignored; the slice advances past what was read.
+    ///
+    /// [`MAX_BLOCK_BYTES`] limits the header and the transactions alone. The caller limits the
+    /// sidecar by the length of `bytes`.
     pub fn zcash_deserialize_with_sidecar(bytes: &mut &[u8]) -> Result<Block, SerializationError> {
-        let mut block = Block::zcash_deserialize_from_slice(bytes)?;
+        let mut block: Block = deserialize_limited_prefix(bytes)?;
         block.yugen_proofs = YugenSidecar::read_trailing(bytes);
         Ok(block)
     }

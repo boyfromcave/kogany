@@ -11,7 +11,7 @@ use reddsa::{orchard::Binding, orchard::SpendAuth, Signature};
 
 use crate::{
     amount,
-    block::{check_max_block_bytes, MAX_BLOCK_BYTES},
+    block::{check_max_block_bytes, deserialize_limited_prefix, MAX_BLOCK_BYTES},
     parameters::{OVERWINTER_VERSION_GROUP_ID, SAPLING_VERSION_GROUP_ID, TX_V5_VERSION_GROUP_ID},
     primitives::{Halo2Proof, ZkSnarkProof},
     serialization::{
@@ -927,6 +927,13 @@ impl Transaction {
     pub fn zcash_deserialize_bounded(bytes: &mut &[u8]) -> Result<Self, SerializationError> {
         check_max_block_bytes(bytes.len(), "transaction is larger than MAX_BLOCK_BYTES")?;
         Self::zcash_deserialize_from_slice(bytes)
+    }
+
+    /// kogany: decodes a transaction from untrusted bytes that may hold more after it, such as a
+    /// `tx` message with a bundle's relayed proofs. [`MAX_BLOCK_BYTES`] limits the transaction
+    /// alone; `bytes` is left at the first unread byte.
+    pub fn zcash_deserialize_with_trailing(bytes: &mut &[u8]) -> Result<Self, SerializationError> {
+        deserialize_limited_prefix(bytes)
     }
 }
 

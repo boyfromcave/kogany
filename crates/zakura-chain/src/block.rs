@@ -55,7 +55,7 @@ pub use header::{
     BlockTimeError, CountedHeader, Header, BLOCK_MAX_TIME_SINCE_LOCAL_CLOCK, ZCASH_BLOCK_VERSION,
 };
 pub use height::{Height, HeightDiff, TryIntoHeight};
-pub(crate) use serialize::check_max_block_bytes;
+pub(crate) use serialize::{check_max_block_bytes, deserialize_limited_prefix};
 pub use serialize::{SerializedBlock, MAX_BLOCK_BYTES};
 pub use yugen::{YugenProofEntry, YugenSidecar};
 
