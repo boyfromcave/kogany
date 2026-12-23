@@ -338,7 +338,8 @@ pub(crate) fn refusal_code(reason: &str) -> &'static str {
         | "bad-yugen-bundle-anchor"
         | "bad-yugen-bundle-anchor-root"
         | "bad-yugen-bundle-expiry"
-        | "tx-expiring-soon" => "anchor-window",
+        | "tx-expiring-soon"
+        | "tx-overwinter-expired" => "anchor-window",
         "bad-yugen-nullifier-spent"
         | "bad-yugen-bundle-deposit-missing"
         | "bad-txns-inputs-missingorspent"
@@ -382,6 +383,11 @@ fn refusal_with(reason: &str, detail: &str) -> ErrorObject {
 
 /// ycashd's `TX_EXPIRING_SOON_THRESHOLD`.
 const TX_EXPIRING_SOON_THRESHOLD: u32 = 3;
+
+/// ycashd `IsExpiredTx`: `expiry` is set and `next > expiry`.
+fn expired(expiry: Option<Height>, next: Height) -> bool {
+    expiry.is_some_and(|e| e.0 != 0 && next.0 > e.0)
+}
 
 /// ycashd `IsExpiringSoonTx`: `expiry` is set and `next + threshold > expiry`.
 pub(crate) fn expiring_soon(expiry: Option<Height>, next: Height) -> bool {
@@ -894,6 +900,16 @@ where
             ReadResponse::YugenMempoolTrial(trial) => trial,
             _ => return Err(refusal("yugen-state-unavailable")),
         };
+        // ycashd's order: the activation, the expiry (`ContextualCheckTransaction`), then
+        // `PreCheckMempoolTx`. So an expired transaction is `anchor-window` whatever else it fails.
+        if trial.outcome != YugenTrialOutcome::NotYugen
+            && trial
+                .tip
+                .and_then(|(tip, _)| tip.next().ok())
+                .is_some_and(|next| expired(tx.expiry_height(), next))
+        {
+            return Err(refusal("tx-overwinter-expired"));
+        }
         let leaf_anchor = match &trial.outcome {
             YugenTrialOutcome::NotYugen => return Err(refusal("bad-yugen-tx-before-activation")),
             YugenTrialOutcome::PreCheck(reason) => return Err(refusal(reason)),
@@ -1524,6 +1540,47 @@ mod tests {
         assert_eq!((e.code(), e.message()), (-25, "busy"));
     }
 
+    /// A transaction with two faults gets ycashd's first one: the activation, then the expiry
+    /// (`ContextualCheckTransaction`), then the anchor and the nullifiers (`PreCheckMempoolTx`).
+    /// The trial's tip is 40, so the next block is 41.
+    #[tokio::test]
+    async fn an_expired_transaction_is_refused_before_its_anchor_and_nullifiers() {
+        use zakura_chain::serialization::ZcashSerialize;
+        use zakura_state::yugen::YugenTrialOutcome;
+        let _serial = SLOTS.lock().await;
+        let expiring_at = |height| {
+            let mut tx = decode_tx(&leaf_hex()).expect("decodes");
+            *tx.expiry_height_mut() = Height(height);
+            hex::encode(tx.zcash_serialize_to_vec().expect("serializes"))
+        };
+        let spent = YugenTrialOutcome::PreCheck("bad-yugen-nullifier-spent");
+        let anchor = YugenTrialOutcome::PreCheck("bad-yugen-anchor");
+        let expired = "anchor-window: tx-overwinter-expired";
+        for (outcome, expiry, message) in [
+            (spent.clone(), 40, expired),
+            (anchor.clone(), 40, expired),
+            (spent, 41, "spent: bad-yugen-nullifier-spent"),
+            (anchor, 41, "anchor-window: bad-yugen-anchor"),
+            (
+                YugenTrialOutcome::NotYugen,
+                40,
+                "not-active: bad-yugen-tx-before-activation",
+            ),
+        ] {
+            let e = trial_rpc(outcome.clone())
+                .yugen_checktransfer(
+                    json!({"tx": expiring_at(expiry), "route": "leaf", "checks": "cheap"}),
+                )
+                .await
+                .expect_err("refused");
+            assert_eq!(
+                (e.code(), e.message()),
+                (-26, message),
+                "{outcome:?} {expiry}"
+            );
+        }
+    }
+
     /// Real proofs reached: with the trial passing on an anchor, "all" and "proofs" both run
     /// the leaf verifier on leaf-plain's proof bytes and give the same verdict. leaf-plain
     /// carries no anchor (no height, root, block hash or registry root) and its proofs are
@@ -1657,6 +1714,7 @@ mod tests {
     fn refusal_table_parity() {
         for (reason, code) in [
             ("tx-expiring-soon", "anchor-window"),
+            ("tx-overwinter-expired", "anchor-window"),
             ("bad-txns-inputs-missingorspent", "spent"),
             ("bad-txns-inputs-spent", "spent"),
             ("txn-mempool-conflict", "conflict"),
@@ -1671,6 +1729,15 @@ mod tests {
             (e.code(), e.message()),
             (-26, "node-fault: yugen-verifier-failed (io)")
         );
+    }
+
+    /// ycashd `IsExpiredTx`, which it checks before `IsExpiringSoonTx`.
+    #[test]
+    fn expired_threshold() {
+        assert!(!expired(None, Height(100)));
+        assert!(!expired(Some(Height(0)), Height(100)));
+        assert!(expired(Some(Height(99)), Height(100)));
+        assert!(!expired(Some(Height(100)), Height(100)));
     }
 
     /// ycashd `IsExpiringSoonTx` (threshold 3).

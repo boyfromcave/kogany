@@ -774,9 +774,11 @@ impl TransactionError {
             VaultRejected {
                 byte_level: true, ..
             } => 10,
-            // ycashd's Sapling withdraw-only refusal is a constricting rule: DoS 10 in the
-            // mempool (`dosLevelConstricting`), 100 in a block (cross-line contract rule 1).
-            SaplingWithdrawOnly => 10,
+            // ycashd's Sapling withdraw-only refusal: DoS 0 in the mempool, because the height has
+            // no branch ID and an honest peer one block behind it relays such a transaction
+            // (ycash6 `src/main.cpp:1314-1320`). In a block it is DoS 100, see
+            // [`Self::block_misbehavior_score`].
+            SaplingWithdrawOnly => 0,
 
             // ycashd's `old-consensus-branch-id` is DoS 10 (`main.cpp:3070`).
             #[cfg(feature = "ycash")]
@@ -801,6 +803,16 @@ impl TransactionError {
             // transactions are consensus-valid, and zcashd relays a reject message
             // without a DoS score for them.
             _other => 0,
+        }
+    }
+
+    /// Returns a suggested misbehaviour score increment for a block that contains a transaction
+    /// that fails with this error: the mempool score, except where ycashd scores the block higher.
+    pub(crate) fn block_misbehavior_score(&self) -> u32 {
+        match self {
+            // ycashd `dosLevelConstricting` in a block (ycash6 `src/main.cpp:1321-1324`).
+            Self::SaplingWithdrawOnly => 100,
+            _other => self.mempool_misbehavior_score(),
         }
     }
 }
@@ -998,7 +1010,7 @@ impl BlockError {
             | BadMerkleRoot { .. }
             | WrongTransactionConsensusBranchId
             | TooManyTransparentSignatureOperations { .. } => 100,
-            Transaction(err) => err.mempool_misbehavior_score(),
+            Transaction(err) => err.block_misbehavior_score(),
             // kogany: a mutated body is its supplier's, as a body off its Merkle root.
             #[cfg(feature = "ycash")]
             MutatedMerkleTree => 100,
