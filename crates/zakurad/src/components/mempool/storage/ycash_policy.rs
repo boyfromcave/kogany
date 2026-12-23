@@ -65,7 +65,10 @@ impl Policy {
             ..RelayPolicy::default()
         };
         if network.is_some() {
-            ycash_standard::configure_relay_policy(config.accept_non_standard.unwrap_or(true));
+            ycash_standard::configure_relay_policy(
+                config.accept_non_standard.unwrap_or(true),
+                relay.max_datacarrier_bytes,
+            );
         }
         Self {
             accept_non_standard,

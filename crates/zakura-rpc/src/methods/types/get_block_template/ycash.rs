@@ -53,8 +53,9 @@ use zakura_chain::{
     transaction::{self, Transaction, VerifiedUnminedTx},
     transparent,
 };
-use zakura_consensus::error::TransactionError;
-use zcash_script::{script::Code, vault::pq_sig_op_count};
+use zakura_consensus::{
+    error::TransactionError, transaction::check::ycash_standard::pq_sig_op_count,
+};
 use zcash_transparent::coinbase::MAX_COINBASE_SCRIPT_LEN;
 
 use crate::{
@@ -642,52 +643,10 @@ pub const MUTABLE_COINBASE_APPEND: &str = "coinbase/append";
 /// script (its last push). An input whose spent output is unknown counts its input script only.
 ///
 /// ycashd adds this to the entry's legacy and P2SH count (`src/main.cpp:2087-2089`), charges it
-/// against `MAX_BLOCK_SIGOPS` when it selects and reports it as the template's `sigops`.
+/// against `MAX_BLOCK_SIGOPS` when it selects and reports it as the template's `sigops`. So this is
+/// the count of the mempool's own limit.
 pub fn pq_sigops(tx: &VerifiedUnminedTx) -> u32 {
-    let transaction = tx.transaction.transaction();
-    if transaction.is_coinbase() {
-        return 0;
-    }
-    let count = |script: &[u8]| pq_sig_op_count(&Code(script.to_vec()));
-    let mut n: u32 = 0;
-    for (i, input) in transaction.inputs().iter().enumerate() {
-        let transparent::Input::PrevOut { unlock_script, .. } = input else {
-            continue;
-        };
-        let script_sig = unlock_script.as_raw_bytes();
-        n = n.saturating_add(count(script_sig));
-        let Some(spent) = tx.spent_outputs.get(i) else {
-            continue;
-        };
-        let spent = spent.lock_script.as_raw_bytes();
-        n = n.saturating_add(count(spent));
-        if is_p2sh(spent) {
-            if let Some(redeem) = last_push_if_push_only(script_sig) {
-                n = n.saturating_add(count(&redeem));
-            }
-        }
-    }
-    n
-}
-
-/// `CScript::IsPayToScriptHash`: `OP_HASH160 <20 bytes> OP_EQUAL`.
-fn is_p2sh(script: &[u8]) -> bool {
-    script.len() == 23 && script[0] == 0xa9 && script[1] == 0x14 && script[22] == 0x87
-}
-
-/// The data of the last operation of `script_sig` when every operation is at most `OP_16`
-/// (the loop of `GetPQSigOpCount`), `None` otherwise.
-fn last_push_if_push_only(script_sig: &[u8]) -> Option<Vec<u8>> {
-    let mut pc = 0;
-    let mut data = Vec::new();
-    while pc < script_sig.len() {
-        let (opcode, d) = get_op(script_sig, &mut pc)?;
-        if opcode > 0x60 {
-            return None;
-        }
-        data = d;
-    }
-    Some(data)
+    pq_sig_op_count(tx.transaction.transaction(), &tx.spent_outputs)
 }
 
 // ---- the template filter ----------------------------------------------------------------
