@@ -1155,3 +1155,56 @@ fn cleanup_preserves_live_side_chains_and_distinct_miss_reasons() {
         "the memory bound must preserve the earlier cleanup reason"
     );
 }
+
+/// Refuses `c70007fe5` and `9902d9d46`: a `ycash` build records no proposal result, and a commit
+/// does not use one that is there.
+#[cfg(feature = "ycash")]
+#[test]
+fn sync_guard_a_commit_never_reuses_a_proposals_result() {
+    let _init_guard = zakura_test::init();
+    let (finalized, mut state, child, _, _) = state_with_spend();
+    let solved = solve(&child);
+
+    let mut proposal_state = state.clone();
+    proposal_state.disable_metrics();
+    proposal_state.record_proposal_results();
+    proposal_state
+        .commit_block(child.clone().prepare(), &finalized)
+        .expect("the proposal is valid");
+    assert!(
+        state
+            .proposal_results
+            .take(&solved.clone().prepare())
+            .is_none(),
+        "a proposal leaves nothing behind"
+    );
+
+    // Record a result all the same.
+    let mut proposal_state = state.clone();
+    proposal_state.disable_metrics();
+    proposal_state.records_proposal_results = true;
+    proposal_state
+        .commit_block(child.clone().prepare(), &finalized)
+        .expect("the proposal is valid");
+    let proposal_outputs = Arc::clone(
+        &proposal_state
+            .best_tip_block()
+            .expect("the proposal committed")
+            .new_outputs,
+    );
+    drop(proposal_state);
+
+    state
+        .commit_block(solved.clone().prepare(), &finalized)
+        .expect("the solved block commits");
+    let committed = state.best_tip_block().expect("the solved block committed");
+    assert_eq!(committed.hash, solved.hash());
+    assert!(
+        !Arc::ptr_eq(&committed.new_outputs, &proposal_outputs),
+        "the commit validated the block itself"
+    );
+    assert!(
+        state.proposal_results.take(&solved.prepare()).is_some(),
+        "the commit did not touch the recorded result"
+    );
+}

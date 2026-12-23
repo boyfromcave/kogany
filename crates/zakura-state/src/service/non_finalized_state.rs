@@ -1257,7 +1257,10 @@ impl NonFinalizedState {
         Option<Arc<HashMap<transparent::OutPoint, transparent::OrderedUtxo>>>,
         Result<Arc<Chain>, NotPrepared>,
     ) {
-        if self.records_proposal_results {
+        // Ycash: no reuse. A proposal's result does not cover what this commit has to check: the
+        // Yugen proofs, the bundles, the vaults, YED, and the proof sidecar, which no comparison
+        // in `for_solved_block` covers. This is the only reader of `proposal_results`.
+        if cfg!(feature = "ycash") || self.records_proposal_results {
             return (None, Err(NotPrepared::NoResult));
         }
 
@@ -1587,8 +1590,11 @@ impl NonFinalizedState {
     /// the state it was cloned from can reuse them when the solved block arrives.
     ///
     /// Only for a throwaway clone that validates block proposals.
+    ///
+    /// Ycash: records nothing in a `ycash` build, whose commits never reuse a result
+    /// (`take_reusable_chain`).
     pub(crate) fn record_proposal_results(&mut self) {
-        self.records_proposal_results = true;
+        self.records_proposal_results = cfg!(not(feature = "ycash"));
     }
 }
 
