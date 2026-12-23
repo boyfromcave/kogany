@@ -18,6 +18,10 @@
 // them into type aliases would not make the code clearer.
 #![allow(clippy::type_complexity)]
 
+// Ycash spends from Sprout at every height, so the state keeps the Sprout tree and its anchors.
+#[cfg(all(feature = "ycash", not(feature = "sprout")))]
+compile_error!("the `ycash` feature of zakura-state needs its `sprout` feature");
+
 #[macro_use]
 extern crate tracing;
 
