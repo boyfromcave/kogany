@@ -89,3 +89,22 @@ fn sync_guard_the_measured_size_counts_the_sidecar() {
     let with = block.attributed_memory_size_bytes();
     assert!(with - without >= 2_000_000, "{without} against {with}");
 }
+
+/// Upstream's test of the parallel hashes needs versions 5 and 6; this one runs on Ycash.
+#[test]
+fn the_parallel_transaction_hashes_are_the_sequential_ones() {
+    let sapling = Block::zcash_deserialize(&zakura_test::vectors::BLOCK_MAINNET_419201_BYTES[..])
+        .expect("the vector is a block");
+    let mut block = block();
+    let transactions = [&block.transactions[..], &sapling.transactions[..]].concat();
+    for count in [1, 63, 64, 65, 129] {
+        block.transactions = transactions.iter().cycle().take(count).cloned().collect();
+        let hashes = block.transaction_hashes();
+        let auth = block.auth_data_digests();
+        let expected: Vec<_> = block.transactions().map(|tx| tx.hash()).collect();
+        assert_eq!(hashes.as_ref(), expected, "{count} transactions");
+        let expected: Vec<_> = block.transactions().map(|tx| tx.unmined_id()).collect();
+        assert_eq!(auth.unmined_ids(&hashes).collect::<Vec<_>>(), expected);
+        assert_eq!(auth.root, block.auth_data_root());
+    }
+}

@@ -909,8 +909,8 @@ fn ycash_time_check_bound_is_four_hours() {
 }
 
 #[test]
-// kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, Equihash (200, 9),
-// Zcash Mainnet heights); not run on Ycash.
+// kogany: versions 5 and 6 are no Ycash transactions. The older versions on Ycash:
+// `the_parallel_transaction_hashes_are_the_sequential_ones`.
 #[cfg(not(feature = "ycash"))]
 fn transaction_hashes_and_auth_data_digests_match_separate_computation_across_parallel_cutoff() {
     let _init_guard = zakura_test::init();
@@ -1007,12 +1007,15 @@ fn transaction_hashes_and_auth_data_digests_match_separate_computation_across_pa
 }
 
 #[test]
-// kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, Equihash (200, 9),
-// Zcash Mainnet heights); not run on Ycash.
-#[cfg(not(feature = "ycash"))]
 #[should_panic(expected = "come from the same block")]
 fn unmined_ids_reject_hashes_from_a_different_block() {
-    let block: Block = zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES
+    // kogany: a Ycash build does not read the NU5 block.
+    let bytes = if cfg!(feature = "ycash") {
+        zakura_test::vectors::BLOCK_MAINNET_419201_BYTES.as_slice()
+    } else {
+        zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES.as_slice()
+    };
+    let block: Block = bytes
         .zcash_deserialize_into()
         .expect("block fixture deserializes");
     let auth = block.auth_data_digests();
