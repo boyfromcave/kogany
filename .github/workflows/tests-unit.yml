@@ -9,6 +9,7 @@ on:
     # kogany (2026-11-01): only PRs into kogany's branches (K-15, .github/README-kogany.md "Triggers").
     branches: [upgrade/pqready]
     types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths-ignore: ['contrib/semgrep/findings/**']  # kogany: Semgrep's ledger alone (contrib/semgrep/README.md)
 
   push:
     # kogany (2026-11-01): only pushes to kogany's branches (K-15).

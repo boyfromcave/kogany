@@ -37,7 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          FUZZED: '^crates/zakura-(header-chain|chain|state|network)/|^qa/fuzz/header-chain/|^[.]github/workflows/header-fuzz'
+          FUZZED: '^crates/zakura-(header-chain|chain|state|network)/|^qa/fuzz/header-chain/|^[.]github/workflows/header-fuzz|^Cargo[.]lock$'
         run: |
           run=true
           if [ "$EVENT" = schedule ] && [ "$(date -u +%-d)" -gt 7 ]; then

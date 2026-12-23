@@ -18,14 +18,12 @@ keeps to this policy, and the `workflows` leg of `kogany-audit.yml` fails when o
 | --- | --- |
 | `push` | only with a `branches:` filter within `upgrade/vault`, `upgrade/yugen`, `upgrade/pqready` and `vaults/**`; no `branches-ignore`, no tag pushes, except `kogany-release.yml`: tags `v*-ycash.*` only, no branch |
 | `pull_request` | only with a `branches:` filter (the base) within `upgrade/vault`, `upgrade/yugen`, `upgrade/pqready`, `vaults/**` and `kc/**` (agent branches are pushed without CI and tested by their pull request) |
-| `schedule` | yes: GitHub runs it from the default branch, `upgrade/vault`, only |
+| `schedule` | yes: GitHub runs it from the default branch, `upgrade/pqready`, only |
 | `workflow_dispatch`, `workflow_call` | yes (`workflow_call` only on `called` and `kogany` workflows) |
 | anything else | no: in particular no `create` or `delete` (the inherited-branch cleanup deletes hundreds of branches), no `merge_group` (kogany has no merge queue), no `pull_request_target`, no `workflow_run` |
 
 `upgrade/yugen` is the Yugen line (the workspace plan `docs/plans/kogany/kogany-yugen-m5-plan.md`,
-package Y0): every kogany workflow that runs on `upgrade/vault` runs on it too, and its pushes save
-the Rust cache; merges flow `upgrade/vault` → `upgrade/yugen` only. Scheduled runs stay on the
-default branch, `upgrade/vault`.
+package Y0), a record since `upgrade/pqready`.
 
 `upgrade/pqready` is the integration branch of the PQREADY activation slot, cut from `upgrade/yugen`:
 since 2026-12-23 (compute) it is the only branch the workflows here name, for pushes, pull requests and
@@ -312,11 +310,8 @@ Actions were turned on for `boyfromcave/kogany` on 2026-11-02, for the kogany wo
 or a repository where they were turned off again. Nothing has to be disabled first: the off set
 cannot run. When turning them on:
 
-1. Prefer doing it after `vaults/kogany-compat` merges back into `upgrade/vault` (the W0 gate
-   merge). Scheduled runs come from the default branch, `upgrade/vault`; until that merge it holds
-   upstream's untrimmed workflows in `.github/workflows/` (nightly `lint`, `tests-unit`,
-   `zakura-e2e`, the fleet and release workflows) and none of kogany's. If Actions must come on
-   earlier, disable every workflow listed on `upgrade/vault` in the Actions UI first.
+1. Check that the default branch is `upgrade/pqready`: scheduled runs come from it, and a branch
+   without kogany's trimmed workflows would run upstream's.
 2. Settings → Actions → General: allow GitHub Actions and the actions the workflows use (every
    `uses:` is SHA-pinned, so "require full-length commit SHA" can be on); workflow permissions
    "Read repository contents"; require approval for outside contributors' pull requests;

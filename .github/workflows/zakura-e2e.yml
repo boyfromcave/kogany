@@ -21,6 +21,7 @@ on:
     # .github/README-kogany.md "Triggers").
     branches: [upgrade/pqready]
     types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths-ignore: ['contrib/semgrep/findings/**']  # kogany: Semgrep's ledger alone (contrib/semgrep/README.md)
 
   # kogany (2026-11-01): pushes run nothing here (K-15).
   # push:
