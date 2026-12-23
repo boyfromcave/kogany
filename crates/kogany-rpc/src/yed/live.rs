@@ -784,7 +784,7 @@ where
             .oneshot(ReadRequest::OffChainBlock(hash))
             .await
         {
-            Ok(ReadResponse::OffChainBlock(found)) => Ok(found.map(|(block, _)| block.into())),
+            Ok(ReadResponse::OffChainBlock(found)) => Ok(found.map(|(block, _)| block)),
             Ok(_) => Ok(None),
             Err(e) => Err(YedError::plain(YedErrorKind::Internal, e.to_string())),
         }

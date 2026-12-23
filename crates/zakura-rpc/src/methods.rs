@@ -1481,7 +1481,7 @@ where
     async fn ycash_off_chain_block(
         &self,
         hash: block::Hash,
-    ) -> Option<(Arc<block::Block>, block::Height)> {
+    ) -> Option<(BlockHandle, block::Height)> {
         match self
             .read_state
             .clone()
@@ -3088,7 +3088,9 @@ where
                     #[cfg(feature = "ycash")]
                     if let Some(hash) = hash_or_height.hash() {
                         if let Some((block, _height)) = self.ycash_off_chain_block(hash).await {
-                            return Ok(GetBlockResponse::Raw(block.into()));
+                            return Ok(GetBlockResponse::Raw(
+                                block.zcash_serialize_to_vec().map_misc_error()?.into(),
+                            ));
                         }
                     }
                     Err("Block not found").map_error(server::error::LegacyCode::InvalidParameter)
@@ -3127,19 +3129,19 @@ where
                 if let Some((block, _)) = self.ycash_off_chain_block(hash).await {
                     let size = block.zcash_serialize_to_vec().map_misc_error()?.len();
                     let tx: Vec<GetBlockTransaction> = block
-                        .transactions
-                        .iter()
+                        .view()
+                        .transactions()
                         .map(|t| {
                             if verbosity == 1 {
                                 GetBlockTransaction::Hash(t.hash())
                             } else {
                                 GetBlockTransaction::Object(Box::new(
                                     TransactionObject::from_transaction(
-                                        t.clone(),
+                                        t,
                                         Some(height),
                                         Some(confirmations),
                                         &network,
-                                        Some(block.header.time),
+                                        Some(block.header().time),
                                         Some(hash),
                                         Some(false),
                                         t.hash(),
@@ -3153,7 +3155,7 @@ where
                     #[cfg(feature = "yugen")]
                     let tx = {
                         let mut tx = tx;
-                        for (object, t) in tx.iter_mut().zip(block.transactions.iter()) {
+                        for (object, t) in tx.iter_mut().zip(block.view().transactions()) {
                             if let GetBlockTransaction::Object(object) = object {
                                 if t.is_yugen() {
                                     object.yugen = self
@@ -3565,7 +3567,7 @@ where
             (Err(error), Some(hash)) if error.is::<zakura_state::BlockHeaderNotFound>() => {
                 match self.ycash_off_chain_block(hash).await {
                     Some((block, height)) => Ok(zakura_state::ReadResponse::BlockHeader {
-                        header: HeaderHandle::Shared(block.header.clone()),
+                        header: block.retained_header(),
                         hash,
                         height,
                         next_block_hash: None,
