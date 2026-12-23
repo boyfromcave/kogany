@@ -251,10 +251,11 @@ impl ZakuraDb {
             return Ok(None);
         };
         let serialized = self.stored_block_size(height);
-        let reservation = self
-            .read_capacity
-            .memory
-            .try_reserve(serialized.saturating_mul(MAX_DECODED_BYTES_PER_WIRE_BYTE))?;
+        let reservation = self.read_capacity.memory.try_reserve(
+            serialized
+                .saturating_mul(MAX_DECODED_BYTES_PER_WIRE_BYTE)
+                .saturating_add(self.stored_sidecar_size(height)),
+        )?;
         let mut size = 0;
         let block = self
             .read_capacity
@@ -272,6 +273,22 @@ impl ZakuraDb {
     fn stored_block_size(&self, height: Height) -> u64 {
         self.block_info(height.into())
             .map_or(MAX_BLOCK_BYTES, |info| u64::from(info.size()))
+    }
+
+    /// kogany: the bytes of the block's stored Yugen proof sidecar, which
+    /// [`Self::stored_block_size`] leaves out. They are proof bytes, so decoding does not
+    /// multiply them.
+    #[cfg(feature = "yugen")]
+    fn stored_sidecar_size(&self, height: Height) -> u64 {
+        self.hash(height)
+            .and_then(|hash| self.raw_yugen_sidecar(hash))
+            .map_or(0, |raw| byte_count(raw.raw_bytes().len()))
+    }
+
+    /// Without the `yugen` feature no block has a sidecar.
+    #[cfg(not(feature = "yugen"))]
+    fn stored_sidecar_size(&self, _height: Height) -> u64 {
+        0
     }
 
     /// Decode a stored block without read admission, and report its serialized size.
@@ -332,10 +349,10 @@ impl ZakuraDb {
         let Some(height) = hash_or_height.height_or_else(|hash| self.height(hash)) else {
             return Ok(None);
         };
-        let reservation = self
-            .read_capacity
-            .memory
-            .try_reserve(self.stored_block_size(height))?;
+        let reservation = self.read_capacity.memory.try_reserve(
+            self.stored_block_size(height)
+                .saturating_add(self.stored_sidecar_size(height)),
+        )?;
         self.raw_block_bytes_within(height.into(), usize::MAX)
             .map(|bytes| reservation.retain(bytes))
             .transpose()
@@ -346,7 +363,8 @@ impl ZakuraDb {
     ///
     /// The block is assembled from the stored raw bytes — the header, the
     /// CompactSize-encoded transaction count, and the raw transactions — so
-    /// it is never deserialized. The recorded block size is checked before the
+    /// it is never deserialized. kogany: the stored Yugen proof sidecar follows the
+    /// transactions, as in the network form. The recorded block size is checked before the
     /// transactions are read, and the exact size before the parts are copied
     /// into the returned buffer.
     ///
@@ -360,10 +378,17 @@ impl ZakuraDb {
     ) -> Option<Vec<u8>> {
         // The recorded size skips a block that cannot fit before its
         // transactions are read.
-        if self
-            .block_info(hash_or_height)
-            .is_some_and(|info| usize::try_from(info.size()).is_ok_and(|size| size > max_bytes))
-        {
+        #[cfg(feature = "yugen")]
+        let sidecar = hash_or_height
+            .hash_or_else(|height| self.hash(height))
+            .and_then(|hash| self.raw_yugen_sidecar(hash));
+        #[cfg(not(feature = "yugen"))]
+        let sidecar: Option<RawBytes> = None;
+        let sidecar = sidecar.as_ref().map_or(&[][..], |raw| raw.raw_bytes());
+        let max_block_bytes = max_bytes.checked_sub(sidecar.len())?;
+        if self.block_info(hash_or_height).is_some_and(|info| {
+            usize::try_from(info.size()).is_ok_and(|size| size > max_block_bytes)
+        }) {
             return None;
         }
         let (raw_header, raw_txs) = self.raw_block(hash_or_height)?;
@@ -380,16 +405,17 @@ impl ZakuraDb {
                 .iter()
                 .map(|raw_tx| raw_tx.raw_bytes().len())
                 .sum::<usize>();
-        if size > max_bytes {
+        if size > max_block_bytes {
             return None;
         }
 
-        let mut bytes = Vec::with_capacity(size);
+        let mut bytes = Vec::with_capacity(size + sidecar.len());
         bytes.extend_from_slice(raw_header.raw_bytes());
         bytes.extend_from_slice(&tx_count);
         for raw_tx in &raw_txs {
             bytes.extend_from_slice(raw_tx.raw_bytes());
         }
+        bytes.extend_from_slice(sidecar);
 
         Some(bytes)
     }
