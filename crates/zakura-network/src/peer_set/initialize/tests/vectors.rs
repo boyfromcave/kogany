@@ -490,14 +490,13 @@ async fn address_book_updater_ignores_unconditional_peer_misbehavior() {
 /// Zakura dials every single-address unconditional peer at startup, and leaves it alone
 /// while its connection stays open. Ranges are never dialed.
 #[tokio::test(start_paused = true)]
-// kogany: Zcash's default ports, and a local peer is dialled on any port; not run on Ycash.
-#[cfg(not(feature = "ycash"))]
 async fn unconditional_peers_are_dialed_once_while_they_stay_connected() {
     let _init_guard = zakura_test::init();
 
     let config: Config =
-        toml::from_str("unconditional_peers = ['192.0.2.1', '192.0.2.2:18233', '198.51.100.0/24']")
+        toml::from_str("unconditional_peers = ['192.0.2.1', '192.0.2.2:9000', '198.51.100.0/24']")
             .unwrap();
+    let default_port = config.network.default_port();
     let started = tokio::time::Instant::now();
     let mut dialer = spawn_unconditional_peer_dialer(
         config,
@@ -509,7 +508,10 @@ async fn unconditional_peers_are_dialed_once_while_they_stay_connected() {
 
     assert_eq!(
         dialer.dial_addrs(),
-        vec![peer_addr("192.0.2.1:8233"), peer_addr("192.0.2.2:18233")],
+        vec![
+            peer_addr(&format!("192.0.2.1:{default_port}")),
+            peer_addr("192.0.2.2:9000")
+        ],
         "each address is dialed once, in config order",
     );
     let dial_times = dialer.dial_times();
@@ -841,20 +843,20 @@ async fn unconditional_peer_dials_respect_the_per_ip_connection_limit() {
 /// connections. A wildcard listener is only reached by loopback addresses of its own
 /// address family.
 #[test]
-// kogany: Zcash's default ports, and a local peer is dialled on any port; not run on Ycash.
-#[cfg(not(feature = "ycash"))]
 fn unconditional_peer_dial_addrs_skip_own_listener_and_invalid_addresses() {
     let _init_guard = zakura_test::init();
 
+    // kogany: routable hosts, since Ycash dials an unroutable one on any port.
+    let port = Mainnet.default_port();
     let config = Config {
-        external_addr: Some("203.0.113.9:8233".parse().unwrap()),
+        external_addr: Some(format!("1.0.0.9:{port}").parse().unwrap()),
         ..toml::from_str(
             "unconditional_peers = [
                 '127.0.0.1',
-                '192.0.2.1',
-                '192.0.2.2:8033',
-                '203.0.113.9',
-                '192.0.2.3:18233',
+                '1.0.0.1',
+                '1.0.0.2:8033',
+                '1.0.0.9',
+                '1.0.0.3:9000',
                 '::1',
             ]",
         )
@@ -862,29 +864,29 @@ fn unconditional_peer_dial_addrs_skip_own_listener_and_invalid_addresses() {
     };
 
     assert_eq!(
-        unconditional_peer_dial_addrs(&config, "0.0.0.0:8233".parse().unwrap()),
+        unconditional_peer_dial_addrs(&config, format!("0.0.0.0:{port}").parse().unwrap()),
         vec![
-            peer_addr("192.0.2.1:8233"),
-            peer_addr("192.0.2.3:18233"),
-            peer_addr("[::1]:8233"),
+            peer_addr(&format!("1.0.0.1:{port}")),
+            peer_addr("1.0.0.3:9000"),
+            peer_addr(&format!("[::1]:{port}")),
         ],
         "the loopback listener, a non-Zcash port and the external address are skipped, \
          and an IPv4 wildcard listener cannot be reached over IPv6",
     );
 
     assert_eq!(
-        unconditional_peer_dial_addrs(&config, "[::]:8233".parse().unwrap()),
+        unconditional_peer_dial_addrs(&config, format!("[::]:{port}").parse().unwrap()),
         vec![
-            peer_addr("127.0.0.1:8233"),
-            peer_addr("192.0.2.1:8233"),
-            peer_addr("192.0.2.3:18233"),
+            peer_addr(&format!("127.0.0.1:{port}")),
+            peer_addr(&format!("1.0.0.1:{port}")),
+            peer_addr("1.0.0.3:9000"),
         ],
         "an IPv6 wildcard listener is reached over IPv6 loopback, and maybe not over IPv4",
     );
 
     assert_eq!(
         unconditional_peer_dial_addrs(&config, "0.0.0.0:18233".parse().unwrap())[0],
-        peer_addr("127.0.0.1:8233"),
+        peer_addr(&format!("127.0.0.1:{port}")),
         "a loopback peer on another port is not this node",
     );
 }
@@ -893,19 +895,19 @@ fn unconditional_peer_dial_addrs_skip_own_listener_and_invalid_addresses() {
 /// names the node's own external address: the startup dials and the crawler still reach
 /// another node on that IP, and the entry adds no slots. It stays exempt from bans.
 #[tokio::test]
-// kogany: Zcash's default ports, and a local peer is dialled on any port; not run on Ycash.
-#[cfg(not(feature = "ycash"))]
 async fn undialable_unconditional_peers_keep_no_room() {
     let _init_guard = zakura_test::init();
 
-    let listen_addr: SocketAddr = "0.0.0.0:8233".parse().unwrap();
-    let other_node = peer_addr("192.0.2.9:9000");
+    // kogany: a routable host, since Ycash drops a gossiped unroutable one.
+    let port = Mainnet.default_port();
+    let listen_addr: SocketAddr = format!("0.0.0.0:{port}").parse().unwrap();
+    let other_node = peer_addr("1.0.0.9:9000");
     let mut config = Config {
         cache_dir: CacheDir::disabled(),
         listen_addr,
-        external_addr: Some("192.0.2.9:8233".parse().unwrap()),
-        initial_mainnet_peers: ["192.0.2.9:9000".to_string()].into_iter().collect(),
-        unconditional_peers: toml::from_str::<Config>("unconditional_peers = ['192.0.2.9']")
+        external_addr: Some(format!("1.0.0.9:{port}").parse().unwrap()),
+        initial_mainnet_peers: ["1.0.0.9:9000".to_string()].into_iter().collect(),
+        unconditional_peers: toml::from_str::<Config>("unconditional_peers = ['1.0.0.9']")
             .unwrap()
             .unconditional_peers,
         ..test_defaults()

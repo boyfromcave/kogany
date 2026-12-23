@@ -2153,13 +2153,16 @@ fn unconditional_peers_parse_pinned_dns_names_and_roundtrip() {
 }
 
 /// A node ID can only pin a DNS name with a port, and must be a valid node ID.
+// kogany: Ycash has no bootstrap peer to take a node ID from, and refuses the dual stack, so
+// there a valid pin is refused too.
 #[test]
-// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
-#[cfg(not(feature = "ycash"))]
 fn unconditional_peers_reject_invalid_pins() {
-    let (node_id, _addr) = DEFAULT_ZAKURA_BOOTSTRAP_PEERS[0]
-        .split_once('@')
-        .expect("a bootstrap peer starts with its node ID");
+    let node_id = zakura_quic::NodeSecretKey::generate().public();
+    let stack = if cfg!(feature = "ycash") {
+        "legacy"
+    } else {
+        "dual"
+    };
 
     for (entry, reason) in [
         (format!("{node_id}@192.0.2.1:8233"), "only pins a DNS name"),
@@ -2173,7 +2176,7 @@ fn unconditional_peers_reject_invalid_pins() {
         ),
     ] {
         let error = toml::from_str::<Config>(&format!(
-            "p2p_stack = 'dual'\nunconditional_peers = ['{entry}']"
+            "p2p_stack = '{stack}'\nunconditional_peers = ['{entry}']"
         ))
         .expect_err(reason);
         assert!(
@@ -2181,6 +2184,12 @@ fn unconditional_peers_reject_invalid_pins() {
             "{entry} {reason}: {error}"
         );
     }
+
+    #[cfg(feature = "ycash")]
+    toml::from_str::<Config>(&format!(
+        "unconditional_peers = ['{node_id}@peer.example.com:9000']"
+    ))
+    .expect_err("a pin needs both stacks");
 }
 
 /// The address that a DNS name last resolved to is treated like a listed address, in

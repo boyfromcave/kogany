@@ -117,13 +117,13 @@ pub fn address_is_valid_for_inbound_listeners(
     Ok(())
 }
 
-#[cfg(test)]
+// kogany: a Ycash node refuses Zcash's ports and dials a local peer on any port
+// (`ycash::tests`).
+#[cfg(all(test, not(feature = "ycash")))]
 mod tests {
     use super::*;
 
     /// Network identity is checked by the protocol, not inferred from the default port.
-    // kogany: a Ycash node refuses Zcash's ports and dials a local peer on any port.
-    #[cfg(not(feature = "ycash"))]
     #[test]
     fn peer_cache_accepts_default_and_custom_ports_on_either_network() {
         for network in [Network::Mainnet, Network::new_default_testnet()] {

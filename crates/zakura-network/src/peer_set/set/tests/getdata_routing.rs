@@ -507,11 +507,12 @@ impl StoragePeers {
 /// A pruned peer leaves a `getblocks` from below its retained range unanswered, so a syncing
 /// node sends `getblocks` to the archive peer.
 #[tokio::test(start_paused = true)]
-// kogany: a new peer gets the first find request (S5-K11), pruned or not; no Ycash peer sets the bit.
-#[cfg(not(feature = "ycash"))]
 async fn pruned_routing_findblocks_prefers_archive_while_syncing() {
     let _init_guard = zakura_test::init();
     let mut peers = StoragePeers::new().await;
+    // kogany: a new peer gets one find request first (S5-K11), pruned or not.
+    #[cfg(feature = "ycash")]
+    peers.set.fresh_find_peers.clear();
 
     for _ in 0..REPEATS {
         let response = peers
