@@ -64,6 +64,7 @@ OP_CSV, OP_CHECKSETSIG = b'\xb2', b'\xc0'
 # kogany's proposal text (its error's name in kebab case) and ycashd's reason.
 PROPOSAL_REASONS = [
     (r'invalidblocktime', 'time-too-new'),
+    (r'timetoolate', 'time-too-far-ahead-of-mtp'),
     (r'badmerkleroot', 'bad-txnmrklroot'),
     (r'coinbaseafterfirst|multiplecoinbase', 'bad-cb-multiple'),
 ]
@@ -123,7 +124,7 @@ class Cases:
                 break
         self.record('proposal/' + case, a, b, lambda r: r == {'result': want})
 
-    def solve(self, txs_hex, time_offset=0, second_coinbase=False, wrong_root=False):
+    def solve(self, txs_hex, time=None, second_coinbase=False, wrong_root=False):
         """A block on the common tip carrying `txs_hex`: ycashd's template header and coinbase
         (less the template transactions' fees), solved for regtest Equihash (48, 5)."""
         from test_framework.mininode import CBlock, CTransaction
@@ -135,7 +136,7 @@ class Cases:
         block.nVersion = gbt['version']
         block.hashPrevBlock = int(gbt['previousblockhash'], 16)
         block.hashBlockCommitments = int(gbt['blockcommitmentshash'], 16)
-        block.nTime = gbt['curtime'] + time_offset
+        block.nTime = time or gbt['curtime']
         block.nBits = int(gbt['bits'], 16)
         block.vtx = [cb]
         if second_coinbase:
@@ -147,8 +148,10 @@ class Cases:
             tx = CTransaction()
             tx.deserialize(BytesIO(bytes.fromhex(h)))
             block.vtx.append(tx)
-        block.hashMerkleRoot = block.calc_merkle_root() ^ int(wrong_root)
+        block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
+        if wrong_root:                    # for a proposal, whose proof of work is not checked
+            block.hashMerkleRoot ^= 1
         return block.serialize().hex()
 
     def failures(self):
@@ -256,14 +259,13 @@ def run_cases(c, clock_base):
 
     # Proposals: a block is judged by its time, then its Merkle root, then its coinbase, and bytes
     # after it that are no proof sidecar are ignored.
-    hours_ahead = 3 * 60 * 60
     c.proposal('valid', None)
     c.proposal('trailing-bytes', None, after='ff')
-    c.proposal('time', 'time-too-new', time_offset=hours_ahead)
     c.proposal('merkle-root', 'bad-txnmrklroot', wrong_root=True)
     c.proposal('coinbase', 'bad-cb-multiple', second_coinbase=True)
-    c.proposal('time+merkle-root', 'time-too-new', time_offset=hours_ahead, wrong_root=True)
     c.proposal('merkle-root+coinbase', 'bad-txnmrklroot', wrong_root=True, second_coinbase=True)
+    c.proposal('time-mtp', 'time-too-far-ahead-of-mtp',
+               time=y.ok('getblocktemplate')['curtime'] + 3 * 3600 + 60)
 
     # setmocktime moves getblocktemplate.curtime on both nodes.
     mock = clock_base + 1801
@@ -277,6 +279,16 @@ def run_cases(c, clock_base):
     now = int(time.time())
     curtime = z.ok('getblocktemplate')['curtime']
     c.record('setmocktime-0/curtime', {'near-now': True}, {'near-now': abs(curtime - now) <= 120})
+
+    # A time too far ahead of the clock (four hours) is within three hours of the chain's median
+    # time once that is two hours ahead. kogany judges it by the machine's clock, not `setmocktime`.
+    y.ok('setmocktime', now + 2 * 3600)
+    chain.mine(12)
+    y.ok('setmocktime', now)
+    ahead = now + 4 * 3600 + 15 * 60
+    c.proposal('time', 'time-too-new', time=ahead)
+    c.proposal('time+merkle-root', 'time-too-new', time=ahead, wrong_root=True)
+    c.proposal('time+coinbase', 'time-too-new', time=ahead, second_coinbase=True)
 
 
 def run(args):
