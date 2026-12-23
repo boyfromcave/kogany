@@ -276,12 +276,58 @@ async fn rpc_getinfo() {
     // and that is equal to the Zebra user agent.
     assert_eq!(get_info.subversion, "RPC test");
 
+    #[cfg(feature = "ycash")]
+    assert_eq!(
+        serde_json::to_value(&get_info).expect("serializes")["protocolversion"],
+        270_200
+    );
+
     mempool.expect_no_requests().await;
     read_state.expect_no_requests().await;
 
     // The queue task should continue without errors or panics
     let rpc_tx_queue_task_result = rpc_tx_queue.now_or_never();
     assert!(rpc_tx_queue_task_result.is_none());
+}
+
+/// kogany: `protocolversion` is the version of the node's `version` message (ycashd
+/// `AdvertisedProtocolVersion`): 270300 on the default (`fast`) Testnet, 270200 elsewhere; and
+/// `getstandardfee` is ycashd's marginal fee.
+#[cfg(feature = "ycash")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ycash_protocol_version_and_standard_fee() {
+    let _init_guard = zakura_test::init();
+
+    for (network, version) in [
+        (Mainnet, 270_200),
+        (Network::new_default_testnet(), 270_300),
+        (Network::new_regtest(Default::default()), 270_200),
+    ] {
+        let mempool: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+        let state: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+        let read_state: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+        let (_tx, rx) = tokio::sync::watch::channel(None);
+        let (rpc, _rpc_tx_queue) = mock_rpc(
+            network.clone(),
+            Buffer::new(mempool, 1),
+            Buffer::new(state, 1),
+            Buffer::new(read_state, 1),
+            NoChainTip,
+            rx,
+        );
+        let info = rpc.get_network_info().await.expect("answers");
+        assert_eq!(
+            serde_json::to_value(&info).expect("serializes")["protocolversion"],
+            version,
+            "{network}"
+        );
+        assert_eq!(
+            zakura_network::ycash::advertised_version(&network).0,
+            version
+        );
+        let fee = rpc.get_standard_fee().await.expect("answers");
+        assert_eq!(fee.standard_fee, 500);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -6947,13 +6993,16 @@ fn sapling_withdraw_only_info_matches_ycashd() {
     use crate::methods::SaplingWithdrawOnlyInfo;
 
     let _init_guard = zakura_test::init();
-    for network in [
-        Network::Mainnet,
-        Network::new_default_testnet(),
-        Network::new_regtest(Default::default()),
-    ] {
+    for network in [Network::Mainnet, Network::new_regtest(Default::default())] {
         assert_eq!(SaplingWithdrawOnlyInfo::of(&network, Height(1)), None);
     }
+    // The default (`fast`) Testnet has the height since 6.25.0-beta6.
+    let fast = SaplingWithdrawOnlyInfo::of(&Network::new_default_testnet(), Height(1))
+        .expect("the height is set");
+    assert_eq!(
+        serde_json::to_value(fast).expect("serializes"),
+        serde_json::json!({"height": 536_224, "nextblock": false})
+    );
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         overwinter: Some(1),
         sapling: Some(1),

@@ -400,7 +400,8 @@ behaviours follow ycashd's there, each against Zakura's own:
   - _Mempool._ When the tip reaches the block before W, every transaction with a negative
     Sapling value balance leaves the mempool with its descendants, each logged with its txid;
     a reorg empties the mempool and verifies it again at the new tip, which refuses them from W.
-    A peer that relays one is given a cooldown, not a ban (ycashd scores it 10).
+    A peer that relays one is given a cooldown and no score (ycashd scores it 0 too); one that
+    sends a block holding one is scored 100, as by ycashd.
   - _The calls._ `getblockchaininfo` carries `"saplingWithdrawOnly": {"height": n,
     "nextblock": bool}` on a network that has the height, and nothing on any other.
     `rpcversion` stays 14.

@@ -696,5 +696,11 @@ async fn response_size_limits_and_cookie_authentication() {
         .await,
     );
 
+    #[cfg(not(feature = "ycash"))]
     insta::assert_snapshot!(output);
+    // kogany: `getstandardfee` answers 500 on Ycash, so the Ycash output is its own snapshot.
+    #[cfg(feature = "ycash")]
+    insta::with_settings!({ snapshot_suffix => "ycash" }, {
+        insta::assert_snapshot!(output);
+    });
 }

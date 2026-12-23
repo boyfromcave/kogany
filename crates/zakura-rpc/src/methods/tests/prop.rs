@@ -726,7 +726,17 @@ proptest! {
             prop_assert_eq!(response.best_block_hash, genesis_block.header.hash());
             prop_assert_eq!(response.chain, network.bip70_network_name());
             prop_assert_eq!(response.blocks, Height::MIN);
-            prop_assert_eq!(response.value_pools, GetBlockchainInfoBalance::value_pools(ValueBalance::zero(), None));
+            let expected_pools = crate::methods::BlockchainValuePoolBalances::from(
+                GetBlockchainInfoBalance::value_pools(ValueBalance::zero(), None),
+            );
+            // kogany: a network that schedules Yugen has its entry too, unknown at genesis.
+            #[cfg(feature = "yugen")]
+            let expected_pools = expected_pools.with_yugen(
+                network
+                    .yugen_activation_height()
+                    .map(|_| crate::methods::types::get_blockchain_info::YugenValuePool::unknown()),
+            );
+            prop_assert_eq!(response.value_pools, expected_pools);
 
             let genesis_branch_id = NetworkUpgrade::current(&network, Height::MIN).branch_id().unwrap_or(ConsensusBranchId::RPC_MISSING_ID);
             let next_height = (Height::MIN + 1).expect("genesis height plus one is next height and valid");
