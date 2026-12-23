@@ -155,7 +155,7 @@ fn sync_guard_the_sprout_tree_grows_with_every_joinsplit() {
 #[cfg(feature = "yugen")]
 #[allow(dead_code)]
 #[path = "../../../../../zakura-rpc/src/methods/tests/sync_guard/yugen_chain.rs"]
-mod yugen_chain;
+pub(in crate::service::finalized_state) mod yugen_chain;
 
 /// A deposit's coins are no transparent inputs, so contextual validation does not resolve them: the
 /// finalized writer reads them itself. The expected amounts are those of ycash6's

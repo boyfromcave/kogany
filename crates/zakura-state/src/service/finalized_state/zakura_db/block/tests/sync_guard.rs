@@ -9,12 +9,10 @@ use zakura_chain::block::Height;
 use zakura_node_services::block_memory::{AdmissionFailure, ReadMemoryBudget, ReadMemoryExhausted};
 
 use crate::{
-    config::MAX_DECODED_BYTES_PER_WIRE_BYTE, service::finalized_state::FinalizedState, Config,
+    config::MAX_DECODED_BYTES_PER_WIRE_BYTE,
+    service::finalized_state::{tests::sync_guard::yugen_chain, FinalizedState},
+    Config,
 };
-
-#[allow(dead_code)]
-#[path = "../../../../../../../zakura-rpc/src/methods/tests/sync_guard/yugen_chain.rs"]
-mod yugen_chain;
 
 /// `1aab17764`, `4b890507f`: a raw read of a finalized block ends with its sidecar, a limit
 /// applies to both together, and a read reserves the sidecar's bytes before it starts.
