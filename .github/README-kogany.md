@@ -28,8 +28,11 @@ the Rust cache; merges flow `upgrade/vault` → `upgrade/yugen` only. Scheduled 
 default branch, `upgrade/vault`.
 
 `upgrade/pqready` is the integration branch of the PQREADY activation slot, cut from `upgrade/yugen`:
-the same push and pull-request triggers as `upgrade/yugen`, except the code-scanning dismissal sync;
-its pushes do not save the Rust cache.
+since 2026-12-23 (compute) it is the only branch the workflows here name, for pushes, pull requests and
+(as the default branch) schedules. `upgrade/vault` and `upgrade/yugen` are records: a workflow runs there
+by `workflow_dispatch` only, and pull requests into `kc/*` branches start nothing. Its pushes save the
+Rust cache (a pull request can read only its base's and the default branch's caches).
+The policy leg still accepts the wider list.
 
 So a push to a `kc/*` branch, to one of the ~600 inherited upstream branches, or a branch
 deletion starts nothing. The leg's tests (`qa/test_kogany_audit.py`, `TriggerPolicyTest`) pin
@@ -48,7 +51,7 @@ each of those cases. Upstream's own triggers in the kept workflows (`main`, `fea
 The trims, as K-15 states them:
 
 - `lint.yml` and `tests-unit.yml` run on pull requests into kogany's branches and pushes to
-  `upgrade/vault` and `vaults/**`. Neither runs nightly: `lint.yml`'s unused-deps job and
+  `upgrade/pqready`. Neither runs nightly: `lint.yml`'s unused-deps job and
   `tests-unit.yml`'s release-profile and simulator jobs run on `workflow_dispatch` only.
   `tests-unit.yml`'s crates.io publish-graph check runs only in upstream's repository.
 - `lint.yml`'s Python tests read some off workflows (`ci-alerts.yml`, the deploy and PR-node
@@ -59,7 +62,8 @@ The trims, as K-15 states them:
   four-node modes and block-sync fuzz run weekly (Sunday). Pushes run nothing there.
 - `docs-check.yml` runs on Markdown changes in kogany's pull requests and pushes.
 - `test-crates.yml` runs weekly on the default branch and on dispatch only.
-- `header-fuzz.yml` and `rpc-fuzz.yml` keep only the Sunday campaign.
+- `header-fuzz.yml` and `rpc-fuzz.yml` keep only the Sunday campaign, and it runs when
+  a fuzzed crate changed in the last eight days or on the month's first Sunday (the `due` job).
 - `.github/workflows/scripts/test_ci_alert.py` lists kogany's automatic workflows as alert
   exceptions: they report through code scanning, the run summary and artifacts.
 - `.github/dependabot.yml` opens security updates only, grouped per ecosystem.

@@ -5,9 +5,8 @@ name: semgrep
 #
 #   pull_request          diff-aware scan against the PR's base: only findings the PR adds are reported,
 #                         and the job fails when one lands in a config.json "fail_on" bucket (critical).
-#   push (any branch but  full scan on the default branch; diff-aware against the default branch elsewhere.
-#   semgrep/**)           Report only. A push to the default branch also runs `sync`.
-#   nightly 02:17 UTC     full scan of the default branch, then `sync`.
+#   push to the default   full scan, then `sync`. Report only. No other branch runs on a push: its pull
+#   branch                request does.
 #   workflow_dispatch     full scan of the chosen ref; `sync` when it is the default branch and sync=true.
 #
 #   sync                  at most four PRs, one per bucket (critical 7 / high 30 / medium 90 / low 180 days),
@@ -21,10 +20,10 @@ name: semgrep
 # other workflows; set the repository secret SEMGREP_PR_TOKEN (contents + pull requests: write) to have CI
 # run on them. GITHUB_TOKEN also needs "Allow GitHub Actions to create and approve pull requests".
 on:
+  # Compute (2026-12-23): a pull request is scanned by its own run, the live line after a merge (then `sync`).
+  # The rules are pinned, so unchanged code gives the same findings: no schedule. Text alone is not scanned.
   push:
-    branches: ['upgrade/vault', 'upgrade/yugen', 'upgrade/pqready']
-    # Docs-only changes skip this workflow (CI efficiency, 2026-12-02): every path except Markdown,
-    # docs/ (docs/specs/ stays in: conformance reads it) and licences. Code under crates/ always runs.
+    branches: [upgrade/pqready]
     paths:
       - '**'
       - '!**.md'
@@ -35,7 +34,7 @@ on:
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
   pull_request:
-    branches: ['upgrade/vault', 'upgrade/yugen', 'upgrade/pqready', 'kc/**']
+    branches: [upgrade/pqready]
     paths:
       - '**'
       - '!**.md'
@@ -45,10 +44,6 @@ on:
       - '!LICENSE-*'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
-  schedule:
-    # Weekly (2026-12-02): every push and PR to the integration branches is already scanned; the
-    # schedule only picks up rule-set updates.
-    - cron: '17 2 * * 1'
   workflow_dispatch:
     inputs:
       sync:

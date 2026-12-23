@@ -25,9 +25,34 @@ env:
   CXXFLAGS: -include cstdint
 
 jobs:
+  # Scheduled runs (2026-12-23, compute): the campaign needs a change to the fuzzed crates in the last
+  # eight days, or the month's first Sunday. API reads only; an API error runs the campaign.
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          FUZZED: '^crates/zakura-(header-chain|chain|state|network)/|^qa/fuzz/header-chain/|^[.]github/workflows/header-fuzz'
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ] && [ "$(date -u +%-d)" -gt 7 ]; then
+            old=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$GITHUB_SHA&until=$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)&per_page=1" -q '.[0].sha')
+            # 300 files is the API's limit: such a change counts.
+            n=$(gh api "repos/$GITHUB_REPOSITORY/compare/$old...$GITHUB_SHA" -q "if (.files | length) >= 300 then 300 else
+              [.files[].filename | select(test(\"$FUZZED\"))] | length end") || n=1
+            if [ "$n" = 0 ]; then echo "fuzzed crates unchanged for eight days"; run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   fuzz:
+    needs: due
     name: ${{ matrix.target }}
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: needs.due.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
