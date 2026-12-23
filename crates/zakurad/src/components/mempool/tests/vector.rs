@@ -1971,14 +1971,14 @@ async fn mempool_expiry_follows_block_growth() -> Result<(), Report> {
     // expiry 1 and not 2.
     let expiry = Height(if cfg!(feature = "ycash") { 1 } else { 2 });
     let later_expiry = expiry.next().expect("a valid height");
-    // The fixtures are not standard on Ycash Mainnet; Regtest's storage does not ask.
+    // Ycash refuses fixtures this close to their expiry and, on Mainnet, of this form. They are
+    // stored without a tip in a storage without a network: admission asks for both, removal by
+    // expiry, which this test is about, for neither.
     #[cfg(feature = "ycash")]
     {
-        *mempool.storage() = mempool::storage::Storage::new_for_network(
-            &mempool::Config::default(),
-            &Network::new_regtest(Default::default()),
-        );
+        *mempool.storage() = mempool::storage::Storage::new(&mempool::Config::default());
     }
+    let insert_tip = (!cfg!(feature = "ycash")).then_some(Height(1));
     let parent = expiry_fixture_transaction(1, expiry, None);
     let outpoint = OutPoint::from_usize(parent.transaction.id().mined_id(), 0);
     let child = expiry_fixture_transaction(2, later_expiry, Some(outpoint));
@@ -1986,18 +1986,14 @@ async fn mempool_expiry_follows_block_growth() -> Result<(), Report> {
     let no_expiry = expiry_fixture_transaction(4, Height(0), None);
     let expired = HashSet::from([parent.transaction.id(), child.transaction.id()]);
     let survivors = HashSet::from([later.transaction.id(), no_expiry.transaction.id()]);
+    mempool.storage().insert(parent, Vec::new(), insert_tip)?;
     mempool
         .storage()
-        .insert(parent, Vec::new(), Some(Height(1)))?;
+        .insert(child, vec![outpoint], insert_tip)?;
+    mempool.storage().insert(later, Vec::new(), insert_tip)?;
     mempool
         .storage()
-        .insert(child, vec![outpoint], Some(Height(1)))?;
-    mempool
-        .storage()
-        .insert(later, Vec::new(), Some(Height(1)))?;
-    mempool
-        .storage()
-        .insert(no_expiry, Vec::new(), Some(Height(1)))?;
+        .insert(no_expiry, Vec::new(), insert_tip)?;
     let ActiveState::Enabled {
         pending_gossip_tx_ids,
         ..
