@@ -24,7 +24,17 @@
 //! Rows that may legitimately differ between two nodes at one height are listed in
 //! [`MAY_DIFFER`], with the reason. They are left out of the family's digest and get lines of
 //! their own (`may-differ`), and a comparison reports them; they are never dropped in silence.
-//! The two states must have the same finalized height (`state.debug_stop_at_height`).
+//! Only the value of such a row is excused: if one state lacks the row, the states differ.
+//! The two states must have the same finalized height (`state.debug_stop_at_height`). Compare
+//! states that were synced to that height; `rollback-state` leaves rows a sync does not write.
+//!
+//! # What is not compared
+//!
+//! - Blocks that are not finalized. The node keeps them outside the database, in
+//!   `<cache_dir>/non_finalized_state`, and this tool does not look there.
+//! - The node's own small files in the database directory, such as the format version, the
+//!   post-quantum coinbase heights and the record of a refused reorganisation. Their content is
+//!   printed (`file`), and a comparison says whether it differs, but the result does not count it.
 //!
 //! # What it does to the directory
 //!
@@ -66,8 +76,7 @@ const BALANCE_MERGE_OPERATOR: &str = "fetch_add_balance_and_received";
 const NAMED_ROWS: u64 = 3;
 
 /// The rows that may differ between two correct nodes at one finalized height: `(family, key,
-/// reason)`. Every other row must be equal. The format version, which is a file and not a row, may
-/// differ too and is printed the same way.
+/// reason)`. Every other row must be equal, and these must exist in both states or in neither.
 ///
 /// The list is short on purpose. These were considered and are compared like every coin:
 ///
@@ -79,9 +88,10 @@ const NAMED_ROWS: u64 = 3;
 ///   headers, but the network stack that fills them is off on Ycash, so they must stay empty.
 /// - `yed_undo`: node-local, but it follows from the last 4,096 blocks.
 ///
-/// So a state after an offline rollback is not always equal to one that stopped at that height:
-/// `rollback-state` leaves the `ycash_transparent_pools` rows above the new tip until new blocks
-/// replace them, and the oldest `yed_undo` rows are gone. The tool shows both as differences.
+/// A state after an offline rollback is not always equal to one that was synced to that height, so
+/// compare synced states only: `rollback-state` leaves the `ycash_transparent_pools` rows above
+/// the new tip until new blocks replace them, and the oldest `yed_undo` rows are gone. The tool
+/// shows both as differences.
 const MAY_DIFFER: &[(&str, &[u8], &str)] = &[(
     "yed_rules",
     b"R",
@@ -144,9 +154,9 @@ struct FamilyDigest {
 /// Everything a report says about one state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Report {
-    /// The content of the format version file, which is not a row. It may differ.
-    version: String,
-    /// The finalized tip, `<height> <hash>`, or `none`.
+    /// The files in the directory that are not RocksDB's, by name, with their content.
+    files: BTreeMap<String, String>,
+    /// The finalized tip, `<height> <hash>`.
     tip: String,
     families: BTreeMap<String, FamilyDigest>,
 }
@@ -265,13 +275,40 @@ fn listing(path: &Path) -> Result<BTreeMap<PathBuf, u64>, String> {
     read().map_err(|error| format!("cannot list {}: {error}", path.display()))
 }
 
+/// The files in a database directory that RocksDB did not write, with their content on one line.
+fn node_files(listing: &BTreeMap<PathBuf, u64>) -> Result<BTreeMap<String, String>, String> {
+    let mut files = BTreeMap::new();
+    for path in listing.keys() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let of_rocksdb = ["CURRENT", "IDENTITY", "LOCK", "LOG"].contains(&&*name)
+            || ["LOG.old.", "MANIFEST-", "OPTIONS-"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+            || [".sst", ".log", ".blob", ".dbtmp"]
+                .iter()
+                .any(|suffix| name.ends_with(suffix));
+        if of_rocksdb || !path.is_file() {
+            continue;
+        }
+        let content = fs::read(path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
+            .escape_ascii()
+            .to_string();
+        files.insert(
+            name.escape_default().to_string().replace(' ', "\\x20"),
+            content,
+        );
+    }
+    Ok(files)
+}
+
 /// A stopped state, opened read-only.
 struct State {
     path: PathBuf,
     before: BTreeMap<PathBuf, u64>,
     families: BTreeSet<String>,
     db: DB,
-    tip: Option<(u64, String)>,
+    tip: (u64, String),
 }
 
 impl State {
@@ -314,9 +351,11 @@ impl State {
             before,
             families,
             db,
-            tip: None,
+            tip: Default::default(),
         };
-        state.tip = state.read_tip()?;
+        state.tip = state
+            .read_tip()?
+            .ok_or_else(|| format!("{} has no finalized tip: it holds no block", path.display()))?;
         Ok(state)
     }
 
@@ -413,21 +452,12 @@ impl State {
             Ok::<_, String>(())
         })?;
 
-        // The format version is a file, not a row. Old directories may not have it.
-        let version = fs::read_to_string(self.path.join("version"))
-            .map(|text| text.split_whitespace().collect::<Vec<_>>().join("_"))
-            .unwrap_or_else(|_| "none".to_string());
-
+        let files = node_files(&self.before)?;
         self.refuse_if_changed()?;
 
         Ok(Report {
-            version,
-            tip: self
-                .tip
-                .as_ref()
-                .map_or("none".to_string(), |(height, hash)| {
-                    format!("{height} {hash}")
-                }),
+            files,
+            tip: format!("{} {}", self.tip.0, self.tip.1),
             families,
         })
     }
@@ -446,10 +476,10 @@ impl State {
 
 impl Report {
     fn render(&self) -> String {
-        let mut out = format!(
-            "{REPORT_HEADER}\nformat-version {}\ntip {}\n",
-            self.version, self.tip
-        );
+        let mut out = format!("{REPORT_HEADER}\ntip {}\n", self.tip);
+        for (name, content) in &self.files {
+            out += &format!("file {name} {content}\n");
+        }
         for (name, family) in &self.families {
             out += &format!("family {name} {}\n", render_rows(&family.strict));
         }
@@ -483,7 +513,7 @@ impl Report {
         if lines.next() != Some(REPORT_HEADER) {
             return Err(format!("its first line is not \"{REPORT_HEADER}\""));
         }
-        let mut version = None;
+        let mut files = BTreeMap::new();
         let mut tip = None;
         let mut combined = None;
         let mut families: BTreeMap<String, FamilyDigest> = BTreeMap::new();
@@ -493,7 +523,10 @@ impl Report {
             let (kind, rest) = line.split_once(' ').ok_or_else(malformed)?;
             let words: Vec<&str> = rest.split(' ').collect();
             match kind {
-                "format-version" => version = Some(rest.to_string()),
+                "file" => {
+                    let (name, content) = rest.split_once(' ').ok_or_else(malformed)?;
+                    files.insert(name.to_string(), content.to_string());
+                }
                 "tip" => tip = Some(rest.to_string()),
                 "all-families" => combined = Some(rest.to_string()),
                 "family" => {
@@ -520,8 +553,10 @@ impl Report {
         }
 
         let report = Self {
-            version: version.ok_or("it has no format-version line")?,
-            tip: tip.ok_or("it has no tip line")?,
+            files,
+            tip: tip
+                .filter(|tip| tip_height(tip).is_some())
+                .ok_or("it has no finalized tip")?,
             families,
         };
         // Also the mark of a complete report: it is the last line.
@@ -557,10 +592,14 @@ fn reason(family: &str, label: &str) -> &'static str {
         )
 }
 
+/// The height in a report's tip.
+fn tip_height(tip: &str) -> Option<u64> {
+    tip.split(' ').next()?.parse().ok()
+}
+
 /// Compares two reports. Returns the text, and the families whose rows must be equal and are not.
 fn compare(a: &Report, b: &Report) -> Result<(String, Vec<String>), String> {
-    let height = |report: &Report| report.tip.split(' ').next().map(str::to_string);
-    if height(a) != height(b) {
+    if tip_height(&a.tip) != tip_height(&b.tip) {
         return Err(format!(
             "the states have different finalized tips, {} and {}. Stop both nodes at one height \
              (state.debug_stop_at_height)",
@@ -598,17 +637,14 @@ fn compare(a: &Report, b: &Report) -> Result<(String, Vec<String>), String> {
     }
 
     // Kept apart from the families above, and always printed.
-    out += &format!(
-        "may-differ format version file: {}: A {}, B {}
-",
-        if a.version == b.version {
-            "same"
-        } else {
-            "differs"
-        },
-        a.version,
-        b.version
-    );
+    let files: BTreeSet<&String> = a.files.keys().chain(b.files.keys()).collect();
+    for name in files {
+        let [a, b] = [a, b].map(|report| report.files.get(name).map_or("(no such file)", |c| c));
+        out += &format!(
+            "file       {name}: {}, not counted: A {a}, B {b}\n",
+            if a == b { "same" } else { "differs" }
+        );
+    }
     for name in &names {
         let a = a.families.get(*name).unwrap_or(&empty);
         let b = b.families.get(*name).unwrap_or(&empty);
@@ -621,7 +657,17 @@ fn compare(a: &Report, b: &Report) -> Result<(String, Vec<String>), String> {
                     .unwrap_or_else(|| RowHasher::new().finish())
             };
             let (a, b) = (rows(a), rows(b));
-            let verdict = if a == b { "same" } else { "differs" };
+            let verdict = if a == b {
+                "same"
+            } else if a.rows == b.rows {
+                "differs"
+            } else {
+                // The reason excuses another value, not a missing row.
+                if !different.contains(*name) {
+                    different.push(name.to_string());
+                }
+                "DIFFERENT, one state lacks the row"
+            };
             out += &format!(
                 "may-differ {name} {label}: {verdict}: A {}, B {}: {}\n",
                 render_rows(&a),
@@ -658,7 +704,8 @@ fn differing_rows(a: &State, b: &State, family: &str) -> Result<String, String> 
         let in_a = in_a.filter(|_| has[0]).map(|(_, value)| value);
         let in_b = in_b.filter(|_| has[1]).map(|(_, value)| value);
 
-        if in_a != in_b && !may_differ.contains(&&key[..]) {
+        let excused = has == [true, true] && may_differ.contains(&&key[..]);
+        if in_a != in_b && !excused {
             let what = match has {
                 [true, true] => {
                     changed += 1;
@@ -730,7 +777,10 @@ impl Side {
 
 const USAGE: &str = "usage: state_digest [--jobs N] STATE [STATE]
 STATE: a stopped node's database directory, <cache_dir>/state/v<format>/<network>,
-or a file with a report this tool printed";
+or a file with a report this tool printed.
+Compare states synced to one height, not one that rollback-state made: it leaves rows of
+ycash_transparent_pools above the new tip until new blocks replace them.
+Not compared: blocks that are not finalized; the node's own files are printed, not counted.";
 
 /// Runs the tool. Returns true if there is nothing to compare or the states are equal.
 fn run(args: impl IntoIterator<Item = String>, out: &mut impl io::Write) -> Result<bool, String> {
@@ -762,6 +812,14 @@ fn run(args: impl IntoIterator<Item = String>, out: &mut impl io::Write) -> Resu
             Ok(true)
         }
         [path_a, path_b] => {
+            let real = |path: &PathBuf| fs::canonicalize(path).ok();
+            if real(path_a).is_some() && real(path_a) == real(path_b) {
+                return Err(format!(
+                    "{} and {} are the same",
+                    path_a.display(),
+                    path_b.display()
+                ));
+            }
             let a = Side::load(path_a, jobs)?;
             let b = Side::load(path_b, jobs)?;
             print(&format!(
@@ -774,7 +832,7 @@ fn run(args: impl IntoIterator<Item = String>, out: &mut impl io::Write) -> Resu
             let (text, different) = compare(&a.report, &b.report)?;
             print(&text)?;
             if different.is_empty() {
-                print("result: EQUAL, except for rows printed as \"may-differ\"\n")?;
+                print("result: EQUAL, except for what is printed as \"may-differ\" or \"file\"\n")?;
                 return Ok(true);
             }
             if let (Some(a), Some(b)) = (&a.state, &b.state) {
@@ -869,6 +927,68 @@ mod tests {
         let args = paths.iter().map(|path| path.display().to_string());
         let result = run(args, &mut out);
         (result, String::from_utf8(out).expect("reports are UTF-8"))
+    }
+
+    #[test]
+    fn states_without_a_tip_are_refused() {
+        let (a, b) = (new_state(), new_state());
+        for dir in [&a, &b] {
+            change(dir, |db| {
+                let handle = db.cf_handle(TIP_FAMILY).expect("the family exists");
+                db.delete_cf(&handle, [0, 0, 7])
+                    .expect("the row is deleted");
+            });
+        }
+        let error = run_on(&[a.path(), b.path()]).0.expect_err("no tip");
+        assert!(error.contains("no finalized tip"), "{error}");
+
+        let report = Report {
+            files: BTreeMap::new(),
+            tip: "none".to_string(),
+            families: BTreeMap::new(),
+        };
+        assert!(Report::parse(&report.render()).is_err());
+    }
+
+    #[test]
+    fn one_state_given_twice_is_refused() {
+        let a = new_state();
+        let again = a.path().join(".");
+        let error = run_on(&[a.path(), &again]).0.expect_err("the same state");
+        assert!(error.contains("are the same"), "{error}");
+    }
+
+    #[test]
+    fn a_missing_row_is_never_excused() {
+        let (a, b) = (new_state(), new_state());
+        change(&b, |db| {
+            let handle = db.cf_handle("yed_rules").expect("the family exists");
+            db.delete_cf(&handle, b"R").expect("the row is deleted");
+        });
+        for paths in [[a.path(), b.path()], [b.path(), a.path()]] {
+            let (result, text) = run_on(&paths);
+            assert_eq!(result, Ok(false), "{text}");
+            assert_eq!(last_line(&text), "result: DIFFERENT in yed_rules");
+            assert!(text.contains("key 52"), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_nodes_files_are_printed_and_not_counted() {
+        let (a, b) = (new_state(), new_state());
+        fs::write(a.path().join("version"), "30.8.0\n").expect("the file is written");
+        fs::write(b.path().join("version"), "30.8.0\n").expect("the file is written");
+        let name = "ycash-pq-coinbase-heights";
+        fs::write(a.path().join(name), "16 40 none\n").expect("the file is written");
+        let (result, text) = run_on(&[a.path(), b.path()]);
+        assert_eq!(result, Ok(true), "{text}");
+        assert!(text.contains("file       version: same"), "{text}");
+        let line = format!("{name}: differs, not counted: A 16 40 none\\n, B (no such file)");
+        assert!(text.contains(&line), "{text}");
+        assert!(
+            !text.contains("CURRENT") && !text.contains(".log"),
+            "{text}"
+        );
     }
 
     fn last_line(text: &str) -> &str {
