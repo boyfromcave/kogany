@@ -900,6 +900,16 @@ where
             ReadResponse::YugenMempoolTrial(trial) => trial,
             _ => return Err(refusal("yugen-state-unavailable")),
         };
+        // ycashd's order: the activation, the expiry (`ContextualCheckTransaction`), then
+        // `PreCheckMempoolTx`. So an expired transaction is `anchor-window` whatever else it fails.
+        if trial.outcome != YugenTrialOutcome::NotYugen
+            && trial
+                .tip
+                .and_then(|(tip, _)| tip.next().ok())
+                .is_some_and(|next| expired(tx.expiry_height(), next))
+        {
+            return Err(refusal("tx-overwinter-expired"));
+        }
         let leaf_anchor = match &trial.outcome {
             YugenTrialOutcome::NotYugen => return Err(refusal("bad-yugen-tx-before-activation")),
             YugenTrialOutcome::PreCheck(reason) => return Err(refusal(reason)),
@@ -923,9 +933,6 @@ where
             let next = tip_height
                 .next()
                 .map_err(|_| refusal("yugen-state-unavailable"))?;
-            if expired(tx.expiry_height(), next) {
-                return Err(refusal("tx-overwinter-expired"));
-            }
             if expiring_soon(tx.expiry_height(), next) {
                 return Err(refusal("tx-expiring-soon"));
             }
@@ -1531,6 +1538,47 @@ mod tests {
             .await
             .expect_err("busy");
         assert_eq!((e.code(), e.message()), (-25, "busy"));
+    }
+
+    /// A transaction with two faults gets ycashd's first one: the activation, then the expiry
+    /// (`ContextualCheckTransaction`), then the anchor and the nullifiers (`PreCheckMempoolTx`).
+    /// The trial's tip is 40, so the next block is 41.
+    #[tokio::test]
+    async fn an_expired_transaction_is_refused_before_its_anchor_and_nullifiers() {
+        use zakura_chain::serialization::ZcashSerialize;
+        use zakura_state::yugen::YugenTrialOutcome;
+        let _serial = SLOTS.lock().await;
+        let expiring_at = |height| {
+            let mut tx = decode_tx(&leaf_hex()).expect("decodes");
+            *tx.expiry_height_mut() = Height(height);
+            hex::encode(tx.zcash_serialize_to_vec().expect("serializes"))
+        };
+        let spent = YugenTrialOutcome::PreCheck("bad-yugen-nullifier-spent");
+        let anchor = YugenTrialOutcome::PreCheck("bad-yugen-anchor");
+        let expired = "anchor-window: tx-overwinter-expired";
+        for (outcome, expiry, message) in [
+            (spent.clone(), 40, expired),
+            (anchor.clone(), 40, expired),
+            (spent, 41, "spent: bad-yugen-nullifier-spent"),
+            (anchor, 41, "anchor-window: bad-yugen-anchor"),
+            (
+                YugenTrialOutcome::NotYugen,
+                40,
+                "not-active: bad-yugen-tx-before-activation",
+            ),
+        ] {
+            let e = trial_rpc(outcome.clone())
+                .yugen_checktransfer(
+                    json!({"tx": expiring_at(expiry), "route": "leaf", "checks": "cheap"}),
+                )
+                .await
+                .expect_err("refused");
+            assert_eq!(
+                (e.code(), e.message()),
+                (-26, message),
+                "{outcome:?} {expiry}"
+            );
+        }
     }
 
     /// Real proofs reached: with the trial passing on an anchor, "all" and "proofs" both run
