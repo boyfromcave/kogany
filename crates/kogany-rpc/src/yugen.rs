@@ -32,6 +32,7 @@ use zakura_chain::{
     serialization::ZcashDeserialize,
     transaction::{self, Transaction},
 };
+use zakura_node_services::block_memory::BlockHandle;
 use zakura_rpc::server::{
     error::LegacyCode,
     jsonrpc::{ErrorObject, RpcResult},
@@ -183,7 +184,7 @@ fn display(bytes: [u8; 32]) -> String {
 }
 
 /// The best-chain block at `height`.
-async fn block_at<Tip>(rpc: &YugenRpcImpl<Tip>, height: Height) -> RpcResult<Arc<block::Block>>
+async fn block_at<Tip>(rpc: &YugenRpcImpl<Tip>, height: Height) -> RpcResult<BlockHandle>
 where
     Tip: ChainTip + Clone + Send + Sync + 'static,
 {
@@ -203,7 +204,7 @@ type AppliedTransfer = (transaction::Hash, Vec<u8>);
 /// lists them.
 fn block_data(
     network: &Network,
-    block: &block::Block,
+    block: &block::BlockRef,
     height: Height,
     record: &kogany_yugen::state::BlockRecord,
 ) -> (Vec<AppliedTransfer>, Vec<Value>) {
@@ -214,7 +215,7 @@ fn block_data(
         .branch_id_on(network)
         .map(u32::from)
         .unwrap_or_default();
-    for tx in &block.transactions {
+    for tx in block.transactions() {
         let Some(field) = tx.yugen() else { continue };
         let txid = tx.hash();
         if !field.is_bundle() {
@@ -263,7 +264,7 @@ fn block_data(
                 .unwrap_or_default()
         };
         let held = block
-            .yugen_proofs
+            .yugen_proofs()
             .entries
             .iter()
             .find(|e| e.txid == txid)

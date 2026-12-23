@@ -255,7 +255,7 @@ pub(crate) fn trial_over(
         coins,
         pool_tip.as_ref(),
         parent_root,
-        std::slice::from_ref(tx),
+        std::iter::once(tx.as_ref()),
         height,
         // A trial's own block: no anchor reads its record (ycash6 `Trial`, review M-4).
         block::Hash([0; 32]),
@@ -610,7 +610,7 @@ pub(crate) fn template_trial_over(
         coins,
         pool_tip,
         parent_root,
-        transactions,
+        transactions.iter().map(Arc::as_ref),
         height,
         block::Hash([0; 32]),
         &txids,
@@ -881,7 +881,7 @@ fn node_faults() -> std::sync::MutexGuard<'static, NodeFaults> {
 /// What identifies a block body for the fault count: the block hash and every byte of the
 /// block no hash covers, its proof sidecar and its leaves' proofs. Two deliveries of one block
 /// hash with other proof bytes are two bodies: a failure of one never counts against the other.
-pub fn yugen_body_key(hash: block::Hash, block: &zakura_chain::block::Block) -> [u8; 32] {
+pub fn yugen_body_key(hash: block::Hash, block: &zakura_chain::block::BlockRef) -> [u8; 32] {
     use std::io::Write;
     use zakura_chain::serialization::ZcashSerialize;
     let mut w = zakura_chain::serialization::sha256d::Writer::default();
@@ -894,10 +894,10 @@ pub fn yugen_body_key(hash: block::Hash, block: &zakura_chain::block::Block) -> 
     };
     put(&hash.0);
     put(&block
-        .yugen_proofs
+        .yugen_proofs()
         .zcash_serialize_to_vec()
         .expect("serializing to a vector never fails"));
-    for field in block.transactions.iter().filter_map(|tx| tx.yugen()) {
+    for field in block.transactions().filter_map(|tx| tx.yugen()) {
         put(&field.proof_a);
         put(&field.proof_b);
     }

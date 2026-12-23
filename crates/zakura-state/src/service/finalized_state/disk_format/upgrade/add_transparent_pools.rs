@@ -205,7 +205,7 @@ type LoadedBlock = Option<(
 
 /// Loads the block at `height` and the outputs its inputs spend from the transaction store.
 fn load_block(db: &ZakuraDb, height: Height) -> LoadedBlock {
-    let block = db.block(HashOrHeight::Height(height))?;
+    let block = db.stored_block(HashOrHeight::Height(height))?;
     let mut spent = HashMap::new();
     for outpoint in block
         .transactions
@@ -213,7 +213,7 @@ fn load_block(db: &ZakuraDb, height: Height) -> LoadedBlock {
         .flat_map(|transaction| transaction.inputs())
         .filter_map(|input| input.outpoint())
     {
-        let (transaction, _height, _time) = db.transaction(outpoint.hash)?;
+        let (transaction, _height, _time) = db.stored_transaction(outpoint.hash)?;
         // Outpoint indexes are 32 bits wide, and `usize` is at least that wide here.
         let output = transaction.outputs().get(outpoint.index as usize)?;
         spent.insert(outpoint, output.clone());

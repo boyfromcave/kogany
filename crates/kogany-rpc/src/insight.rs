@@ -97,7 +97,7 @@ impl InsightRpcImpl {
     async fn transaction(
         &self,
         hash: zakura_chain::transaction::Hash,
-    ) -> RpcResult<Option<std::sync::Arc<zakura_chain::transaction::Transaction>>> {
+    ) -> RpcResult<Option<zakura_node_services::block_memory::TransactionHandle>> {
         match self.read(ReadRequest::Transaction(hash)).await? {
             ReadResponse::Transaction(tx) => Ok(tx.map(|m| m.tx)),
             _ => Err(ErrorObject::new(-32603, "unexpected transaction response")),

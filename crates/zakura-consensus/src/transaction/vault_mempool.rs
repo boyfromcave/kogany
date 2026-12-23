@@ -23,7 +23,7 @@
 //! transaction after the tip grows (`zakurad` `mempool::tip_recheck`, ycashd's
 //! `RemoveInvalidVaultSpends` and `RecheckMempool` in `ConnectTip`).
 
-use std::sync::Arc;
+use std::{ops::Deref, sync::Arc};
 
 use kogany_vault::{
     act::{decode_act, is_act_output, ActError},
@@ -176,10 +176,10 @@ fn previous_epoch(network: &Network, height: Height) -> Option<NetworkUpgrade> {
 ///   (ycashd `non-mandatory-script-verify-flag`, DoS 0).
 /// - It fails the consensus flags too: `Ok`, and the verifier's own script check refuses the
 ///   transaction as ycashd's `ContextualCheckInputs` does.
-pub fn check_template_input(
+pub fn check_template_input<T: Deref<Target = Transaction> + Clone>(
     network: &Network,
-    tx: &Arc<Transaction>,
-    cached: &CachedFfiTransaction,
+    tx: &T,
+    cached: &CachedFfiTransaction<T>,
     height: Height,
     state: &VaultStateSnapshot,
 ) -> Result<(), TransactionError> {
@@ -266,10 +266,10 @@ pub fn check_template_input(
 /// Before that, as ycashd's `ContextualCheckInputs` does (`main.cpp:3060-3075`), the failing
 /// input is retried under the previous epoch's consensus branch ID: if it passes there the
 /// failure is [`TransactionError::OldConsensusBranchId`] (S5 `vault_primitive`).
-pub fn non_mandatory_script_failure(
+pub fn non_mandatory_script_failure<T: Deref<Target = Transaction> + Clone>(
     network: &Network,
-    tx: &Arc<Transaction>,
-    cached: &CachedFfiTransaction,
+    tx: &T,
+    cached: &CachedFfiTransaction<T>,
     height: Height,
     state: Option<VaultStateSnapshot>,
 ) -> Option<TransactionError> {

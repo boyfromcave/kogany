@@ -36,6 +36,9 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use zakura_node_services::block_memory::{is_read_capacity_refusal, TransactionHandle};
+#[cfg(feature = "ycash")]
+use zakura_node_services::block_memory::{BlockHandle, HeaderHandle};
 
 use async_trait::async_trait;
 use chrono::Utc;
@@ -80,6 +83,7 @@ use zakura_chain::{
 use zakura_consensus::{
     funding_stream_address, router::service_trait::BlockVerifierService, RouterError,
 };
+use zakura_jsonl_trace::JsonlEventEmitter;
 use zakura_network::{address_book_peers::AddressBookPeers, types::PeerServices, PeerSocketAddr};
 use zakura_node_services::mempool::{self, CreatedOrSpent, MempoolService};
 use zakura_node_services::task::spawn_erased;
@@ -129,8 +133,9 @@ use types::{
             ZCASHD_FUNDING_STREAM_ORDER,
         },
         proposal::proposal_block_from_template,
+        trace::{next_request_id, BuildTimes, MiningTemplateTrace, WaitReason},
         BlockTemplateResponse, BlockTemplateTimeSource, GetBlockTemplateHandler,
-        GetBlockTemplateParameters, GetBlockTemplateResponse,
+        GetBlockTemplateParameters, GetBlockTemplateResponse, TemplateBuildWork,
     },
     get_blockchain_info::{GetBlockchainInfoBalance, YugenValuePool},
     get_mempool_info::GetMempoolInfoResponse,
@@ -141,7 +146,7 @@ use types::{
     network_info::{GetNetworkInfoResponse, NetworkInfo},
     peer_info::PeerInfo,
     submit_block::{
-        MinedBlockEvent, MinedBlockSubmission, PendingBlockRegistry, SubmitBlockErrorResponse,
+        EarlyMinedBlock, MinedBlockSubmission, PendingBlockRegistry, SubmitBlockErrorResponse,
         SubmitBlockParameters, SubmitBlockResponse, SubmitSolutionErrorResponse,
         SubmitSolutionParameters, SubmitSolutionResponse,
     },
@@ -188,7 +193,7 @@ pub(crate) enum RpcAccess {
     /// Available on restricted unauthenticated Mainnet and Testnet RPC listeners.
     Unauthenticated,
 
-    /// Available only on authenticated listeners, except on Regtest.
+    /// Available on authenticated listeners, on Regtest, or by explicit opt-in.
     Admin,
 
     /// A Regtest control method retained on the full RPC surface.
@@ -201,6 +206,9 @@ pub(crate) enum RpcSurface {
     /// The explicitly classified unauthenticated compatibility method set.
     Restricted,
 
+    /// Compatibility and administrative methods, excluding test controls.
+    WithAdmin,
+
     /// Every registered method.
     Full,
 }
@@ -210,6 +218,10 @@ impl RpcSurface {
     pub(crate) fn exposes(self, method_name: &str) -> bool {
         match self {
             Self::Restricted => rpc_method_access(method_name) == Some(RpcAccess::Unauthenticated),
+            Self::WithAdmin => matches!(
+                rpc_method_access(method_name),
+                Some(RpcAccess::Unauthenticated | RpcAccess::Admin)
+            ),
             Self::Full => true,
         }
     }
@@ -890,8 +902,8 @@ pub trait RpcServer {
 
     /// Returns the recommended standard fee per logical action, in zatoshis.
     ///
-    /// Currently returns Zakura's ZIP 317 marginal fee (`zip317::MARGINAL_FEE`), with `version` 0.
-    /// On Ycash it is ycashd's marginal fee, 500 zatoshis.
+    /// Returns at least 1,000 zatoshis per action, with `version` 0.
+    /// Uses Zakura's ZIP 317 marginal fee when it exceeds this floor.
     /// A dynamic estimate can replace this value without changing the parameters or
     /// result shape.
     ///
@@ -1098,6 +1110,9 @@ where
     /// The estimated last height this release supports, if enforced.
     end_of_support_height: Option<Height>,
 
+    /// The services this node sends in its legacy P2P handshake, reported by `getnetworkinfo`.
+    local_services: PeerServices,
+
     // Services
     //
     /// A handle to the mempool service.
@@ -1184,7 +1199,7 @@ where
     let parent = block.header.previous_block_hash;
     let block = Arc::new(block);
     let request = zakura_consensus::Request::Prepare {
-        block: block.clone(),
+        block: block.clone().into(),
         source: zakura_consensus::PreparedCandidateSource::ServerTemplate,
     };
 
@@ -1411,6 +1426,7 @@ where
             .field("user_agent", &self.user_agent)
             .field("network", &self.network)
             .field("debug_force_finished_sync", &self.debug_force_finished_sync)
+            .field("local_services", &self.local_services)
             .field("getblocktemplate", &self.gbt)
             .finish()
     }
@@ -1538,7 +1554,10 @@ where
                 .await
             {
                 for unmined in found {
-                    parents.insert(unmined.id().mined_id(), Some(unmined.transaction().clone()));
+                    parents.insert(
+                        unmined.id().mined_id(),
+                        Some(unmined.transaction().clone().into()),
+                    );
                 }
             }
         }
@@ -1569,7 +1588,7 @@ where
         tx: &Transaction,
         height: Option<Height>,
         best: bool,
-        block: Option<&block::Block>,
+        block: Option<&block::BlockRef>,
     ) -> Option<serde_json::Value> {
         use types::ycash_yugen::{yugen_object, YugenContext};
         let field = tx.yugen()?;
@@ -1643,7 +1662,7 @@ where
         let block = block.or(read_block.as_deref());
         ctx.proofs = block
             .and_then(|b| {
-                b.yugen_proofs
+                b.yugen_proofs()
                     .entries
                     .iter()
                     .find(|e| e.txid == txid)
@@ -1745,7 +1764,7 @@ where
         latest_chain_tip: Tip,
         address_book: AddressBook,
         last_warn_error_log_rx: LoggedLastEvent,
-        mined_block_sender: Option<mpsc::UnboundedSender<MinedBlockEvent>>,
+        mined_block_sender: Option<mpsc::UnboundedSender<EarlyMinedBlock>>,
     ) -> (Self, JoinHandle<()>)
     where
         VersionString: ToString + Clone + Send + 'static,
@@ -1776,6 +1795,7 @@ where
             debug_force_finished_sync,
             rpc_surface: RpcSurface::Full,
             end_of_support_height: None,
+            local_services: PeerServices::NODE_NETWORK,
             mempool: mempool.clone(),
             state: state.clone(),
             read_state: read_state.clone(),
@@ -1847,7 +1867,10 @@ where
         }
     }
 
-    /// Builds proofs on the blocking pool and maps construction or worker failures to RPC errors.
+    /// Builds a template, on the blocking pool when it needs a proof, and maps construction or
+    /// worker failures to RPC errors.
+    ///
+    /// Also returns how long the build waited to start and how long it ran.
     #[allow(clippy::too_many_arguments)]
     async fn build_mining_template(
         &self,
@@ -1857,7 +1880,7 @@ where
         long_poll_id: types::long_poll::LongPollId,
         mempool_txs: Vec<types::get_block_template::zip317::SelectedMempoolTx>,
         submit_old: Option<bool>,
-    ) -> Result<BlockTemplateResponse> {
+    ) -> Result<(BlockTemplateResponse, BuildTimes)> {
         self.build_mining_template_with_yugen_run(
             precomputed_coinbase,
             miner_params,
@@ -1883,10 +1906,11 @@ where
         submit_old: Option<bool>,
         yugen_run: Vec<(Vec<u8>, u64)>,
         yugen_withheld: Vec<(zakura_chain::transaction::Hash, u64)>,
-    ) -> Result<BlockTemplateResponse> {
+    ) -> Result<(BlockTemplateResponse, BuildTimes)> {
         // An empty template with a completed coinbase has no proof work to queue.
         if precomputed_coinbase.is_some() && mempool_txs.is_empty() {
-            return BlockTemplateResponse::new_internal(
+            let started = std::time::Instant::now();
+            let template = BlockTemplateResponse::new_internal(
                 &self.network,
                 precomputed_coinbase,
                 miner_params,
@@ -1895,15 +1919,31 @@ where
                 mempool_txs,
                 submit_old,
             )
-            .map_misc_error();
+            .map_misc_error()?;
+            let times = BuildTimes {
+                wait: Duration::ZERO,
+                run: started.elapsed(),
+            };
+            return Ok((template, times));
         }
 
+        let work = match (&precomputed_coinbase, chain_info.tip_height.next()) {
+            (None, Ok(height)) => {
+                TemplateBuildWork::for_coinbase(&self.network, height, miner_params)
+            }
+            // A coinbase that is already built leaves no proof to create, and neither does a
+            // parent with no next height, which the build rejects.
+            _ => TemplateBuildWork::ProofFree,
+        };
         let network = self.network.clone();
         let miner_params = miner_params.clone();
         let chain_info = chain_info.clone();
-        self.gbt
-            .run_template_build(move || {
-                BlockTemplateResponse::new_internal_with_yugen_run(
+        let requested = std::time::Instant::now();
+        let (template, times) = self
+            .gbt
+            .run_template_build(work, move || {
+                let started = std::time::Instant::now();
+                let template = BlockTemplateResponse::new_internal_with_yugen_run(
                     &network,
                     precomputed_coinbase,
                     &miner_params,
@@ -1913,10 +1953,15 @@ where
                     submit_old,
                     &yugen_run,
                     &yugen_withheld,
-                )
+                );
+                let times = BuildTimes {
+                    wait: started.saturating_duration_since(requested),
+                    run: started.elapsed(),
+                };
+                (template, times)
             })
-            .await?
-            .map_misc_error()
+            .await?;
+        Ok((template.map_misc_error()?, times))
     }
 
     /// Points the rejection state at `tip_hash` and returns it, unless the chain moved on.
@@ -2001,6 +2046,78 @@ where
             .await
     }
 
+    /// Ycash, the PQ coinbase rule: no template for a miner address its coinbase may not pay at
+    /// the next height, with ycashd's text (`CreateNewBlock`, RPC_MISC_ERROR).
+    #[cfg(feature = "ycash")]
+    fn check_pq_miner_address(
+        &self,
+        chain_info: &zakura_state::GetBlockTemplateChainInfo,
+        miner_params: &types::get_block_template::MinerParams,
+    ) -> Result<()> {
+        let height = chain_info.tip_height.next().map_misc_error()?;
+        match types::transaction::pq_miner_address_refusal(&self.network, height, miner_params) {
+            Some(refusal) => Err(ErrorObject::new(
+                server::error::LegacyCode::Misc,
+                format!("{}{refusal}", types::transaction::PQ_COINBASE_MINER_ADDRESS),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Builds the coinbase-only template a long poll returns once it sees a new tip.
+    ///
+    /// Miners want work on the new tip before the mempool has caught up with it, so this
+    /// template has no mempool transactions and an ID that names none. The client's next long
+    /// poll then returns the full template as soon as the mempool has any. Returns `Ok(None)`
+    /// when the template was superseded, like [`Self::finish_mining_template`].
+    ///
+    /// Traces the returned template under `request_id`.
+    async fn new_tip_template(
+        &self,
+        request_id: u64,
+        precomputed_coinbase: Option<TransactionTemplate<zakura_chain::amount::NegativeOrZero>>,
+        miner_params: &types::get_block_template::MinerParams,
+        chain_info: &zakura_state::GetBlockTemplateChainInfo,
+        rejection_state: &types::get_block_template::TemplateRejections,
+        client_long_poll_id: Option<&types::long_poll::LongPollId>,
+    ) -> Result<Option<GetBlockTemplateResponse>> {
+        // Ycash, the PQ coinbase rule: the refusal of the full template, with the same text.
+        #[cfg(feature = "ycash")]
+        self.check_pq_miner_address(chain_info, miner_params)?;
+
+        let mut long_poll_id = LongPollInput::new(
+            chain_info.tip_height,
+            chain_info.tip_hash,
+            chain_info.max_time,
+            vec![],
+        )
+        .generate_id();
+        long_poll_id.revision = rejection_state.revision;
+        let submit_old = client_long_poll_id.map(|old| long_poll_id.submit_old(old));
+
+        // After ZIP 234 activation the coinbase proof must wait for the new parent's pools, so
+        // the build runs off the async worker to let other RPC requests continue.
+        let (template, build_times) = self
+            .build_mining_template(
+                precomputed_coinbase,
+                miner_params,
+                chain_info,
+                long_poll_id,
+                vec![],
+                submit_old,
+            )
+            .await?;
+        let response = self
+            .finish_mining_template(template, chain_info, miner_params)
+            .await?;
+        if let Some(GetBlockTemplateResponse::TemplateMode(template)) = &response {
+            self.gbt
+                .trace
+                .empty_returned(request_id, template, build_times);
+        }
+        Ok(response)
+    }
+
     /// Validates an empty replacement template in the foreground and publishes it.
     ///
     /// A recovered template is the only work this parent may still hand out, so it is validated
@@ -2021,7 +2138,7 @@ where
             template.submit_old
         };
         long_poll_id.revision = state.revision;
-        let template = self
+        let (template, _) = self
             .build_mining_template(
                 None,
                 miner_params,
@@ -2192,9 +2309,13 @@ where
             Ok(submission) => submission,
             Err(response) => return Ok(response.into()),
         };
+        // Block gossip sizes its advert fan-out from this. Sizing walks every transaction, so it
+        // runs only after the reservation rejects duplicate and over-capacity submissions.
+        let size = block.zcash_serialized_size();
         let admission = zakura_state::BlockAdmission::pending();
         let request = zakura_consensus::Request::CommitMined {
-            block: block.clone(),
+            block: block.clone().into(),
+            size,
             admission: admission.clone(),
         };
         let pending_blocks = self.gbt.pending_blocks();
@@ -2224,9 +2345,11 @@ where
                         && optimistic_block_inventory
                     {
                         if let Some(registration) = pending_blocks.insert(block.clone()) {
-                            let event = MinedBlockEvent::Early {
+                            let event = EarlyMinedBlock {
+                                admission: admission.clone(),
                                 hash: block_hash,
                                 height,
+                                size,
                                 submitted_at,
                                 submission,
                                 pending: registration.signal(),
@@ -2250,23 +2373,7 @@ where
                 );
             }
 
-            if verification_result.is_ok() {
-                if mined_block_sender
-                    .send(MinedBlockEvent::Committed {
-                        hash: block_hash,
-                        height,
-                    })
-                    .is_err()
-                {
-                    metrics::counter!("mining.optimistic_inventory.final_send_failures")
-                        .increment(1);
-                    tracing::warn!(
-                        ?block_hash,
-                        ?height,
-                        "could not send the final mined-block event"
-                    );
-                }
-            } else if early_sent {
+            if verification_result.is_err() && early_sent {
                 metrics::counter!("mining.optimistic_inventory.post_admission_failures")
                     .increment(1);
                 tracing::warn!(
@@ -2369,6 +2476,22 @@ where
     /// Shares one pending-block registry with peer serving.
     pub fn with_pending_blocks(mut self, pending_blocks: PendingBlockRegistry) -> Self {
         self.gbt.set_pending_blocks(pending_blocks);
+        self
+    }
+
+    /// Writes a `mining_template.jsonl` row to `trace` for each stage of the
+    /// `getblocktemplate` path from a new tip to a returned template.
+    pub fn with_template_trace(mut self, trace: JsonlEventEmitter) -> Self {
+        self.gbt.trace = MiningTemplateTrace(trace);
+        self
+    }
+
+    /// Sets the services reported by `getnetworkinfo`, which must be the services this node sends
+    /// in its legacy P2P handshake.
+    ///
+    /// When unset, `getnetworkinfo` reports [`PeerServices::NODE_NETWORK`].
+    pub fn with_local_services(mut self, local_services: PeerServices) -> Self {
+        self.local_services = local_services;
         self
     }
 
@@ -2817,8 +2940,9 @@ where
         // <https://github.com/zcash/zcash/blob/99ad6fdc3a549ab510422820eea5e5ce9f60a5fd/src/rpc/rawtransaction.cpp#L1259-L1260>
         let raw_transaction_bytes = Vec::from_hex(raw_transaction_hex)
             .map_error(server::error::LegacyCode::Deserialization)?;
-        let raw_transaction = Transaction::zcash_deserialize(&*raw_transaction_bytes)
-            .map_error(server::error::LegacyCode::Deserialization)?;
+        let raw_transaction =
+            Transaction::zcash_deserialize_bounded(&mut raw_transaction_bytes.as_slice())
+                .map_error(server::error::LegacyCode::Deserialization)?;
 
         let transaction_hash = raw_transaction.hash();
 
@@ -2945,14 +3069,14 @@ where
                 .map_error(server::error::LegacyCode::InvalidParameter)?;
 
         if verbosity == 0 {
-            let request = zakura_state::ReadRequest::Block(hash_or_height);
+            let request = zakura_state::ReadRequest::RawBlock(hash_or_height);
             let response = call_service(self.read_state.clone(), request).await?;
 
             match response {
-                zakura_state::ReadResponse::Block(Some(block)) => {
-                    Ok(GetBlockResponse::Raw(block.into()))
+                zakura_state::ReadResponse::RawBlock(Some(block)) => {
+                    Ok(GetBlockResponse::Raw(block.to_vec().into()))
                 }
-                zakura_state::ReadResponse::Block(None) => {
+                zakura_state::ReadResponse::RawBlock(None) => {
                     #[cfg(feature = "ycash")]
                     if types::ycash::block_body_pruned(self.read_state.clone(), hash_or_height)
                         .await
@@ -3141,7 +3265,7 @@ where
             }
             // Ycash (beta3 item 6): the block read at verbosity 2, for its inputs and coinbase.
             #[cfg(feature = "ycash")]
-            let mut ycash_block: Option<Arc<block::Block>> = None;
+            let mut ycash_block: Option<BlockHandle> = None;
             let (tx, size): (Vec<_>, Option<usize>) = match tx_ids_response? {
                 zakura_state::ReadResponse::TransactionIdsForBlock(tx_ids) => (
                     tx_ids
@@ -3157,14 +3281,14 @@ where
                     {
                         ycash_block = Some(block.clone());
                     }
-                    let block_time = block.header.time;
+                    let block_time = block.header().time;
                     let transactions = block
-                        .transactions
-                        .iter()
+                        .view()
+                        .transactions()
                         .map(|tx| {
                             GetBlockTransaction::Object(Box::new(
                                 TransactionObject::from_transaction(
-                                    tx.clone(),
+                                    tx,
                                     Some(height),
                                     Some(confirmations),
                                     &network,
@@ -3281,7 +3405,7 @@ where
             let tx = {
                 let mut tx = tx;
                 if let Some(block) = &ycash_block {
-                    for (object, t) in tx.iter_mut().zip(block.transactions.iter()) {
+                    for (object, t) in tx.iter_mut().zip(block.view().transactions()) {
                         if let GetBlockTransaction::Object(object) = object {
                             if t.is_yugen() {
                                 object.yugen = self
@@ -3338,7 +3462,7 @@ where
                 let fee_delta = supply_delta;
                 let coinbase = match (&ycash_block, tx.first()) {
                     _ if height == Height(0) || fee_delta.is_none() => None,
-                    (Some(block), _) => block.transactions.first().cloned(),
+                    (Some(block), _) => block.transaction(0),
                     (None, Some(GetBlockTransaction::Hash(coinbase_id))) => {
                         match self
                             .read_state
@@ -3437,35 +3561,49 @@ where
         // rejected block) is ycashd's header with `confirmations: -1`.
         #[cfg(feature = "ycash")]
         let best_chain_header = match (best_chain_header, hash_or_height.hash()) {
-            (Err(error), Some(hash)) => match self.ycash_off_chain_block(hash).await {
-                Some((block, height)) => Ok(zakura_state::ReadResponse::BlockHeader {
-                    header: block.header.clone(),
-                    hash,
-                    height,
-                    next_block_hash: None,
-                }),
-                None => Err(error),
-            },
+            (Err(error), Some(hash)) if error.is::<zakura_state::BlockHeaderNotFound>() => {
+                match self.ycash_off_chain_block(hash).await {
+                    Some((block, height)) => Ok(zakura_state::ReadResponse::BlockHeader {
+                        header: HeaderHandle::Shared(block.header.clone()),
+                        hash,
+                        height,
+                        next_block_hash: None,
+                    }),
+                    None => Err(error),
+                }
+            }
             (response, _) => response,
+        };
+        let response = match best_chain_header {
+            Ok(response) => response,
+            Err(error) if is_read_capacity_refusal(&*error) => {
+                // A capacity refusal says nothing about the block, so the caller can retry.
+                return Err(ErrorObject::new(
+                    server::error::LegacyCode::OutOfMemory,
+                    "state read capacity is temporarily exhausted, retry later",
+                ));
+            }
+            Err(error) if error.is::<zakura_state::BlockHeaderNotFound>() => {
+                return Err("block height not in best chain").map_error(
+                    // ## Compatibility with `zcashd`.
+                    //
+                    // Since this function is reused by getblock(), we return the errors
+                    // expected by it (they differ whether a hash or a height was passed).
+                    if hash_or_height.hash().is_some() {
+                        server::error::LegacyCode::InvalidAddressOrKey
+                    } else {
+                        server::error::LegacyCode::InvalidParameter
+                    },
+                );
+            }
+            Err(error) => return Err(error).map_misc_error(),
         };
         let zakura_state::ReadResponse::BlockHeader {
             header,
             hash,
             height,
             next_block_hash,
-        } = best_chain_header
-            .map_err(|_| "block height not in best chain")
-            .map_error(
-                // ## Compatibility with `zcashd`.
-                //
-                // Since this function is reused by getblock(), we return the errors
-                // expected by it (they differ whether a hash or a height was passed).
-                if hash_or_height.hash().is_some() {
-                    server::error::LegacyCode::InvalidAddressOrKey
-                } else {
-                    server::error::LegacyCode::InvalidParameter
-                },
-            )?
+        } = response
         else {
             panic!("unexpected response to BlockHeader request")
         };
@@ -3806,6 +3944,25 @@ where
             None
         };
 
+        // Serve raw transactions from the state's stored bytes, without decoding them.
+        if !verbose {
+            return match call_service(
+                self.read_state.clone(),
+                zakura_state::ReadRequest::AnyChainRawTransaction(txid),
+            )
+            .await?
+            {
+                zakura_state::ReadResponse::RawTransaction(Some(tx)) => {
+                    Ok(GetRawTransactionResponse::Raw(tx.to_vec().into()))
+                }
+                zakura_state::ReadResponse::RawTransaction(None) => {
+                    Err("Transaction not found in mempool or best chain")
+                        .map_error(server::error::LegacyCode::InvalidAddressOrKey)
+                }
+                _ => unreachable!("unmatched response to an `AnyChainRawTransaction` request"),
+            };
+        }
+
         // If the tx wasn't in the mempool, check the state.
         match call_service(
             self.read_state.clone(),
@@ -3813,7 +3970,7 @@ where
         )
         .await?
         {
-            zakura_state::ReadResponse::AnyChainTransaction(Some(tx)) => Ok(if verbose {
+            zakura_state::ReadResponse::AnyChainTransaction(Some((tx, raw))) => Ok(
                 if let Some((caller_block_hash, in_best_chain)) = caller_block_context {
                     // Use the caller-provided block context to avoid TOCTOU races
                     // between the validation query and the transaction fetch.
@@ -3825,13 +3982,14 @@ where
                             Some(mined.block_time),
                         ),
                         _ => {
-                            let raw_tx: Arc<Transaction> = tx.into();
+                            let raw_tx: TransactionHandle = tx.into();
                             (raw_tx, None, None, None)
                         }
                     };
 
-                    self.raw_transaction_object(TransactionObject::from_transaction(
+                    self.raw_transaction_object(TransactionObject::from_serialized_transaction(
                         raw_tx,
+                        raw.to_vec().into(),
                         height,
                         confirmations,
                         &self.network,
@@ -3858,23 +4016,27 @@ where
                                 }
                             };
 
-                            self.raw_transaction_object(TransactionObject::from_transaction(
-                                tx.tx.clone(),
-                                Some(tx.height),
-                                Some(tx.confirmations.into()),
-                                &self.network,
-                                // TODO: Performance gain:
-                                // https://github.com/ZcashFoundation/zebra/pull/9458#discussion_r2059352752
-                                Some(tx.block_time),
-                                block_hash,
-                                Some(true),
-                                txid,
-                            ))
+                            self.raw_transaction_object(
+                                TransactionObject::from_serialized_transaction(
+                                    tx.tx.clone(),
+                                    raw.to_vec().into(),
+                                    Some(tx.height),
+                                    Some(tx.confirmations.into()),
+                                    &self.network,
+                                    // TODO: Performance gain:
+                                    // https://github.com/ZcashFoundation/zebra/pull/9458#discussion_r2059352752
+                                    Some(tx.block_time),
+                                    block_hash,
+                                    Some(true),
+                                    txid,
+                                ),
+                            )
                             .await
                         }
                         AnyTx::Side((tx, block_hash)) => GetRawTransactionResponse::Object(
-                            Box::new(TransactionObject::from_transaction(
+                            Box::new(TransactionObject::from_serialized_transaction(
                                 tx.clone(),
+                                raw.to_vec().into(),
                                 None,
                                 None,
                                 &self.network,
@@ -3885,12 +4047,8 @@ where
                             )),
                         ),
                     }
-                }
-            } else {
-                let tx: Arc<Transaction> = tx.into();
-                let hex = tx.into();
-                GetRawTransactionResponse::Raw(hex)
-            }),
+                },
+            ),
 
             zakura_state::ReadResponse::AnyChainTransaction(None) => {
                 Err("Transaction not found in mempool or best chain")
@@ -4347,6 +4505,10 @@ where
         // To implement long polling correctly, we split this RPC into multiple phases.
         check_parameters(&parameters)?;
 
+        let request_id = next_request_id();
+        let request_started = std::time::Instant::now();
+        let mut wait_reason = WaitReason::Immediate;
+
         let client_long_poll_id = parameters.as_ref().and_then(|params| params.long_poll_id);
         let mut template_rejections = self.gbt.template_rejections.subscribe();
 
@@ -4417,6 +4579,37 @@ where
                 else {
                     continue;
                 };
+
+                // A long poll whose ID names an older tip has missed the tip change it waits for:
+                // the client sent it after the change, or this loop came back around after it.
+                // Answer the way the tip arm below does, instead of waiting for the mempool to
+                // process the new block and then building a full template.
+                if client_long_poll_id
+                    .as_ref()
+                    .is_some_and(|client_long_poll_id| {
+                        !LongPollInput::new(tip_height, tip_hash, max_time, vec![])
+                            .generate_id()
+                            .same_tip(client_long_poll_id)
+                    })
+                {
+                    self.gbt
+                        .trace
+                        .tip_woke(request_id, Some((tip_height, tip_hash)));
+                    if let Some(template) = self
+                        .new_tip_template(
+                            request_id,
+                            None,
+                            miner_params,
+                            &chain_info,
+                            &rejection_state,
+                            client_long_poll_id.as_ref(),
+                        )
+                        .await?
+                    {
+                        return Ok(template);
+                    }
+                    continue 'rebuild;
+                }
 
                 // Fetch the mempool data for the block template:
                 // - if the mempool transactions change, we might return from long polling.
@@ -4502,7 +4695,8 @@ where
                     // seconds if the miner mines to a shielded address, and we want to return fast
                     // when the tip changes.
                     let precompute_coinbase = |network, height, params| {
-                        self.gbt.run_template_build(move || {
+                        let work = TemplateBuildWork::for_coinbase(&network, height, &params);
+                        self.gbt.run_template_build(work, move || {
                             TransactionTemplate::new_coinbase(
                                 &network,
                                 height,
@@ -4597,10 +4791,14 @@ where
                     // We put the most frequent conditions first.
                     biased;
 
-                    _ = template_rejections.changed() => { continue; }
+                    _ = template_rejections.changed() => {
+                        wait_reason = WaitReason::Rejection;
+                        continue;
+                    }
 
                     // This timer elapses every few seconds
                     _elapsed = wait_for_mempool_request => {
+                        wait_reason = WaitReason::Timer;
                         tracing::debug!(
                             ?max_time,
                             ?cur_time,
@@ -4612,6 +4810,9 @@ where
                     }
 
                     precomputed_coinbase = wait_for_new_tip => {
+                        self.gbt
+                            .trace
+                            .tip_woke(request_id, self.latest_chain_tip.best_tip_height_and_hash());
                         let precomputed_coinbase = precomputed_coinbase?;
                         let chain_info = fetch_chain_info(read_state.clone()).await?;
                         let Some(rejection_state) =
@@ -4619,18 +4820,6 @@ where
                         else {
                             continue;
                         };
-                        let mut server_long_poll_id = LongPollInput::new(
-                            chain_info.tip_height,
-                            chain_info.tip_hash,
-                            chain_info.max_time,
-                            vec![]
-                        )
-                        .generate_id();
-                        server_long_poll_id.revision = rejection_state.revision;
-
-                        let submit_old = client_long_poll_id
-                            .as_ref()
-                            .map(|old_long_poll_id| server_long_poll_id.submit_old(old_long_poll_id));
 
                         // Discard the precomputed coinbase if our `+2` guess was wrong
                         // (multi-block advance, reorg, or spurious notification) — its
@@ -4640,19 +4829,17 @@ where
                             .then_some(precomputed_coinbase)
                             .flatten();
 
-                        // Build an empty block on the new tip. After ZIP 234 activation,
-                        // its proof must wait for the new parent's pools; build it off the
-                        // async worker so other RPC requests can continue.
-                        let template = self.build_mining_template(
-                            precomputed_coinbase,
-                            miner_params,
-                            &chain_info,
-                            server_long_poll_id,
-                            vec![],
-                            submit_old,
-                        )
-                        .await?;
-                        if let Some(template) = self.finish_mining_template(template, &chain_info, miner_params).await? {
+                        if let Some(template) = self
+                            .new_tip_template(
+                                request_id,
+                                precomputed_coinbase,
+                                miner_params,
+                                &chain_info,
+                                &rejection_state,
+                                client_long_poll_id.as_ref(),
+                            )
+                            .await?
+                        {
                             return Ok(template);
                         }
                         continue 'rebuild;
@@ -4661,6 +4848,7 @@ where
                     // Testnet reaches this when minimum difficulty becomes valid.
                     // Mainnet only reaches it after a long stall.
                     Some(_elapsed) = wait_for_max_time => {
+                        wait_reason = WaitReason::MaxTime;
                         // This log is very rare so it's ok to be info.
                         tracing::info!(
                             ?max_time,
@@ -4677,8 +4865,7 @@ where
 
             // - Processing fetched data to create a transaction template
             //
-            // Apart from random weighted transaction selection,
-            // the template only depends on the previously fetched data.
+            // The template only depends on the previously fetched data.
             // This processing fails only if the coinbase transaction cannot be built.
 
             tracing::debug!(
@@ -4691,17 +4878,8 @@ where
 
             let height = chain_info.tip_height.next().map_misc_error()?;
 
-            // Ycash, the PQ coinbase rule: no template for a miner address its coinbase may not
-            // pay at this height, with ycashd's text (`CreateNewBlock`, RPC_MISC_ERROR).
             #[cfg(feature = "ycash")]
-            if let Some(refusal) =
-                types::transaction::pq_miner_address_refusal(&self.network, height, miner_params)
-            {
-                return Err(ErrorObject::new(
-                    server::error::LegacyCode::Misc,
-                    format!("{}{refusal}", types::transaction::PQ_COINBASE_MINER_ADDRESS),
-                ));
-            }
+            self.check_pq_miner_address(&chain_info, miner_params)?;
 
             // Ycash (W8-a): the vault and YED template filter, asked about every candidate that
             // fits the block limits; selection is otherwise Zakura's.
@@ -4769,7 +4947,8 @@ where
                 )
             };
 
-            // Randomly select some mempool transactions.
+            // Select mempool transactions by ancestor-package priority.
+            let selection_started = std::time::Instant::now();
             let mempool_txs = select_mempool_transactions(
                 &self.network,
                 height,
@@ -4786,6 +4965,7 @@ where
                 mempool_tx_deps,
             )
             .map_misc_error()?;
+            let selection = selection_started.elapsed();
 
             // Ycash: the template's own block check (ycashd `TestNewBlockAtTipValidity`) refuses
             // a template the filter let an invalid candidate into (`yellowback.test_fault`).
@@ -4877,7 +5057,7 @@ where
 
             // - After this point, the template only depends on the previously fetched data.
 
-            let template = self
+            let (template, build_times) = self
                 .build_mining_template_with_yugen_run(
                     None,
                     miner_params,
@@ -4889,11 +5069,21 @@ where
                     yugen_withheld,
                 )
                 .await?;
-            if let Some(template) = self
+            if let Some(response) = self
                 .finish_mining_template(template, &chain_info, miner_params)
                 .await?
             {
-                return Ok(template);
+                if let GetBlockTemplateResponse::TemplateMode(template) = &response {
+                    self.gbt.trace.full_returned(
+                        request_id,
+                        template,
+                        wait_reason,
+                        selection,
+                        build_times,
+                        request_started.elapsed(),
+                    );
+                }
+                return Ok(response);
             }
         }
 
@@ -5079,8 +5269,7 @@ where
 
         let protocol_version = advertised_protocol_version(&self.network);
 
-        // TODO: return actual supported local services when Zebra exposes them
-        let local_services = format!("{:016x}", PeerServices::NODE_NETWORK);
+        let local_services = format!("{:016x}", self.local_services);
 
         // Deprecated: zcashd always returns 0.
         let timeoffset = 0;
@@ -5175,11 +5364,7 @@ where
 
     async fn get_standard_fee(&self) -> Result<GetStandardFeeResponse> {
         Ok(GetStandardFeeResponse {
-            #[cfg(not(feature = "ycash"))]
-            standard_fee: transaction::zip317::MARGINAL_FEE,
-            // Ycash: the marginal fee of this node's own relay rule, ycashd's 500 zatoshis.
-            #[cfg(feature = "ycash")]
-            standard_fee: transaction::ycash_relay::MARGINAL_FEE,
+            standard_fee: transaction::zip317::MARGINAL_FEE.max(1_000),
             version: 0,
         })
     }
@@ -5950,7 +6135,7 @@ fn deserialize_submitted_block(
     #[cfg(feature = "yugen")]
     let block = Block::zcash_deserialize_with_sidecar(&mut &block_bytes[..]);
     #[cfg(not(feature = "yugen"))]
-    let block = block_bytes.zcash_deserialize_into::<Block>();
+    let block = Block::zcash_deserialize_bounded(&mut &block_bytes[..]);
     block
 }
 
@@ -6842,7 +7027,7 @@ impl SendRawTransactionResponse {
 #[serde(untagged)]
 pub enum GetBlockResponse {
     /// The request block, hex-encoded.
-    Raw(#[serde(with = "hex")] SerializedBlock),
+    Raw(#[serde(with = "hex_data")] SerializedBlock),
     /// The block object.
     Object(Box<BlockObject>),
 }
@@ -7245,7 +7430,7 @@ impl Default for GetBlockHashResponse {
 #[serde(untagged)]
 pub enum GetRawTransactionResponse {
     /// The raw transaction, encoded as hex bytes.
-    Raw(#[serde(with = "hex")] SerializedTransaction),
+    Raw(#[serde(with = "hex_data")] SerializedTransaction),
     /// The transaction object.
     Object(Box<TransactionObject>),
 }
@@ -7705,8 +7890,7 @@ pub mod arrayhex {
     where
         S: Serializer,
     {
-        let hex_string = hex::encode(data);
-        serializer.serialize_str(&hex_string)
+        super::hex_data::serialize(data, serializer)
     }
 
     #[allow(missing_docs)]

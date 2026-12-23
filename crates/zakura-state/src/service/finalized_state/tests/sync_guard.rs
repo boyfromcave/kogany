@@ -39,7 +39,7 @@ fn sync_guard_the_sprout_tree_grows_with_every_joinsplit() {
     use zakura_chain::{
         amount::Amount,
         block::Block,
-        primitives::{ed25519, Groth16Proof},
+        primitives::Groth16Proof,
         serialization::ZcashDeserializeInto,
         sprout::{tree::NoteCommitmentTree, JoinSplit, NoteCommitment},
         transaction::{JoinSplitData, LockTime, Transaction},
@@ -84,7 +84,7 @@ fn sync_guard_the_sprout_tree_grows_with_every_joinsplit() {
             joinsplit_data: Some(Box::new(JoinSplitData {
                 first: joinsplit,
                 rest: vec![],
-                pub_key: ed25519::VerificationKeyBytes::from([0; 32]),
+                pub_key: [0; 32].into(),
                 sig: [0; 64].into(),
             })),
             sapling_shielded_data: None,
@@ -283,9 +283,8 @@ fn sync_guard_yugen_a_deposit_is_finalized_through_the_contextual_path() {
     let block: Arc<Block> = chain.push(vec![Arc::new(tx)], Default::default());
     let coinbase_value = i64::from(block.transactions[0].outputs()[0].value);
     let block = SemanticallyVerifiedBlock::from(block);
-    let spent =
-        check::utxo::transparent_spend(&block, &Default::default(), &Default::default(), &state.db)
-            .expect("the block's inputs are unspent");
+    let spent = check::utxo::transparent_spend(&block, None, &state.db)
+        .expect("the block's inputs are unspent");
     let contextual = ContextuallyVerifiedBlock::with_block_and_spent_utxos(&network, block, spent)
         .expect("the value balance is valid");
     let treestate = Treestate {

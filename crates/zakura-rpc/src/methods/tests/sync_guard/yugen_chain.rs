@@ -115,7 +115,7 @@ impl Chain {
         self.history
             .push(
                 &self.network,
-                block.clone(),
+                &block,
                 &sapling::tree::NoteCommitmentTree::default().root(),
                 &Default::default(),
                 &Default::default(),

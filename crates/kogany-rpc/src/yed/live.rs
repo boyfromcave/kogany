@@ -38,6 +38,7 @@ use zakura_chain::{
     serialization::ZcashDeserializeInto,
     transaction::{self, Transaction},
 };
+use zakura_node_services::block_memory::BlockHandle;
 use zakura_state::{BoxError, HashOrHeight, ReadRequest, ReadResponse};
 
 pub use super::live_index::LiveIndex;
@@ -404,7 +405,7 @@ where
         if i64::from(height.0) < i64::from(p.start_height) {
             return Ok(None);
         }
-        let Some(cb) = block.transactions.first() else {
+        let Some(cb) = block.view().transactions().next() else {
             return Ok(None);
         };
         let vtx = zakura_state::vault::vault_tx(cb, &cb.hash());
@@ -523,7 +524,7 @@ where
         let height = block.coinbase_height().map_or(-1, |h| i64::from(h.0));
         let tip = snap.index_tip();
         let parent_is_tip = match &tip {
-            Some(t) => block.header.previous_block_hash.0 == t.block_hash.0,
+            Some(t) => block.header().previous_block_hash.0 == t.block_hash.0,
             None => height == i64::from(p.start_height),
         };
         if !parent_is_tip {
@@ -537,8 +538,8 @@ where
             ));
         }
         let txs: Vec<VaultTx> = block
-            .transactions
-            .iter()
+            .view()
+            .transactions()
             .map(|t| zakura_state::vault::vault_tx(t, &t.hash()))
             .collect();
         let subsidy = match (NETWORK.get(), u32::try_from(height)) {
@@ -692,7 +693,7 @@ where
             },
             Err(_) => None,
         };
-        for tx in block.iter().flat_map(|b| b.transactions.iter()) {
+        for tx in block.iter().flat_map(|b| b.view().transactions()) {
             let vt = zakura_state::vault::vault_tx(tx, &tx.hash());
             let scripts: Vec<&[u8]> = vt
                 .outputs
@@ -755,7 +756,7 @@ where
         &self,
         at: HashOrHeight,
         any_chain: bool,
-    ) -> Result<Option<Arc<block::Block>>, YedError> {
+    ) -> Result<Option<BlockHandle>, YedError> {
         let request = if any_chain {
             ReadRequest::AnyChainBlock(at)
         } else {
@@ -777,17 +778,14 @@ where
 
     /// A block off the best chain: a side chain, an `invalidateblock` record or a recently
     /// rejected block (`ReadRequest::OffChainBlock`).
-    async fn off_chain_block(
-        &self,
-        hash: block::Hash,
-    ) -> Result<Option<Arc<block::Block>>, YedError> {
+    async fn off_chain_block(&self, hash: block::Hash) -> Result<Option<BlockHandle>, YedError> {
         match self
             .read_state
             .clone()
             .oneshot(ReadRequest::OffChainBlock(hash))
             .await
         {
-            Ok(ReadResponse::OffChainBlock(found)) => Ok(found.map(|(block, _)| block)),
+            Ok(ReadResponse::OffChainBlock(found)) => Ok(found.map(|(block, _)| block.into())),
             Ok(_) => Ok(None),
             Err(e) => Err(YedError::plain(YedErrorKind::Internal, e.to_string())),
         }
@@ -984,6 +982,7 @@ fn script_error_text(e: &zakura_script::Error) -> String {
 mod pruned_tests {
     use super::*;
     use zakura_chain::{block::genesis::regtest_genesis_block, chain_tip::NoChainTip};
+    use zakura_node_services::block_memory::HeaderHandle;
 
     /// A read state that stores no body, knows one header (`known` at `header_height`) and
     /// reports `pruning` (`None`: an archive node).
@@ -999,7 +998,7 @@ mod pruned_tests {
             + Sync
             + 'static,
     > {
-        let header = regtest_genesis_block().header.clone();
+        let header = HeaderHandle::Shared(regtest_genesis_block().header.clone());
         let svc = tower::service_fn(move |req: ReadRequest| {
             let header = header.clone();
             async move {

@@ -18,7 +18,7 @@ use kogany_yugen::{
 };
 use tower::{Service, ServiceExt};
 use zakura_chain::{
-    block::{Block, Height},
+    block::{BlockRef, Height},
     parameters::{Network, NetworkKind, NetworkUpgrade},
     serialization::ZcashSerialize,
     transaction::Transaction,
@@ -35,13 +35,13 @@ use crate::{
 pub fn check_weight(
     network: &Network,
     height: zakura_chain::block::Height,
-    block: &Block,
+    block: &BlockRef,
 ) -> Result<(), BlockError> {
     if !network.is_yugen_active(height) {
         return Ok(());
     }
     let bytes = u64::try_from(block.serialized_size_without_sidecar()).unwrap_or(u64::MAX);
-    let weight = kogany_yugen::weight::w3_weight(bytes, block.yugen_proofs.proof_bytes());
+    let weight = kogany_yugen::weight::w3_weight(bytes, block.yugen_proofs().proof_bytes());
     kogany_yugen::weight::check_w3(weight).map_err(|reject| {
         // A block-level Yugen refusal travels as a transaction-class Yugen refusal, which
         // carries the corruption-possible classification (M5-D7).
@@ -72,7 +72,7 @@ pub fn check_weight(
 pub fn duplicate_reason(
     network: &Network,
     height: zakura_chain::block::Height,
-    block: &Block,
+    block: &BlockRef,
     hashes: &[zakura_chain::transaction::Hash],
     stock: BlockError,
 ) -> BlockError {
@@ -81,7 +81,7 @@ pub fn duplicate_reason(
     }
     let stops_ycashd = (0..hashes.len())
         .filter(|&i| hashes[..i].contains(&hashes[i]))
-        .filter_map(|i| block.transactions.get(i))
+        .filter_map(|i| block.transaction_at(i))
         .find(|tx| !(tx.is_yugen() && !tx.is_yugen_bundle() && tx.inputs().is_empty()));
     match stops_ycashd {
         Some(tx) if tx.is_yugen_bundle() => {
@@ -323,7 +323,7 @@ pub(crate) fn network_byte(network: &Network) -> u8 {
 pub async fn verify_leaf_proofs<S>(
     network: &Network,
     height: Height,
-    block: &Block,
+    block: &BlockRef,
     state: S,
 ) -> Result<zs::YugenLeafProofs, BlockError>
 where
@@ -337,7 +337,7 @@ where
     if !network.is_yugen_active(height) {
         return Ok(none);
     }
-    let parent = block.header.previous_block_hash;
+    let parent = block.header().previous_block_hash;
     let branch_id = NetworkUpgrade::current(network, height)
         .branch_id_on(network)
         .map(u32::from)
@@ -346,12 +346,12 @@ where
     let mut anchors: BTreeMap<u32, Option<kogany_yugen::state::AnchorRecord>> = BTreeMap::new();
     let mut inputs = Vec::new();
     let mut evidence = Vec::new();
-    for (index, tx) in block.transactions.iter().enumerate() {
+    for (index, tx) in block.transactions().enumerate() {
         let Transaction::V4 {
             outputs,
             yugen: Some(field),
             ..
-        } = tx.as_ref()
+        } = tx
         else {
             continue;
         };
@@ -444,7 +444,7 @@ where
 pub fn add_record_outputs(
     network: &Network,
     height: Height,
-    block: &Block,
+    block: &BlockRef,
     transaction_hashes: &[zakura_chain::transaction::Hash],
     outputs: &mut std::collections::HashMap<
         zakura_chain::transparent::OutPoint,
@@ -456,12 +456,7 @@ pub fn add_record_outputs(
     if !network.is_yugen_active(height) {
         return added;
     }
-    for (tx_index, (tx, txid)) in block
-        .transactions
-        .iter()
-        .zip(transaction_hashes)
-        .enumerate()
-    {
+    for (tx_index, (tx, txid)) in block.transactions().zip(transaction_hashes).enumerate() {
         let Some(field) = tx.yugen() else { continue };
         if !field.is_bundle() {
             continue;
@@ -536,7 +531,7 @@ fn possible(reason: &'static str, score: u32) -> BlockError {
 pub async fn verify_bundle_proofs(
     network: &Network,
     height: Height,
-    block: &Block,
+    block: &BlockRef,
 ) -> Result<(), BlockError> {
     let Some(activation) = network.yugen_activation_height() else {
         return Ok(());
@@ -550,10 +545,10 @@ pub async fn verify_bundle_proofs(
         .unwrap_or_default();
     let net = network_byte(network);
     let stub = stub_proofs() && network.kind() == NetworkKind::Regtest;
-    let entries = &block.yugen_proofs.entries;
+    let entries = &block.yugen_proofs().entries;
     let mut used = 0usize;
     let mut inputs = Vec::new();
-    for tx in &block.transactions {
+    for tx in block.transactions() {
         let Some(field) = tx.yugen() else { continue };
         if !field.is_bundle() || kogany_yugen::bundle::decode(&field.transfer).is_err() {
             continue;

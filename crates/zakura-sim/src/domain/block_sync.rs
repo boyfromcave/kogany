@@ -12,30 +12,39 @@
 //! workers and the fixture, and checks the budget's own reported maximum
 //! against them.
 //!
-//! Five properties read it:
+//! Six properties read it:
+//! - [`PAYLOAD_INVENTORY_AGREES`]: every captured runtime payload has a policy entry;
 //! - [`RETAINED_BYTE_BOUND`]: retained wire bytes stay within
-//!   `L + 401·b + Q·b`, after every step;
-//! - [`RESERVED_BYTE_BOUND`]: the byte budget stays within `M + 2·B + h·B`,
-//!   after every step, where `h` counts the charged handoffs open then, at
-//!   most one per live routine and none at rest (D2 in the lane 3 plan);
+//!   `L + 401·b + Q·b`, after every step, where `b` is the fixture's
+//!   largest body;
+//! - [`RESERVED_BYTE_BOUND`]: the byte budget stays within
+//!   `M + 2·k·B + h·B`, after every step, where `h` counts the charged
+//!   handoffs open then, at most one per live routine and none at rest (D2
+//!   in the lane 3 plan);
 //! - [`BUDGET_LEDGERS_AGREE`]: at rest, no handoff is open, and the byte
 //!   budget equals both the work queue's reserved tally and the routines'
 //!   unreceived estimates;
 //! - [`LOOKAHEAD_OVERSHOOT_BOUND`]: at rest, above-window retained bytes
 //!   plus outstanding above-window estimates stay within
-//!   `L + H + (W + 1)·B`;
+//!   `L + H + (W + 1)·k·B`;
 //! - [`TEARDOWN_RETURNS_BASELINE`]: once every peer has left, every
-//!   routine has ended and the sequencer's input queue is empty, at rest,
-//!   every charge is back to zero.
+//!   routine has ended, the sequencer's input queue is empty and every
+//!   serving lease is released, at rest, every charge is back to zero,
+//!   session slots included.
 //!
-//! D2's `2·B` assumes each request asks for one body
+//! `B` is [`ESTIMATE_CEILING`], and `k` is
+//! `advertised_max_blocks_per_response()`, the most bodies one request asks
+//! for. D2's `2·B` assumes each request asks for one body
 //! (`BS_BLOCKS_PER_RESPONSE = 1`). [`Limits::reserved_bound`] and
-//! [`Limits::lookahead_bound`] allow one request's estimate,
-//! `advertised_max_blocks_per_response()·B`, per term, so the bounds stay
-//! sound if that constant grows.
+//! [`Limits::lookahead_bound`] allow one request's estimate, `k·B`, per
+//! term, so the bounds stay sound if that constant grows.
 //!
 //! Each check records its quantities' peaks in the run's report, since
 //! properties.md asks the report for each allowance's largest value.
+//!
+//! The retained, reserved and look-ahead bounds are instances of the
+//! shared resource bound ([`super::shared::bounds`]). Each instance gives
+//! its reading, and the shared check judges it.
 //!
 //! # The look-ahead bound's coefficients
 //!
@@ -60,16 +69,29 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zakura_chain::{block::MAX_BLOCK_BYTES, parameters::checkpoint::constants};
-use zakura_network::zakura::ZakuraBlockSyncConfig;
+use zakura_network::zakura::{FreeSlots, ZakuraBlockSyncConfig};
 use zakura_scheduler::Status as SchedulerStatus;
 
 use crate::{
-    observe::{BlockSyncFact, BlockSyncHolder, BlockSyncRetained, StorageFact, WorkOwner},
+    observe::{
+        BlockSyncFact, BlockSyncHolder, BlockSyncPayload, BlockSyncRetained, StorageFact, WorkOwner,
+    },
     property::{
-        CheckCtx, HasView, Inconclusive, Kind, Property, PropertyId, Source, Status, Unit, Verdict,
+        CheckCtx, HasView, Kind, Pending, Property, PropertyId, Source, Status, TriggerHistory,
+        Unit, Verdict,
     },
     Observation, ObservationLog,
 };
+
+use super::shared::bounds::{bound, Bound, Measured, Reading};
+
+/// Runtime payload identities and decoded sizes match policy at each captured sequencer boundary.
+///
+/// Sequencer IO enumerates its payload table after applying transition effects.
+/// Policy entries supply the expected identities and cached sizes. The tap records
+/// both sources with stable runtime IDs. This check covers captured boundaries;
+/// driver and backend retention require separate evidence.
+pub const PAYLOAD_INVENTORY_AGREES: &str = "block-sync/payload-inventory-agrees";
 
 /// Retained wire bytes stay within the derived bound.
 pub const RETAINED_BYTE_BOUND: &str = "block-sync/retained-byte-bound";
@@ -131,7 +153,7 @@ impl Limits {
     /// fixture whose largest body is `largest_body` wire bytes.
     pub fn of(config: &ZakuraBlockSyncConfig, workers: u16, largest_body: u64) -> Limits {
         Limits {
-            budget: config.max_inflight_block_bytes,
+            budget: config.inflight_block_bytes(),
             lookahead: config.effective_max_reorder_lookahead_bytes(),
             queue: u64::try_from(config.submitted_apply_limit()).unwrap_or(u64::MAX),
             per_request: u64::from(config.advertised_max_blocks_per_response()),
@@ -182,6 +204,31 @@ impl Limits {
         self.lookahead
             .saturating_add(bodies.saturating_mul(self.largest_body))
     }
+}
+
+/// [`Limits::retained_bound`]'s formula, as a literal for `concat!`. The
+/// claim and the violation text of [`RETAINED_BYTE_BOUND`] both state it.
+macro_rules! retained_formula {
+    () => {
+        "L + 401·b + Q·b"
+    };
+}
+
+/// [`Limits::reserved_bound`]'s formula, as a literal for `concat!`. The
+/// claim and the violation text of [`RESERVED_BYTE_BOUND`] both state it.
+macro_rules! reserved_formula {
+    () => {
+        "M + 2·k·B + h·B"
+    };
+}
+
+/// [`Limits::lookahead_bound`]'s formula, as a literal for `concat!`. The
+/// claim and the violation text of [`LOOKAHEAD_OVERSHOOT_BOUND`] both state
+/// it.
+macro_rules! lookahead_formula {
+    () => {
+        "L + H + (W + 1)·k·B"
+    };
 }
 
 /// A holder of one retained body, by the tap's allocation number or the
@@ -243,8 +290,9 @@ pub struct RequestedHeight {
 /// Most inputs come from an effect the block-sync observer reports
 /// ([`OwnerInput::from_fact`]). They are the node's own state, so no frame
 /// history can stand in for them. [`OwnerInput::VerifiedTip`] comes from
-/// the block service's published views, and [`OwnerInput::Links`] from the
-/// harness's transport.
+/// the block service's published views, [`OwnerInput::Links`] from the
+/// harness's transport, and [`OwnerInput::SessionSlots`] from the service's
+/// session slots probe.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnerInput {
     /// The service admitted a session, whose routine is the one for
@@ -341,9 +389,35 @@ pub enum OwnerInput {
         /// The links not yet closed.
         open: u64,
     },
+    /// A serving response took its execution lease, or released it once
+    /// every holder dropped it. The range read that serves the response
+    /// holds the lease and a clone of the session's sender, so a read in
+    /// flight keeps that session's slot.
+    ServingLease {
+        /// The serving session's connection.
+        connection: u64,
+        /// The serving session's routine generation.
+        generation: u64,
+        /// The range's first height.
+        start: u32,
+        /// The range's requested count.
+        count: u32,
+        /// True when it took the lease, false when it released it.
+        acquired: bool,
+    },
+    /// The node's block-sync service had `free` session slots. The first
+    /// reading, taken before the harness makes any link, is the baseline.
+    SessionSlots {
+        /// The free slots of each kind.
+        free: FreeSlots,
+    },
     /// The sequencer's snapshot lists `holders`: each holder other than its
     /// input queue, with its body's height and wire bytes.
     Snapshot {
+        /// All runtime payloads, independently read from storage.
+        payloads: Vec<BlockSyncPayload>,
+        /// Payload identities and sizes referenced by policy entries.
+        expected_payloads: Vec<BlockSyncPayload>,
         /// The listed holders, in the snapshot's order.
         holders: Vec<(BodyHolder, u32, u64)>,
     },
@@ -447,14 +521,37 @@ impl OwnerInput {
                     OwnerInput::Released { holder }
                 }
             }
+            BlockSyncFact::ServingLease {
+                connection,
+                generation,
+                start,
+                count,
+                step,
+                ..
+            } => OwnerInput::ServingLease {
+                connection: *connection,
+                generation: *generation,
+                start: *start,
+                count: *count,
+                acquired: step == "acquired",
+            },
             BlockSyncFact::WorkQueue { items } => OwnerInput::WorkQueue {
                 reserved: items.iter().map(|item| item.reserved_bytes).sum(),
             },
             BlockSyncFact::Sequencer {
+                payloads,
                 reorder,
                 applying,
                 submissions,
             } => {
+                let expected_payloads = reorder
+                    .iter()
+                    .chain(applying)
+                    .map(|body| BlockSyncPayload {
+                        id: body.payload_id,
+                        decoded_attributed_memory_bytes: body.policy_decoded_bytes,
+                    })
+                    .collect();
                 let retained = |holder: fn(u64) -> BodyHolder, body: &BlockSyncRetained| {
                     (holder(body.allocation), body.body.height, body.body.bytes)
                 };
@@ -473,6 +570,8 @@ impl OwnerInput {
                     (holder, submission.body.height, submission.body.bytes)
                 });
                 OwnerInput::Snapshot {
+                    payloads: payloads.clone(),
+                    expected_payloads,
                     holders: reorder.chain(applying).chain(submissions).collect(),
                 }
             }
@@ -543,12 +642,23 @@ pub struct OwnerModel {
     /// The links the harness made and how many are still open, once it
     /// reported them.
     links: Option<(u64, u64)>,
+    /// Each open serving lease, by session connection, generation, first
+    /// height and count, with how many are open.
+    serving: BTreeMap<(u64, u64, u32, u32), u64>,
+    /// The session slots free before any link, and at the latest reading.
+    session_slots: Option<(FreeSlots, FreeSlots)>,
     /// The largest value of each quantity, for the run's report.
     peaks: Peaks,
     /// The first budget input the model couldn't apply.
     budget_gap: Option<String>,
     /// The first holder or handoff input the model couldn't apply.
     holder_gap: Option<String>,
+    /// The first serving lease input the model couldn't apply.
+    serving_gap: Option<String>,
+    /// Whether a completed sequencer boundary supplied a runtime inventory.
+    payloads_observed: bool,
+    /// First mismatch between actual payload storage and policy membership.
+    payload_gap: Option<String>,
 }
 
 /// The largest value each bound's quantity reached.
@@ -563,6 +673,8 @@ pub struct Peaks {
     /// The most wire bytes in the sequencer's input queue, the `Q·b`
     /// allowance's quantity.
     pub queued: u64,
+    /// The most session slots held at once.
+    pub session_slots: u64,
 }
 
 /// The look-ahead bound's quantities at one boundary (properties.md,
@@ -710,7 +822,40 @@ impl OwnerModel {
                 self.verified_tip = self.verified_tip.max(height);
             }
             OwnerInput::Links { made, open } => self.links = Some((made, open)),
-            OwnerInput::Snapshot { holders } => self.compare_snapshot(holders),
+            OwnerInput::ServingLease {
+                connection,
+                generation,
+                start,
+                count,
+                acquired,
+            } => self.lease((connection, generation, start, count), acquired),
+            OwnerInput::SessionSlots { free } => {
+                let baseline = self.session_slots.map_or(free, |(baseline, _)| baseline);
+                self.session_slots = Some((baseline, free));
+                self.peaks.session_slots = self.peaks.session_slots.max(self.session_slots());
+            }
+            OwnerInput::Snapshot {
+                holders,
+                mut payloads,
+                mut expected_payloads,
+            } => {
+                self.payloads_observed = true;
+                payloads.sort_unstable();
+                expected_payloads.sort_unstable();
+                if payloads != expected_payloads && self.payload_gap.is_none() {
+                    let first = payloads
+                        .iter()
+                        .zip(&expected_payloads)
+                        .position(|(actual, expected)| actual != expected)
+                        .unwrap_or(payloads.len().min(expected_payloads.len()));
+                    self.payload_gap = Some(format!(
+                        "runtime payload inventory differs at {first}: actual {:?}, policy {:?}; counts {} and {}",
+                        payloads.get(first), expected_payloads.get(first),
+                        payloads.len(), expected_payloads.len(),
+                    ));
+                }
+                self.compare_snapshot(holders);
+            }
         }
     }
 
@@ -803,6 +948,27 @@ impl OwnerModel {
         ));
     }
 
+    /// Folds the serving lease `lease` taken, if `acquired`, or released.
+    fn lease(&mut self, lease: (u64, u64, u32, u32), acquired: bool) {
+        if acquired {
+            *self.serving.entry(lease).or_default() += 1;
+            return;
+        }
+        match self.serving.get_mut(&lease) {
+            Some(open) if *open > 1 => *open -= 1,
+            Some(_) => {
+                self.serving.remove(&lease);
+            }
+            None => {
+                let (connection, generation, start, count) = lease;
+                self.serving_gap.get_or_insert(format!(
+                    "serving on connection {connection}, generation {generation}, released \
+                     a lease on {count} heights from {start} that it never took"
+                ));
+            }
+        }
+    }
+
     /// Records the first budget input the model couldn't apply.
     fn note_budget_gap(&mut self, gap: String) {
         self.budget_gap.get_or_insert(gap);
@@ -834,7 +1000,7 @@ impl OwnerModel {
     /// handoffs, at most one per live routine, since a routine hands one
     /// body at a time; none at rest, since a handoff never parks.
     pub fn counted_handoffs(&self, status: SchedulerStatus) -> u64 {
-        if at_rest(status) {
+        if crate::at_rest(status) {
             return 0;
         }
         u64::try_from(self.handoffs.len())
@@ -915,6 +1081,27 @@ impl OwnerModel {
             .count()
     }
 
+    /// The serving leases taken and not yet released: responses whose
+    /// range read or encoding is still in flight.
+    pub fn serving_leases(&self) -> u64 {
+        self.serving.values().sum()
+    }
+
+    /// The session slots the node's service holds beyond its baseline, of
+    /// every kind together, or 0 before any reading.
+    pub fn session_slots(&self) -> u64 {
+        let Some((baseline, free)) = self.session_slots else {
+            return 0;
+        };
+        let held = |baseline: usize, free: usize| {
+            u64::try_from(baseline.saturating_sub(free)).unwrap_or(u64::MAX)
+        };
+        held(baseline.inbound, free.inbound)
+            .saturating_add(held(baseline.outbound, free.outbound))
+            .saturating_add(held(baseline.setup, free.setup))
+            .saturating_add(held(baseline.inbound_setup, free.inbound_setup))
+    }
+
     /// The largest value each bound's quantity reached.
     pub fn peaks(&self) -> Peaks {
         self.peaks
@@ -932,6 +1119,12 @@ impl OwnerModel {
         self.holder_gap.as_deref()
     }
 
+    /// The first serving lease input the model couldn't apply, if any. The
+    /// open serving leases aren't known after it.
+    pub fn serving_gap(&self) -> Option<&str> {
+        self.serving_gap.as_deref()
+    }
+
     /// The first input the model couldn't apply, budget inputs first.
     fn gap(&self) -> Option<String> {
         self.budget_gap()
@@ -946,7 +1139,7 @@ pub trait OwnerView {
     fn read_owners<T>(&self, read: impl FnOnce(&OwnerModel) -> T) -> T;
 }
 
-/// The five resource properties, all active. A harness registers them on a
+/// The six resource properties, all active. A harness registers them on a
 /// view that holds the node's [`OwnerModel`].
 pub fn resource_properties<S: HasView>() -> Vec<Property<S>>
 where
@@ -954,29 +1147,17 @@ where
 {
     vec![
         Property {
-            id: PropertyId::new(RETAINED_BYTE_BOUND),
-            claim: "retained wire bytes stay within L + 401·B + Q·B",
-            kind: Kind::Bound {
-                unit: Unit::WireBytes,
-            },
+            id: PropertyId::new(PAYLOAD_INVENTORY_AGREES),
+            claim: "runtime payload identities and measured decoded sizes match policy at each captured sequencer boundary",
+            kind: Kind::Safety,
             assumes: &[],
             needs: &[Source::View],
             status: Status::Active,
-            check: check_retained::<S>,
-            witness: Some(commit_window_filled),
+            check: check_payload_inventory::<S>,
+            witness: Some(TriggerHistory::Log(payload_retained)),
         },
-        Property {
-            id: PropertyId::new(RESERVED_BYTE_BOUND),
-            claim: "reserved request bytes stay within M + 2·B + h·B",
-            kind: Kind::Bound {
-                unit: Unit::EstimateBytes,
-            },
-            assumes: &[],
-            needs: &[Source::View],
-            status: Status::Active,
-            check: check_reserved::<S>,
-            witness: Some(budget_charged),
-        },
+        bound::<S, RetainedBound>(),
+        bound::<S, ReservedBound>(),
         Property {
             id: PropertyId::new(BUDGET_LEDGERS_AGREE),
             claim: "at rest, no handoff is open, and the byte budget equals the work queue's \
@@ -986,117 +1167,180 @@ where
             needs: &[Source::View, Source::Schedule],
             status: Status::Active,
             check: check_ledgers::<S>,
-            witness: Some(body_handed_off),
+            witness: Some(TriggerHistory::Log(body_handed_off)),
         },
-        Property {
-            id: PropertyId::new(LOOKAHEAD_OVERSHOOT_BOUND),
-            claim: "at rest, above-window retained bytes plus outstanding above-window \
-                    estimates stay within L + H + (W + 1)·B",
-            kind: Kind::Bound {
-                unit: Unit::WireBytes,
-            },
-            assumes: &[],
-            needs: &[Source::View, Source::Schedule],
-            status: Status::Active,
-            check: check_lookahead::<S>,
-            witness: Some(above_window_requested),
-        },
+        bound::<S, LookaheadBound>(),
         Property {
             id: PropertyId::new(TEARDOWN_RETURNS_BASELINE),
-            claim: "once every peer has left, every routine has ended and the input \
-                    queue is empty, at rest, no block-sync charge remains",
+            claim: "once every peer has left, every routine has ended, the input queue \
+                    is empty and every serving lease is released, at rest, no block-sync \
+                    charge remains",
             kind: Kind::Safety,
             assumes: &[],
             needs: &[Source::View, Source::Schedule],
             status: Status::Active,
             check: check_teardown::<S>,
-            witness: Some(routine_ended_owing),
+            witness: Some(TriggerHistory::Log(routine_ended_owing)),
         },
     ]
 }
 
-/// True if no task can run after a step that left the scheduler at
-/// `status`: every task finished or waits on time or an external source.
-/// A worker-starved run still has a ready task, so it isn't at rest.
-fn at_rest(status: SchedulerStatus) -> bool {
-    matches!(
-        status,
-        SchedulerStatus::Quiescent
-            | SchedulerStatus::WaitingOnTime
-            | SchedulerStatus::WaitingOnExternal
-    )
-}
-
-/// Checks [`RETAINED_BYTE_BOUND`] after a step. A holder gap, such as a
-/// sequencer snapshot that disagrees with the holder events, leaves the
-/// retained bytes unknown, so the check reports missing evidence.
-fn check_retained<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
+fn check_payload_inventory<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
 where
     S::View: OwnerView,
 {
-    let (retained, bound, peaks, gap) = cx.view().read_owners(|owners| {
-        (
-            owners.retained(),
-            owners.limits.retained_bound(),
-            owners.peaks(),
-            owners.holder_gap().map(str::to_owned),
-        )
-    });
+    let (observed, gap) = cx
+        .view()
+        .read_owners(|owners| (owners.payloads_observed, owners.payload_gap.clone()));
     if let Some(gap) = gap {
-        cx.missing_evidence(gap);
-        return Verdict::NotApplicable;
+        return cx.violated("runtime payload inventory matches policy", gap);
     }
-    cx.peak("retained-wire-bytes", peaks.retained);
-    cx.peak("input-queue-wire-bytes", peaks.queued);
-    if retained <= bound {
-        return Verdict::Holds;
+    if observed {
+        Verdict::Holds
+    } else {
+        Verdict::NotApplicable
     }
-    cx.violated(
-        format!("the sequencer retains at most L + 401·b + Q·b = {bound} wire bytes"),
-        format!("it retains {retained}"),
+}
+
+fn payload_retained(log: &ObservationLog) -> bool {
+    block_sync_facts(log).any(
+        |fact| matches!(fact, BlockSyncFact::Sequencer { payloads, .. } if !payloads.is_empty()),
     )
 }
 
-/// Checks [`RESERVED_BYTE_BOUND`] after a step, with `h` from
+/// [`RETAINED_BYTE_BOUND`], checked after every step. A holder gap, such
+/// as a sequencer snapshot that disagrees with the holder events, leaves
+/// the retained bytes unknown, so the reading is missing evidence.
+struct RetainedBound;
+
+impl<S: HasView> Bound<S> for RetainedBound
+where
+    S::View: OwnerView,
+{
+    const ID: &'static str = RETAINED_BYTE_BOUND;
+    const CLAIM: &'static str = concat!("retained wire bytes stay within ", retained_formula!());
+    const UNIT: Unit = Unit::WireBytes;
+    const NEEDS: &'static [Source] = &[Source::View];
+    const WITNESS: fn(&ObservationLog) -> bool = commit_window_filled;
+    type Terms = ();
+    type Peaks = [(&'static str, u64); 2];
+
+    fn read(cx: &CheckCtx<'_, S>) -> Reading<(), Self::Peaks> {
+        let (retained, limit, peaks, gap) = cx.view().read_owners(|owners| {
+            (
+                owners.retained(),
+                owners.limits.retained_bound(),
+                owners.peaks(),
+                owners.holder_gap().map(str::to_owned),
+            )
+        });
+        if let Some(gap) = gap {
+            return Reading::MissingEvidence(gap);
+        }
+        Reading::Measured(Measured {
+            quantity: retained,
+            limit,
+            peaks: [
+                ("retained-wire-bytes", peaks.retained),
+                ("input-queue-wire-bytes", peaks.queued),
+            ],
+            terms: (),
+        })
+    }
+
+    fn violation(measured: &Measured<(), Self::Peaks>) -> (String, String) {
+        (
+            format!(
+                concat!(
+                    "the sequencer retains at most ",
+                    retained_formula!(),
+                    " = {} wire bytes"
+                ),
+                measured.limit
+            ),
+            format!("it retains {}", measured.quantity),
+        )
+    }
+}
+
+/// [`RESERVED_BYTE_BOUND`], checked after every step, with `h` from
 /// [`OwnerModel::counted_handoffs`]. A handoff that never ends, such as a
 /// leaked charge, counts only while its routine could still be in it.
-fn check_reserved<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
+struct ReservedBound;
+
+/// What [`ReservedBound`]'s violation text names.
+struct ReservedTerms {
+    limits: Limits,
+    /// `h`, the handoffs the limit counts.
+    handoffs: u64,
+    /// The handoffs open.
+    open: usize,
+}
+
+impl<S: HasView> Bound<S> for ReservedBound
 where
     S::View: OwnerView,
 {
-    let status = cx.status;
-    let (reserved, handoffs, open, peaks, limits, gap) = cx.view().read_owners(|owners| {
+    const ID: &'static str = RESERVED_BYTE_BOUND;
+    const CLAIM: &'static str = concat!("reserved request bytes stay within ", reserved_formula!());
+    const UNIT: Unit = Unit::EstimateBytes;
+    const NEEDS: &'static [Source] = &[Source::View];
+    const WITNESS: fn(&ObservationLog) -> bool = budget_charged;
+    type Terms = ReservedTerms;
+    type Peaks = [(&'static str, u64); 3];
+
+    fn read(cx: &CheckCtx<'_, S>) -> Reading<ReservedTerms, Self::Peaks> {
+        let status = cx.status;
+        let (reserved, handoffs, open, peaks, limits, gap) = cx.view().read_owners(|owners| {
+            (
+                owners.reserved(),
+                owners.counted_handoffs(status),
+                owners.handoffs().len(),
+                owners.peaks(),
+                owners.limits,
+                owners.gap(),
+            )
+        });
+        if let Some(gap) = gap {
+            return Reading::MissingEvidence(gap);
+        }
+        Reading::Measured(Measured {
+            quantity: reserved,
+            limit: limits.reserved_bound(handoffs),
+            peaks: [
+                ("reserved-estimate-bytes", peaks.reserved),
+                (
+                    "past-budget-estimate-bytes",
+                    peaks.reserved.saturating_sub(limits.budget),
+                ),
+                ("open-handoffs", peaks.handoffs),
+            ],
+            terms: ReservedTerms {
+                limits,
+                handoffs,
+                open,
+            },
+        })
+    }
+
+    fn violation(measured: &Measured<ReservedTerms, Self::Peaks>) -> (String, String) {
+        let ReservedTerms {
+            limits,
+            handoffs,
+            open,
+        } = &measured.terms;
         (
-            owners.reserved(),
-            owners.counted_handoffs(status),
-            owners.handoffs().len(),
-            owners.peaks(),
-            owners.limits,
-            owners.gap(),
+            format!(
+                concat!(
+                    "the byte budget counts at most ",
+                    reserved_formula!(),
+                    " = {} bytes, with M = {}, k = {} and h = {}"
+                ),
+                measured.limit, limits.budget, limits.per_request, handoffs
+            ),
+            format!("it counts {}, with {open} handoffs open", measured.quantity),
         )
-    });
-    if let Some(gap) = gap {
-        cx.missing_evidence(gap);
-        return Verdict::NotApplicable;
     }
-    cx.peak("reserved-estimate-bytes", peaks.reserved);
-    cx.peak(
-        "past-budget-estimate-bytes",
-        peaks.reserved.saturating_sub(limits.budget),
-    );
-    cx.peak("open-handoffs", peaks.handoffs);
-    let bound = limits.reserved_bound(handoffs);
-    if reserved <= bound {
-        return Verdict::Holds;
-    }
-    cx.violated(
-        format!(
-            "the byte budget counts at most M + 2·k·B + h·B = {bound} bytes, with M = {}, \
-             k = {} and h = {handoffs}",
-            limits.budget, limits.per_request
-        ),
-        format!("it counts {reserved}, with {open} handoffs open"),
-    )
 }
 
 /// Checks [`BUDGET_LEDGERS_AGREE`] after a step that left the run at rest.
@@ -1113,7 +1357,7 @@ fn check_ledgers<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
 where
     S::View: OwnerView,
 {
-    if !at_rest(cx.status) {
+    if !crate::at_rest(cx.status) {
         return Verdict::NotApplicable;
     }
     let (reserved, queued, unreceived, handoffs, gap) = cx.view().read_owners(|owners| {
@@ -1150,47 +1394,85 @@ where
     Verdict::Holds
 }
 
-/// Checks [`LOOKAHEAD_OVERSHOOT_BOUND`] after a step that left the run at
-/// rest, the boundary at which every routine's snapshot is current.
-fn check_lookahead<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
+/// [`LOOKAHEAD_OVERSHOOT_BOUND`], checked after each step that left the
+/// run at rest, the boundary at which every routine's snapshot is current.
+struct LookaheadBound;
+
+/// What [`LookaheadBound`]'s violation text names.
+struct LookaheadTerms {
+    limits: Limits,
+    quantities: Lookahead,
+}
+
+impl<S: HasView> Bound<S> for LookaheadBound
 where
     S::View: OwnerView,
 {
-    if !at_rest(cx.status) {
-        return Verdict::NotApplicable;
-    }
-    let (quantities, limits, gap) = cx
-        .view()
-        .read_owners(|owners| (owners.lookahead(), owners.limits, owners.gap()));
-    if let Some(gap) = gap {
-        cx.missing_evidence(gap);
-        return Verdict::NotApplicable;
-    }
-    let Lookahead {
-        retained,
-        estimated,
-        hint_error,
-    } = quantities;
-    let total = retained.saturating_add(estimated);
-    cx.peak("above-window-wire-bytes", retained);
-    cx.peak("above-window-estimate-bytes", estimated);
-    cx.peak("hint-error-bytes", hint_error);
-    cx.peak(
-        "past-lookahead-bytes",
-        total.saturating_sub(limits.lookahead),
+    const ID: &'static str = LOOKAHEAD_OVERSHOOT_BOUND;
+    const CLAIM: &'static str = concat!(
+        "at rest, above-window retained bytes plus outstanding above-window estimates \
+         stay within ",
+        lookahead_formula!()
     );
-    let bound = limits.lookahead_bound(hint_error);
-    if total <= bound {
-        return Verdict::Holds;
+    const UNIT: Unit = Unit::WireBytes;
+    const NEEDS: &'static [Source] = &[Source::View, Source::Schedule];
+    const WITNESS: fn(&ObservationLog) -> bool = above_window_requested;
+    type Terms = LookaheadTerms;
+    type Peaks = [(&'static str, u64); 4];
+
+    fn read(cx: &CheckCtx<'_, S>) -> Reading<LookaheadTerms, Self::Peaks> {
+        if !crate::at_rest(cx.status) {
+            return Reading::Unjudged;
+        }
+        let (quantities, limits, gap) = cx
+            .view()
+            .read_owners(|owners| (owners.lookahead(), owners.limits, owners.gap()));
+        if let Some(gap) = gap {
+            return Reading::MissingEvidence(gap);
+        }
+        let Lookahead {
+            retained,
+            estimated,
+            hint_error,
+        } = quantities;
+        let total = retained.saturating_add(estimated);
+        Reading::Measured(Measured {
+            quantity: total,
+            limit: limits.lookahead_bound(hint_error),
+            peaks: [
+                ("above-window-wire-bytes", retained),
+                ("above-window-estimate-bytes", estimated),
+                ("hint-error-bytes", hint_error),
+                (
+                    "past-lookahead-bytes",
+                    total.saturating_sub(limits.lookahead),
+                ),
+            ],
+            terms: LookaheadTerms { limits, quantities },
+        })
     }
-    cx.violated(
-        format!(
-            "above-window bytes R + E stay within L + H + (W + 1)·k·B = {bound}, with \
-             L = {}, H = {hint_error}, W = {} and k = {}",
-            limits.lookahead, limits.workers, limits.per_request
-        ),
-        format!("R = {retained} and E = {estimated}"),
-    )
+
+    fn violation(measured: &Measured<LookaheadTerms, Self::Peaks>) -> (String, String) {
+        let LookaheadTerms { limits, quantities } = &measured.terms;
+        (
+            format!(
+                concat!(
+                    "above-window bytes R + E stay within ",
+                    lookahead_formula!(),
+                    " = {}, with L = {}, H = {}, W = {} and k = {}"
+                ),
+                measured.limit,
+                limits.lookahead,
+                quantities.hint_error,
+                limits.workers,
+                limits.per_request
+            ),
+            format!(
+                "R = {} and E = {}",
+                quantities.retained, quantities.estimated
+            ),
+        )
+    }
 }
 
 /// Checks [`TEARDOWN_RETURNS_BASELINE`] after a step.
@@ -1198,25 +1480,32 @@ where
 /// The trigger is every link the harness made having closed. Settlement is
 /// established apart from the charges: every admitted session's routine,
 /// and every routine that reported a snapshot, has reported its last one,
-/// the sequencer's input queue is empty, and the run is at rest. The input
-/// queue is part of settlement because the sequencer can rest in a submit,
-/// waiting for storage, with bodies still queued: those bodies are the
-/// sequencer's work, which no peer's leaving ends. Then the budget, the
-/// work queue's tally and the routines' unreceived estimates must all be
-/// zero, and no handoff may be open. Before settlement the property is
-/// unsettled, so a run that ends there, including one with a leaked
-/// routine or queued body, is `Inconclusive { TeardownOpen }`, not a
-/// violation.
-fn check_teardown<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
+/// the sequencer's input queue is empty, every serving lease is released,
+/// and the run is at rest. The input queue is part of settlement because
+/// the sequencer can rest in a submit, waiting for storage, with bodies
+/// still queued: those bodies are the sequencer's work, which no peer's
+/// leaving ends. Serving leases are part of it for the same reason: a
+/// serving range read outlives its link's close, and it holds a clone of
+/// the session's sender, and so the session's slot, until storage answers.
+/// Then the budget, the work queue's tally and the routines' unreceived
+/// estimates must all be zero, no handoff may be open, and the service's
+/// session slots must all be free again. Before settlement the property is
+/// pending ([`Pending::BlockTeardownOpen`]), so a run that ends there,
+/// including one with a leaked routine, queued body or serving lease, is
+/// unsettled, not a violation. `receiver-serving-bounded` catches a leaked serving
+/// lease. A serving lease gap leaves settlement unknown, so it is missing
+/// evidence.
+pub(crate) fn check_teardown<S: HasView>(cx: &mut CheckCtx<'_, S>) -> Verdict
 where
     S::View: OwnerView,
 {
     let status = cx.status;
-    let (left, unended, queued, charges, gap) = cx.view().read_owners(|owners| {
+    let (left, unended, queued, serving, charges, gap) = cx.view().read_owners(|owners| {
         (
             owners.peers_left(),
             owners.unended(),
             owners.queued(),
+            owners.serving_leases(),
             [
                 ("the byte budget", owners.reserved()),
                 ("the work queue's tally", owners.queue_reserved()),
@@ -1228,8 +1517,11 @@ where
                     "open handoffs",
                     u64::try_from(owners.handoffs().len()).unwrap_or(u64::MAX),
                 ),
+                ("held session slots", owners.session_slots()),
             ],
-            owners.gap(),
+            owners
+                .gap()
+                .or_else(|| owners.serving_gap().map(str::to_owned)),
         )
     });
     if !left {
@@ -1239,8 +1531,8 @@ where
         cx.missing_evidence(gap);
         return Verdict::NotApplicable;
     }
-    if unended > 0 || queued > 0 || !at_rest(status) {
-        cx.unsettled(Inconclusive::TeardownOpen);
+    if unended > 0 || queued > 0 || serving > 0 || !crate::at_rest(status) {
+        cx.pending(Pending::BlockTeardownOpen);
         return Verdict::NotApplicable;
     }
     match charges.iter().find(|(_, value)| *value > 0) {
@@ -1347,4 +1639,149 @@ fn routine_ended_owing(log: &ObservationLog) -> bool {
         }
         _ => false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use zakura_scheduler::SimInstant;
+
+    use super::*;
+    use crate::{
+        check::{Phase, StepCtx},
+        Identity,
+    };
+
+    /// A harness whose view is a fixed owner model.
+    struct Scripted(Rc<OwnerModel>);
+
+    impl HasView for Scripted {
+        type View = Rc<OwnerModel>;
+
+        fn view(&self) -> Rc<OwnerModel> {
+            self.0.clone()
+        }
+    }
+
+    impl OwnerView for Rc<OwnerModel> {
+        fn read_owners<T>(&self, read: impl FnOnce(&OwnerModel) -> T) -> T {
+            read(self)
+        }
+    }
+
+    /// [`TEARDOWN_RETURNS_BASELINE`]'s verdict on `owners` after a step that
+    /// left the run quiescent, and the missing evidence it reported.
+    fn teardown(owners: OwnerModel) -> (Verdict, Option<String>) {
+        let harness = Scripted(Rc::new(owners));
+        let registered = resource_properties::<Scripted>();
+        let property = registered
+            .iter()
+            .find(|property| property.id == PropertyId::new(TEARDOWN_RETURNS_BASELINE))
+            .expect("the resource properties register teardown");
+        let log = ObservationLog::default();
+        let pick = Identity::advance_time(SimInstant::ZERO);
+        let step = StepCtx {
+            step: 7,
+            pick: &pick,
+            enabled: &[],
+            phase: Phase::Live,
+            budget: u64::MAX,
+            now: SimInstant::ZERO,
+            status: SchedulerStatus::Quiescent,
+            quiescent: true,
+            log: &log,
+        };
+        let mut cx = CheckCtx::new(&step, &harness, (property, &registered), None);
+        let verdict = (property.check)(&mut cx);
+        (verdict, cx.into_parts().missing)
+    }
+
+    /// A model whose only link closed, with no routine and nothing charged,
+    /// and whose service had `free` inbound slots before the link.
+    fn settled(free: usize) -> OwnerModel {
+        let mut owners = OwnerModel::new(Limits::default(), 0);
+        owners.apply(OwnerInput::Links { made: 1, open: 0 });
+        owners.apply(slots(free));
+        owners
+    }
+
+    /// A reading of `inbound` free inbound slots, with every other kind at
+    /// one.
+    fn slots(inbound: usize) -> OwnerInput {
+        OwnerInput::SessionSlots {
+            free: FreeSlots {
+                inbound,
+                outbound: 1,
+                setup: 1,
+                inbound_setup: 1,
+            },
+        }
+    }
+
+    /// The `(expected, actual)` text of `verdict`'s violation.
+    fn violation(verdict: &Verdict) -> (&str, &str) {
+        match verdict {
+            Verdict::Violated(violation) => {
+                (violation.expected.as_str(), violation.actual.as_str())
+            }
+            other => panic!("expected a violation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_settled_teardown_with_every_slot_returned_holds() {
+        let mut owners = settled(2);
+        owners.apply(slots(1));
+        owners.apply(slots(2));
+        assert_eq!(teardown(owners), (Verdict::Holds, None));
+    }
+
+    /// The scripted bypass: one session slot held once teardown settles.
+    #[test]
+    fn a_held_session_slot_violates_once_teardown_settles() {
+        let mut owners = settled(2);
+        owners.apply(slots(1));
+        let (verdict, _) = teardown(owners);
+        assert_eq!(
+            violation(&verdict),
+            (
+                "held session slots is zero once teardown settles",
+                "it counts 1"
+            )
+        );
+    }
+
+    /// A serving lease on height 1 of connection 3, taken if `acquired`.
+    fn lease(acquired: bool) -> OwnerInput {
+        OwnerInput::ServingLease {
+            connection: 3,
+            generation: 1,
+            start: 1,
+            count: 1,
+            acquired,
+        }
+    }
+
+    /// A serving read in flight holds its session's slot, so teardown waits
+    /// for its lease, and judges the slots once the read returns them.
+    #[test]
+    fn teardown_waits_for_an_open_serving_lease() {
+        let mut owners = settled(2);
+        owners.apply(lease(true));
+        owners.apply(slots(1));
+        assert_eq!(teardown(owners.clone()), (Verdict::NotApplicable, None));
+        owners.apply(lease(false));
+        owners.apply(slots(2));
+        assert_eq!(teardown(owners), (Verdict::Holds, None));
+    }
+
+    #[test]
+    fn a_lease_released_without_its_acquisition_is_missing_evidence() {
+        let mut owners = settled(1);
+        owners.apply(lease(false));
+        let (verdict, missing) = teardown(owners);
+        assert_eq!(verdict, Verdict::NotApplicable);
+        assert!(missing.is_some_and(|gap| gap.contains("never took")));
+    }
 }

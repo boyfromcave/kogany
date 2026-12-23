@@ -224,14 +224,14 @@ impl TransparentPools {
     /// same block. The genesis block's parent is [`TransparentPools::default`].
     pub fn apply_block<'a>(
         &self,
-        block: &block::Block,
+        block: &block::BlockRef,
         spent: impl Fn(&transparent::OutPoint) -> Option<&'a transparent::Output>,
     ) -> Result<Self, TransparentPoolsError> {
         if !self.is_sane() {
             return Err(TransparentPoolsError::ParentOutOfRange);
         }
         let mut wide = Wide(self.amounts().map(i128::from));
-        for transaction in &block.transactions {
+        for transaction in block.transactions() {
             for input in transaction.inputs() {
                 // A coinbase input spends nothing.
                 let Some(outpoint) = input.outpoint() else {

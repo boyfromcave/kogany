@@ -95,8 +95,9 @@ async fn verify_in_block(
     let state = service_fn(|_| async { unreachable!("the transaction spends no output") });
     Verifier::new_for_tests(network, state)
         .oneshot(Request::Block {
-            transaction_hash: tx.hash(),
-            transaction: Arc::new(tx),
+            transaction_id: tx.unmined_id(),
+            transaction: Arc::new(tx).into(),
+            parent_utxos: Arc::new(HashMap::new()),
             known_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height,

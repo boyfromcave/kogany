@@ -5,7 +5,9 @@
 //! owner and every identity the request or result names. Digests remain for
 //! replay, not for comparison.
 
-use zakura_chain::block;
+use zakura_chain::{block, work::difficulty::PartialCumulativeWork};
+#[cfg(any(test, zakura_sim))]
+use zakura_header_chain::Attribution;
 use zakura_header_chain::{
     BodyWorkOwner, ErrorCategory, Frontier, HeaderGeneration, HeaderSyncWorkOwner,
     HeaderWorkAuthority, SourceId,
@@ -104,6 +106,16 @@ pub enum RequestIdentity {
         target: Frontier,
         /// How many headers.
         headers: u32,
+        /// The sum of the headers' block work, read from each header's
+        /// compact target: the target's work above `common_ancestor`.
+        /// `None` if a header's target has no work, which preparation
+        /// refuses.
+        work: Option<PartialCumulativeWork>,
+        /// The first header, `common_ancestor`'s child on the target's
+        /// branch. `None` for a request with no headers.
+        first: Option<Frontier>,
+        /// Every header's hash, in the order the request sends them.
+        hashes: Vec<block::Hash>,
     },
     /// `apply_header_target`.
     ApplyHeaderTarget {
@@ -116,6 +128,9 @@ pub enum RequestIdentity {
         parent_hash: Option<block::Hash>,
         /// The target.
         target_tip_hash: block::Hash,
+        /// The sealed insertion's header hashes, in order, or `None` when
+        /// `parent_hash` is.
+        hashes: Option<Vec<block::Hash>>,
     },
     /// `selected_chain_contains`.
     SelectedChainContains {
@@ -126,12 +141,12 @@ pub enum RequestIdentity {
 
 impl RequestIdentity {
     /// The identity of `request`, for the adapter holding `key`. An apply's
-    /// parent is sealed in its target, so the caller that opened the target
-    /// passes it as `apply_parent`. Other requests ignore it.
+    /// parent and headers are sealed in its target, so the caller that
+    /// opened the target passes them as `sealed`. Other requests ignore it.
     pub(crate) fn of(
         request: &HeaderRequest,
         key: &AdapterKey,
-        apply_parent: Option<block::Hash>,
+        sealed: Option<(block::Hash, Vec<block::Hash>)>,
     ) -> Self {
         match request {
             HeaderRequest::ContinuationLocator => RequestIdentity::ContinuationLocator,
@@ -165,13 +180,34 @@ impl RequestIdentity {
                 target: prepare.target,
                 // A request holds at most the transition cap, far below u32.
                 headers: u32::try_from(prepare.entries.len()).unwrap_or(u32::MAX),
+                work: prepare
+                    .entries
+                    .as_slice()
+                    .iter()
+                    .try_fold(PartialCumulativeWork::zero(), |sum, entry| {
+                        sum.checked_add(entry.header.difficulty_threshold.to_work()?)
+                    }),
+                first: prepare.entries.as_slice().first().and_then(|entry| {
+                    let height = prepare.common_ancestor.height.next().ok()?;
+                    Some(Frontier::new(height, entry.header.hash()))
+                }),
+                hashes: prepare
+                    .entries
+                    .as_slice()
+                    .iter()
+                    .map(|entry| entry.header.hash())
+                    .collect(),
             },
-            HeaderRequest::ApplyHeaderTarget { target } => RequestIdentity::ApplyHeaderTarget {
-                owner: target.owner(),
-                source: target.source(),
-                parent_hash: apply_parent,
-                target_tip_hash: target.target_tip_hash(),
-            },
+            HeaderRequest::ApplyHeaderTarget { target } => {
+                let (parent_hash, hashes) = sealed.unzip();
+                RequestIdentity::ApplyHeaderTarget {
+                    owner: target.owner(),
+                    source: target.source(),
+                    parent_hash,
+                    target_tip_hash: target.target_tip_hash(),
+                    hashes,
+                }
+            }
             HeaderRequest::SelectedChainContains { hash } => {
                 RequestIdentity::SelectedChainContains { hash: *hash }
             }
@@ -220,6 +256,8 @@ pub enum ResultIdentity {
     Locator {
         /// Its first entry, the selected tip.
         tip: Frontier,
+        /// Every entry's hash, in order, the tip first.
+        hashes: Vec<block::Hash>,
         /// The header generation it was read at.
         header_generation: HeaderGeneration,
         /// The finalized anchor it was read at.
@@ -228,14 +266,19 @@ pub enum ResultIdentity {
     /// No locator, which the engine port never gives.
     NoLocator,
     /// The VCT repair context resolved.
-    VctResolved,
+    VctResolved {
+        /// The context's locator entry, the repair target's selected
+        /// predecessor, or `None` for an empty locator.
+        locator: Option<Frontier>,
+    },
     /// The VCT repair context was stale.
     VctStale,
     /// A leased path.
     Acquired {
         /// The new lease.
         lease: LeaseKey,
-        /// Where its path starts.
+        /// Where its path starts, one of the request's locators, which the
+        /// owner model checks.
         common_ancestor: Frontier,
         /// Its target.
         target: Frontier,
@@ -258,6 +301,11 @@ pub enum ResultIdentity {
         count: u32,
         /// Whether it reached the target.
         complete: bool,
+        /// Each served header's hash and its parent's, in order: the read
+        /// result's own path. The owner model checks it's a path from the
+        /// read's start to `last`, and the simulator compares the page a
+        /// publisher then hands its writer with it.
+        links: Vec<(block::Hash, block::Hash)>,
     },
     /// The read's `Unavailable` reply.
     PageUnavailable,
@@ -266,13 +314,26 @@ pub enum ResultIdentity {
     /// A sealed target.
     Prepared,
     /// A failed preparation.
-    PrepareFailed(ErrorCategory),
+    PrepareFailed {
+        /// The error's category.
+        category: ErrorCategory,
+        /// Whom the error blames. Test and simulator builds only, so a
+        /// release build compares and copies nothing new.
+        #[cfg(any(test, zakura_sim))]
+        attribution: Attribution,
+    },
     /// `Applied`.
     Applied,
     /// `ResourceStalled`.
     ResourceStalled,
     /// A failed apply.
-    ApplyFailed(ErrorCategory),
+    ApplyFailed {
+        /// The error's category.
+        category: ErrorCategory,
+        /// Whom the error blames, as for [`ResultIdentity::PrepareFailed`].
+        #[cfg(any(test, zakura_sim))]
+        attribution: Attribution,
+    },
     /// The header is on the selected chain here.
     Selected(Frontier),
     /// The header is retained but not selected.
@@ -301,13 +362,16 @@ impl ResultIdentity {
                         .entries()
                         .first()
                         .expect("a selected-path locator is never empty"),
+                    hashes: locator.entries().iter().map(|entry| entry.hash).collect(),
                     header_generation,
                     finalized,
                 }
             }
             HeaderReply::ContinuationLocator(Ok(None)) => ResultIdentity::NoLocator,
-            HeaderReply::VctRepairContext(Ok(VctRepairContextReply::Resolved(_))) => {
-                ResultIdentity::VctResolved
+            HeaderReply::VctRepairContext(Ok(VctRepairContextReply::Resolved(context))) => {
+                ResultIdentity::VctResolved {
+                    locator: context.locator.entries().first().copied(),
+                }
             }
             HeaderReply::VctRepairContext(Ok(VctRepairContextReply::Stale)) => {
                 ResultIdentity::VctStale
@@ -339,6 +403,11 @@ impl ResultIdentity {
                     last,
                     count,
                     complete: page.complete,
+                    links: page
+                        .headers
+                        .iter()
+                        .map(|header| (header.hash(), header.previous_block_hash))
+                        .collect(),
                 }
             }
             HeaderReply::ReadHeaderPath(Ok(ReadPathReply::Unavailable)) => {
@@ -346,18 +415,22 @@ impl ResultIdentity {
             }
             HeaderReply::ReleaseHeaderPath(Ok(())) => ResultIdentity::Released,
             HeaderReply::PrepareHeaderTarget(Ok(_)) => ResultIdentity::Prepared,
-            HeaderReply::PrepareHeaderTarget(Err(error)) => {
-                ResultIdentity::PrepareFailed(error.category)
-            }
+            HeaderReply::PrepareHeaderTarget(Err(error)) => ResultIdentity::PrepareFailed {
+                category: error.category,
+                #[cfg(any(test, zakura_sim))]
+                attribution: error.attribution,
+            },
             HeaderReply::ApplyHeaderTarget(Ok(ApplyHeaderTargetOutcome::Applied)) => {
                 ResultIdentity::Applied
             }
             HeaderReply::ApplyHeaderTarget(Ok(ApplyHeaderTargetOutcome::ResourceStalled(_))) => {
                 ResultIdentity::ResourceStalled
             }
-            HeaderReply::ApplyHeaderTarget(Err(error)) => {
-                ResultIdentity::ApplyFailed(error.category)
-            }
+            HeaderReply::ApplyHeaderTarget(Err(error)) => ResultIdentity::ApplyFailed {
+                category: error.category,
+                #[cfg(any(test, zakura_sim))]
+                attribution: error.attribution,
+            },
             HeaderReply::SelectedChainContains(Ok(membership)) => match membership {
                 SelectedChainMembership::Selected(frontier) => ResultIdentity::Selected(*frontier),
                 SelectedChainMembership::NotSelected => ResultIdentity::NotSelected,
@@ -536,6 +609,11 @@ pub enum OperationStage {
     },
     /// Being completed by the run. Never seen at a step boundary.
     Running,
+    /// Committed by the run, with a reply it hasn't delivered yet.
+    Committed {
+        /// Whether the port still holds the caller's waker.
+        caller_waiting: bool,
+    },
     /// Completed, with a reply its caller hasn't taken, and that reply's
     /// identity as captured when it was made.
     Replied {

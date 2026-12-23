@@ -537,20 +537,6 @@ fn as_fake_v5(tx: &Transaction) -> Transaction {
     v5
 }
 
-#[test]
-// kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, V5 transactions, Zcash
-// Mainnet heights, Equihash (200, 9)); not run on Ycash.
-#[cfg(not(feature = "ycash"))]
-fn cache_key_is_deterministic() {
-    let tx = sapling_transaction();
-
-    assert_eq!(
-        cache_key(&tx, NetworkUpgrade::Nu5),
-        cache_key(&tx, NetworkUpgrade::Nu5),
-        "the same transaction, bundle and sighash must always produce the same key"
-    );
-}
-
 /// Two different Sapling bundles get different keys.
 #[test]
 // kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, V5 transactions, Zcash

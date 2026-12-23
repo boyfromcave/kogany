@@ -124,7 +124,7 @@ impl ZakuraDb {
             Ok(parent) => self.chain_tx_count_at(parent),
             Err(_) => Some(0),
         };
-        let transactions = u64::try_from(finalized.block.transactions.len()).ok();
+        let transactions = u64::try_from(finalized.block.view().transactions().len()).ok();
         let count = parent_count
             .zip(transactions)
             .and_then(|(parent, transactions)| parent.checked_add(transactions));

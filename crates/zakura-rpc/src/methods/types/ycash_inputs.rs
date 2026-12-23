@@ -45,11 +45,12 @@ use zakura_chain::{
 };
 
 use super::{transaction::Input, zec::Zec};
+use zakura_node_services::block_memory::TransactionHandle;
 
 /// The parents read during one RPC call, by transaction id (`None`: not found, not read again),
 /// so the inputs of a block or a transaction that share a parent read it once (ycash6
 /// `SpentInfoDestination`'s `prevTxs`).
-pub(crate) type Parents = HashMap<transaction::Hash, Option<Arc<Transaction>>>;
+pub(crate) type Parents = HashMap<transaction::Hash, Option<TransactionHandle>>;
 
 /// How many parent reads one call keeps in flight at most. The read state runs each read on
 /// the blocking pool that every other RPC and the syncer share, so a call with thousands of

@@ -21,8 +21,8 @@ use zakura_scheduler::{SchedulerConfig, SimInstant};
 use zakura_sim::{
     action::Boundary,
     harness::{self, entry, run_harness, HarnessEntry, RecordInput, Subsystem},
-    property::{CheckCtx, HasView, Kind, Property, PropertyId, Status, Verdict},
-    record::{DrawRecord, Record, StepRecord},
+    property::{CheckCtx, HasView, Kind, Property, PropertyId, Status, TriggerHistory, Verdict},
+    record::{DrawRecord, Record, StepRecord, FULL_REPORT_FILE},
     trace::{
         replay_explained_with, replay_with,
         shrink::{
@@ -215,6 +215,17 @@ impl ActionSource for Owners {
             }
         }
     }
+
+    /// Nothing: it finishes no submitted work.
+    fn recovery(&self, _now: SimInstant, _out: &mut zakura_sim::RecoveryOffer) {}
+
+    /// Nothing: it has no holds.
+    fn enter_drain(&mut self, _log: &mut ObservationLog) {}
+
+    /// None: it holds no submitted work.
+    fn holds_work(&self) -> Option<String> {
+        None
+    }
 }
 
 /// True if this step's observations hold the owner event `event`.
@@ -278,7 +289,7 @@ fn stale_properties<S: Subsystem>() -> Vec<Property<S>> {
         needs: &[],
         status: Status::Active,
         check,
-        witness: Some(witness),
+        witness: Some(TriggerHistory::Log(witness)),
     };
     vec![
         property(
@@ -501,10 +512,15 @@ fn padded_stale_owner_shrinks_to_its_witness() {
     let derived = reduced.meta.derived_from.as_ref().unwrap();
     assert_eq!(derived.trace, original.id);
 
-    // The output keeps the original, the best plan and the reduction log.
+    // The output keeps the original, with its full report, the best plan
+    // and the reduction log.
     assert_eq!(
         std::fs::read(out.path().join(ORIGINAL_DIR).join(TRACE_FILE)).unwrap(),
         std::fs::read(dir.path().join(TRACE_FILE)).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(out.path().join(ORIGINAL_DIR).join(FULL_REPORT_FILE)).unwrap(),
+        std::fs::read(dir.path().join(FULL_REPORT_FILE)).unwrap()
     );
     let best: Plan =
         serde_json::from_slice(&std::fs::read(out.path().join(BEST_PLAN_FILE)).unwrap()).unwrap();
@@ -598,6 +614,7 @@ fn skipped_pick_runs_the_default() {
         offset: None,
         draws: Vec::new(),
         obs: None,
+        machine: None,
     };
     let ping = StepRecord {
         pick: Identity::peer("p1", "ping1").to_string(),
@@ -695,6 +712,7 @@ fn deletion_takes_later_same_source_picks() {
             offset: None,
             draws: Vec::new(),
             obs: None,
+            machine: None,
         })
     };
     let picks = [
@@ -829,6 +847,17 @@ impl ActionSource for Clock {
             event,
         });
     }
+
+    /// Nothing: it finishes no submitted work.
+    fn recovery(&self, _now: SimInstant, _out: &mut zakura_sim::RecoveryOffer) {}
+
+    /// Nothing: it has no holds.
+    fn enter_drain(&mut self, _log: &mut ObservationLog) {}
+
+    /// None: it holds no submitted work.
+    fn holds_work(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Violated at the host-clock read.
@@ -882,7 +911,7 @@ impl Subsystem for PlantedClock {
             needs: &[],
             status: Status::Active,
             check: no_clock_read,
-            witness: Some(any_run),
+            witness: Some(TriggerHistory::Log(any_run)),
         }]
     }
 
@@ -950,9 +979,21 @@ fn interrupt_keeps_best() {
         std::fs::read(out.path().join(ORIGINAL_DIR).join(TRACE_FILE)).unwrap(),
         recorded
     );
-    // The best candidate so far is kept as a plan and re-recorded.
+    // The best candidate keeps its scenario and plan together.
     assert!(out.path().join(BEST_PLAN_FILE).is_file());
     let reduced = open(&out.path().join(REDUCED_DIR));
+    let candidate: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            out.path()
+                .join(zakura_sim::trace::shrink::BEST_CANDIDATE_FILE),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let plan: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(out.path().join(BEST_PLAN_FILE)).unwrap()).unwrap();
+    assert_eq!(candidate["scenario"], reduced.meta.scenario);
+    assert_eq!(candidate["plan"], plan);
     let after = report.after.unwrap();
     assert_eq!(after, Counts::of(&reduced));
     assert!(after.non_default <= report.before.non_default);
@@ -981,6 +1022,7 @@ fn shrink_report_counts_executed_events() {
         Counts {
             non_default: picks(&original),
             events: original.end.as_ref().unwrap().steps,
+            input_bytes: None,
         }
     );
     assert_eq!(
@@ -988,6 +1030,7 @@ fn shrink_report_counts_executed_events() {
         Some(Counts {
             non_default: picks(&reduced),
             events: reduced.end.as_ref().unwrap().steps,
+            input_bytes: None,
         })
     );
     assert!(report.fixed_point && report.stopped.is_none(), "{report:?}");
@@ -1102,7 +1145,7 @@ impl Subsystem for LeakingFailure {
                     Verdict::Holds
                 }
             },
-            witness: Some(any_run),
+            witness: Some(TriggerHistory::Log(any_run)),
         }]
     }
 

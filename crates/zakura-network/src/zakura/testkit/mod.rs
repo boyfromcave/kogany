@@ -1,9 +1,14 @@
 //! Test tooling for the default-off Zakura Iroh/QUIC stack.
 //!
-//! The simulator build, `cfg(zakura_sim)`, compiles only [`regulation`]:
-//! its tests drive the production regulation tools through it. The rest
-//! needs the `zakura-testkit` feature or a test build.
+//! The simulator build, `cfg(zakura_sim)`, compiles only [`regulation`]
+//! and [`discovery`]: its tests drive the production regulation tools
+//! through the first, and its discovery node starts production's discovery
+//! through the second. The rest needs the `zakura-testkit` feature or a
+//! test build, and builds only outside the simulator: it runs on tokio's
+//! types, which the simulator build replaces.
 
+#[cfg(zakura_sim)]
+pub mod discovery;
 #[cfg(zakura_sim)]
 pub mod regulation;
 
@@ -11,7 +16,7 @@ pub mod regulation;
 macro_rules! test_stack {
     ($($item:item)*) => {
         $(
-            #[cfg(any(test, feature = "zakura-testkit"))]
+            #[cfg(all(any(test, feature = "zakura-testkit"), not(zakura_sim)))]
             $item
         )*
     };
@@ -40,6 +45,8 @@ test_stack! {
     pub use cluster::{ClusterTopology, ZakuraTestCluster};
     pub use endpoint::LocalEndpointFactory;
     pub use hostile::HostilePeer;
+    #[cfg(test)]
+    pub(crate) use node::startup_committed_view;
     pub use node::{ZakuraTestNode, ZakuraTestNodeBuilder};
     pub use recorder::{InboundRecorder, RecordedInbound};
     pub use trace_capture::TraceCapture;

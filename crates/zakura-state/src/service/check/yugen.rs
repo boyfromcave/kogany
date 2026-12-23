@@ -27,11 +27,11 @@ pub(crate) struct ChainCoins<'a> {
 
 impl YugenCoinsRead for ChainCoins<'_> {
     fn parent_utxo(&self, outpoint: &transparent::OutPoint) -> Option<transparent::OrderedUtxo> {
-        if self.chain.spent_utxos.contains_key(outpoint) {
+        if self.chain.spent_utxo(outpoint).is_some() {
             return None;
         }
-        match self.chain.created_utxos.get(outpoint) {
-            Some(utxo) => Some(utxo.as_ref().clone()),
+        match self.chain.created_ordered_utxo(outpoint) {
+            Some(utxo) => Some(utxo.clone()),
             None => self.db.utxo(outpoint),
         }
     }
@@ -172,7 +172,7 @@ fn leaf_proofs_verified(
         YugenLeafProofs::Verified(verified) => verified.as_ref(),
         YugenLeafProofs::Unverified => &[],
     };
-    for (index, tx) in block.block.transactions.iter().enumerate() {
+    for (index, tx) in block.block.view().transactions().enumerate() {
         let Some(field) = tx.yugen().filter(|field| !field.is_bundle()) else {
             continue;
         };
@@ -250,9 +250,10 @@ pub fn outputs_with_record_outputs(
         return None;
     }
     let mut view = block.clone();
+    let new_outputs = Arc::make_mut(&mut view.new_outputs);
     for bundle in delta.1.iter() {
         for (outpoint, utxo) in &bundle.created {
-            view.new_outputs.insert(*outpoint, utxo.clone());
+            new_outputs.insert(*outpoint, utxo.clone());
         }
     }
     Some(view)
@@ -300,7 +301,7 @@ pub fn bundle_block_rules(
 /// coinbase's records are not checked, as in ycash6's `Trial`). Returns the skipped fees.
 pub fn bundle_masked_rules(
     network: &Network,
-    block: &zakura_chain::block::Block,
+    block: &zakura_chain::block::BlockRef,
     height: zakura_chain::block::Height,
     bundles: &[BundleCoins],
 ) -> Result<u64, kogany_yugen::reject::Reject> {
@@ -311,7 +312,7 @@ pub fn bundle_masked_rules(
 /// (ycash6 `BlockResult::run`, what `TemplateRecordRun` puts at the coinbase's tail).
 pub fn bundle_masked_rules_and_run(
     network: &Network,
-    block: &zakura_chain::block::Block,
+    block: &zakura_chain::block::BlockRef,
     height: zakura_chain::block::Height,
     bundles: &[BundleCoins],
 ) -> Result<(u64, Vec<(Vec<u8>, u64)>), kogany_yugen::reject::Reject> {
@@ -343,17 +344,17 @@ pub fn bundle_masked_rules_and_run(
     let (mut w5_weight, mut w5_bytes, mut skipped_fees) = (0u64, 0u64, 0u64);
     let mut pays: Vec<(Vec<u8>, u64)> = Vec::new();
     for coins in bundles {
-        let tx = block.transactions.get(coins.tx_index).ok_or_else(fault)?;
+        let tx = block.transaction_at(coins.tx_index).ok_or_else(fault)?;
         let Transaction::V4 {
             yugen: Some(field), ..
-        } = tx.as_ref()
+        } = tx
         else {
             return Err(fault());
         };
         let bundle = kogany_yugen::bundle::decode(&field.transfer)?;
         // The semantic verifier found this bundle's proofs in the block's sidecar (B5).
         let proofs = block
-            .yugen_proofs
+            .yugen_proofs()
             .entries
             .iter()
             .find(|e| e.txid == coins.txid)
@@ -437,7 +438,7 @@ pub fn bundle_masked_rules_and_run(
         w5_bytes,
         kogany_yugen::bundle::record_run_bytes(&run),
     )?;
-    let coinbase = block.transactions.first().ok_or_else(fault)?;
+    let coinbase = block.transaction_at(0).ok_or_else(fault)?;
     if coinbase.is_coinbase() {
         let outputs = coinbase.outputs();
         kogany_yugen::bundle::check_coinbase(
@@ -463,8 +464,8 @@ fn check_coinbase_without_skipped_fees(
     let mut fees: i128 = 0;
     for tx in block
         .block
-        .transactions
-        .iter()
+        .view()
+        .transactions()
         .filter(|tx| !tx.is_coinbase())
     {
         let value = tx
@@ -477,7 +478,7 @@ fn check_coinbase_without_skipped_fees(
     }
     let subsidy = zakura_chain::parameters::subsidy::block_subsidy(block.height, network, None)
         .map_err(|_| fault())?;
-    let coinbase = block.block.transactions.first().ok_or_else(fault)?;
+    let coinbase = block.block.transaction_at(0).ok_or_else(fault)?;
     let mut paid: i128 = 0;
     for output in coinbase.outputs() {
         paid += i128::from(i64::from(output.value));

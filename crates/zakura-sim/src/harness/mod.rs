@@ -13,18 +13,25 @@
 pub mod block_node;
 pub mod block_semantic;
 pub mod block_sync;
+pub mod block_work;
 pub mod coverage;
 pub mod discovery;
+pub mod discovery_machine;
+pub mod discovery_service;
 pub mod fixtures;
 pub mod header_node;
 pub mod header_sync;
+pub mod header_work;
+pub mod machine;
 pub mod policy;
 mod record;
 pub mod scenario;
+pub mod sync;
+pub mod sync_wire;
 pub mod wire_node;
 pub mod wire_plans;
 
-use std::{fmt, net::SocketAddr, rc::Rc, time::Duration};
+use std::{cell::RefCell, fmt, net::SocketAddr, rc::Rc, time::Duration};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -34,7 +41,7 @@ pub(crate) use record::write_trace;
 pub use record::{record, record_witness, RecordError, RecordInput, WITNESS_FILE};
 
 use crate::{
-    check::{Checker, Phase, PropertyReport, StepCtx, Violation},
+    check::{Checker, Phase, PropertyReport, StepCtx, Unfinished, Violation},
     end::{HarnessFailure, Outcome, RunEnd},
     explore::{self, ExploreRun},
     net::Net,
@@ -43,7 +50,7 @@ use crate::{
         Assume, Assumptions, CheckCtx, CheckEvent, HasView, Kind, Property, PropertyId, Registry,
         RegistryChecker, Source, Sources, Status, Tee, Verdict,
     },
-    record::{CONTRACT_VERSION, FORMAT_VERSION},
+    record::{FullReport, CONTRACT_VERSION, FORMAT_VERSION},
     sim::NO_LIVELOCK,
     trace::{
         meta::{BudgetRecord, PropertyRef, SchedulerRecord, RNG},
@@ -127,6 +134,54 @@ pub trait Subsystem: HasView + Sized + 'static {
     /// Decodes a scenario from exactly [`Subsystem::SCENARIO_BYTES`] bytes of
     /// fuzz input.
     fn draw(prefix: &[u8]) -> Self::Scenario;
+
+    /// The scenario families `draw` picks by a tag at the prefix's start,
+    /// such as a saved scenario's two bytes. A uniform draw almost never
+    /// writes a tag, so `zakura-sim generate` writes each family's tag on a
+    /// share of its runs. Every tag `draw` matches must be listed, and a
+    /// draw that matches none lists none, the default.
+    fn families() -> Vec<ScenarioFamily> {
+        Vec::new()
+    }
+
+    /// Whether this generator reads `prefix`, exactly
+    /// [`Subsystem::SCENARIO_BYTES`] long, as its own rather than drawing a
+    /// fallback scenario for it, as `draw` does for another generator's
+    /// prefix. Every prefix by default.
+    fn accepts(_prefix: &[u8]) -> bool {
+        true
+    }
+
+    /// Carries a full fuzz input built for an older `generator` to this one
+    /// with its meaning kept, as a seed's `derived_from` claims it was. Fails
+    /// by default: a harness that never changed its generator migrates
+    /// nothing.
+    fn migrate(_source: &[u8], generator: u32) -> Result<Vec<u8>, String> {
+        Err(format!(
+            "{} migrates no generator-{generator} input",
+            Self::NAME
+        ))
+    }
+}
+
+/// One scenario family a harness's draw picks by a tag
+/// ([`Subsystem::families`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScenarioFamily {
+    /// The family's name, as `zakura-sim generate` reports it.
+    pub name: &'static str,
+    /// The bytes at the prefix's start that pick it.
+    pub tag: Vec<u8>,
+}
+
+impl ScenarioFamily {
+    /// The family `tag` picks, named `name`.
+    pub fn new(name: &'static str, tag: impl Into<Vec<u8>>) -> Self {
+        ScenarioFamily {
+            name,
+            tag: tag.into(),
+        }
+    }
 }
 
 /// Why a harness couldn't run a scenario.
@@ -186,17 +241,47 @@ pub fn run_prepared<S: Subsystem>(
     sink: &mut dyn RecordSink,
     extra: Option<&mut dyn Checker>,
 ) -> Result<RunReport, HarnessError> {
+    let (report, ()) =
+        run_reading::<S, ()>(scenario, prepared, input, sink, extra, |_, _, _, _| ())?;
+    Ok(report)
+}
+
+/// [`run_prepared`], also returning what `read` takes from the harness and
+/// the run's final end, reports and log, before the scheduler shuts down
+/// ([`Sim::on_end`]), since shutdown can resume suspended tasks.
+pub(crate) fn run_reading<S: Subsystem, T: 'static>(
+    scenario: &S::Scenario,
+    prepared: S::Prepared,
+    input: PlanInput,
+    sink: &mut dyn RecordSink,
+    extra: Option<&mut dyn Checker>,
+    read: impl FnOnce(&S, &RunEnd, &[PropertyReport], &ObservationLog) -> T + 'static,
+) -> Result<(RunReport, T), HarnessError> {
     // One read of the assumptions sets both the step loop's livelock limit
     // and the checker's, so the two can't disagree (V12 F-299).
     let assumptions = S::assumptions(scenario);
     let config = limit_livelock(S::config(scenario), &assumptions);
     let mut sim = Sim::new(config, input);
     let this = Rc::new(S::build(&mut sim, scenario, prepared));
+    let read_out = Rc::new(RefCell::new(None));
+    sim.on_end({
+        let this = Rc::clone(&this);
+        let read_out = Rc::clone(&read_out);
+        move |end, properties, log| {
+            let snapshot = this.snapshot();
+            *read_out.borrow_mut() = Some((read(&this, end, properties, log), snapshot));
+        }
+    });
     let mut checker = registry_checker(&this, assumptions);
     let report = match extra {
         Some(extra) => sim.run(&mut Tee(Dyn(&mut *checker), Dyn(extra)), sink),
         None => sim.run(&mut *checker, sink),
     };
+    let (read, snapshot) = read_out
+        .borrow_mut()
+        .take()
+        .expect("`Sim::run` runs its end hooks once");
+    sink.report(&FullReport::new(&report.properties, snapshot));
     // The harness outlives the run, so production tasks never see their
     // handles close mid-run.
     drop(checker);
@@ -206,7 +291,7 @@ pub fn run_prepared<S: Subsystem>(
             failure: failure.clone(),
             report: Box::new(report),
         }),
-        _ => Ok(report),
+        _ => Ok((report, read)),
     }
 }
 
@@ -229,6 +314,7 @@ pub fn meta<S: Subsystem>(scenario: &S::Scenario) -> Result<MetaRecord, HarnessE
         fixtures: Vec::new(),
         properties: registered::<S>(),
         input: None,
+        plan: None,
         derived_from: None,
     })
 }
@@ -352,6 +438,9 @@ pub struct HarnessEntry {
     pub generator: u32,
     /// [`Subsystem::SCENARIO_BYTES`].
     pub scenario_bytes: usize,
+    /// Whether the harness drives a pure machine. A machine reads a short input
+    /// as it is; every other harness reads missing scenario bytes as 0.
+    pub machine: bool,
     /// [`Subsystem::COMPOSES`].
     pub composes: &'static [&'static str],
     /// [`Subsystem::PLANTED`].
@@ -362,8 +451,8 @@ pub struct HarnessEntry {
     pub meta: fn(&Value) -> Result<MetaRecord, HarnessError>,
     /// [`run_config`] for a serialized scenario.
     pub config: fn(&Value) -> Result<RunConfig, HarnessError>,
-    /// [`Subsystem::draw`], serialized. The prefix must be exactly
-    /// `scenario_bytes` long.
+    /// [`Subsystem::draw`], serialized. Outside a machine, the prefix must be
+    /// exactly `scenario_bytes` long.
     pub draw: fn(&[u8]) -> Value,
     /// Every property the harness checks in any scenario, with its status.
     pub properties: fn() -> Vec<PropertyRef>,
@@ -372,14 +461,42 @@ pub struct HarnessEntry {
     /// [`explore::run_bytes`]: a full fuzz input, the sink, and an extra
     /// checker.
     pub run_bytes: fn(&[u8], &mut dyn RecordSink, Option<&mut dyn Checker>) -> ExploreRun,
+    /// [`Subsystem::accepts`].
+    pub accepts: fn(&[u8]) -> bool,
+    /// [`Subsystem::families`]. A machine has none.
+    pub families: fn() -> Vec<ScenarioFamily>,
+    /// [`Subsystem::migrate`].
+    pub migrate: fn(&[u8], u32) -> Result<Vec<u8>, String>,
 }
 
 /// [`HarnessEntry::witness`]: the serialized scenario, the input, the
-/// property, the expectation and the sink.
+/// property, the expectation, the expected co-violations and the sink.
 pub type WitnessFn =
-    fn(&Value, PlanInput, &str, Expect, &mut dyn RecordSink) -> Result<(), WitnessError>;
+    fn(&Value, PlanInput, &str, Expect, &[String], &mut dyn RecordSink) -> Result<(), WitnessError>;
 
 impl HarnessEntry {
+    /// The scenario that the full fuzz `input`'s prefix decodes to.
+    pub fn scenario(&self, input: &[u8]) -> Value {
+        (self.draw)(&self.prefix(input))
+    }
+
+    /// Whether the harness's generator reads the full fuzz `input`'s prefix
+    /// as its own ([`Subsystem::accepts`]).
+    pub fn accepts_input(&self, input: &[u8]) -> bool {
+        (self.accepts)(&self.prefix(input))
+    }
+
+    /// The prefix `draw` reads from the full fuzz `input`: a machine's whole
+    /// input, else its first `scenario_bytes`, with missing bytes read as 0.
+    fn prefix(&self, input: &[u8]) -> Vec<u8> {
+        let prefix = &input[..input.len().min(self.scenario_bytes)];
+        let mut padded = prefix.to_vec();
+        if !self.machine {
+            padded.resize(self.scenario_bytes, 0);
+        }
+        padded
+    }
+
     /// Property `id`'s status in this harness, as the explorer's classifier
     /// reads it. `None` if the harness never reports `id`.
     pub fn status(&self, id: &str) -> Option<Status> {
@@ -407,6 +524,7 @@ pub const fn entry<S: Subsystem>() -> HarnessEntry {
         name: S::NAME,
         generator: S::GENERATOR,
         scenario_bytes: S::SCENARIO_BYTES,
+        machine: false,
         composes: S::COMPOSES,
         planted: S::PLANTED,
         run: run_value::<S>,
@@ -416,11 +534,23 @@ pub const fn entry<S: Subsystem>() -> HarnessEntry {
         properties: registered::<S>,
         witness: witness_value::<S>,
         run_bytes: explore::run_bytes::<S>,
+        accepts: S::accepts,
+        families: S::families,
+        migrate: S::migrate,
     }
 }
 
 /// Every harness, by name.
 pub static HARNESSES: &[HarnessEntry] = &[
+    block_work::ENTRY,
+    block_work::FUNDING_ENTRY,
+    block_work::DECODED_RETENTION_ENTRY,
+    header_work::REACTOR_ENTRY,
+    header_work::PUBLISHER_ENTRY,
+    block_work::REACTOR_ENTRY,
+    discovery_machine::BOOK_ENTRY,
+    discovery_machine::STATE_ENTRY,
+    entry::<discovery::VerificationCapacity>(),
     entry::<fixtures::Race<fixtures::LostUpdate>>(),
     entry::<fixtures::Race<fixtures::SnapshotReserve>>(),
     entry::<fixtures::Race<fixtures::MissedNotify>>(),
@@ -432,8 +562,15 @@ pub static HARNESSES: &[HarnessEntry] = &[
     entry::<discovery::WaitComplete>(),
     entry::<header_sync::Smoke>(),
     entry::<header_sync::Storage>(),
+    entry::<header_sync::ReleaseWake>(),
+    entry::<header_sync::Liveness>(),
+    entry::<header_sync::Flood>(),
+    entry::<header_sync::RepairHarness>(),
     entry::<block_sync::Storage>(),
     entry::<header_sync::HeaderWire>(),
+    entry::<discovery_service::DiscoveryWire>(),
+    entry::<sync::SyncStorage>(),
+    entry::<sync_wire::SyncWire>(),
 ];
 
 /// The harness named `name`.
@@ -474,11 +611,12 @@ fn witness_value<S: Subsystem>(
     input: PlanInput,
     property: &str,
     expect: Expect,
+    also_violates: &[String],
     sink: &mut dyn RecordSink,
 ) -> Result<(), WitnessError> {
     let scenario = scenario::<S>(value)
         .map_err(|error| WitnessError::UnsupportedScenario(error.to_string()))?;
-    witness_into::<S>(&scenario, input, property, expect, sink)
+    witness_into::<S>(&scenario, input, property, expect, also_violates, sink)
 }
 
 /// [`HarnessEntry::draw`] for `S`.
@@ -611,5 +749,10 @@ impl Checker for Dyn<'_> {
     /// Forwards to the checker.
     fn step_loop_violation(&mut self, violation: &Violation) {
         self.0.step_loop_violation(violation);
+    }
+
+    /// Forwards to the checker.
+    fn unfinished(&self) -> Unfinished {
+        self.0.unfinished()
     }
 }

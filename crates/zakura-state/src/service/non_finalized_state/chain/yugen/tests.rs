@@ -192,7 +192,7 @@ fn finalized(height: Height, hash: block::Hash, block: &Arc<Block>) -> Finalized
     let transaction_hashes: Arc<[_]> = hashes(block).into();
     FinalizedBlock::from_checkpoint_verified(
         CheckpointVerifiedBlock(SemanticallyVerifiedBlock {
-            block: block.clone(),
+            block: block.clone().into(),
             hash,
             height,
             new_outputs: Default::default(),
@@ -200,6 +200,7 @@ fn finalized(height: Height, hash: block::Hash, block: &Arc<Block>) -> Finalized
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            origin: crate::BlockOrigin::Network,
             yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
         }),
         Treestate::default(),
@@ -500,7 +501,7 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
     let dir = TempDir::new().unwrap();
     let db = open_db(&network, &dir);
     let semantic = |b: &(Height, block::Hash, Arc<Block>)| SemanticallyVerifiedBlock {
-        block: b.2.clone(),
+        block: b.2.clone().into(),
         hash: b.1,
         height: b.0,
         new_outputs: Default::default(),
@@ -508,6 +509,7 @@ fn an_unavailable_pool_state_is_a_node_fault_never_a_block_verdict() {
         deferred_pool_balance_change: None,
         auth_data_root: None,
         receipt_order: None,
+        origin: crate::BlockOrigin::Network,
         yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
     };
 
@@ -660,7 +662,7 @@ fn a_leaf_is_accepted_only_with_proofs_verified_against_the_chains_anchor() {
             &chain,
             &db,
             &SemanticallyVerifiedBlock {
-                block: b.2.clone(),
+                block: b.2.clone().into(),
                 hash: b.1,
                 height: b.0,
                 new_outputs: Default::default(),
@@ -668,6 +670,7 @@ fn a_leaf_is_accepted_only_with_proofs_verified_against_the_chains_anchor() {
                 deferred_pool_balance_change: None,
                 auth_data_root: None,
                 receipt_order: None,
+                origin: crate::BlockOrigin::Network,
                 yugen_leaf_proofs: proofs,
             },
         )
@@ -1669,7 +1672,7 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
         let b = (Height(h), hash_at(h, 3), block.clone());
         let t = transition(&network, &empty, &chain, &coins, &b, true).expect("applies");
         let semantic = SemanticallyVerifiedBlock {
-            block: block.clone(),
+            block: block.clone().into(),
             hash: b.1,
             height: b.0,
             new_outputs: Default::default(),
@@ -1677,6 +1680,7 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            origin: crate::BlockOrigin::Network,
             yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
         };
         let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
@@ -1740,7 +1744,7 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
             .expect("the other transfers apply");
         assert!(t.bundles[0].skipped_fees > 0);
         let semantic = SemanticallyVerifiedBlock {
-            block: block.clone(),
+            block: block.clone().into(),
             hash: b.1,
             height: b.0,
             new_outputs: Default::default(),
@@ -1748,6 +1752,7 @@ fn deposit_scripts_the_sidecar_and_the_record_run_are_checked_with_the_mask() {
             deferred_pool_balance_change: None,
             auth_data_root: None,
             receipt_order: None,
+            origin: crate::BlockOrigin::Network,
             yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
         };
         let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(

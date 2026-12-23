@@ -14,6 +14,7 @@ use zakura_chain::{
     serialization::ZcashDeserializeInto,
     transaction::{self, LockTime, Transaction},
     transparent::{self, OrderedUtxo},
+    value_balance::ValueBalance,
 };
 
 use crate::{
@@ -28,9 +29,9 @@ use crate::{
             utxo::transparent_spend,
         },
         finalized_state::FinalizedState,
-        non_finalized_state::CreatedUtxos,
+        non_finalized_state::Chain,
     },
-    SemanticallyVerifiedBlock, ValidateContextError,
+    SemanticallyVerifiedBlock, TransactionLocation, ValidateContextError,
 };
 
 /// `CTxIn::SEQUENCE_FINAL`.
@@ -371,25 +372,40 @@ fn block_at(height: u32, transactions: Vec<Transaction>) -> SemanticallyVerified
     Arc::new(block).into()
 }
 
-/// A fork's created UTXOs: the parent output, mined at `height` on this fork.
-fn fork_with_parent(parent: transparent::OutPoint, height: u32) -> CreatedUtxos {
-    let mut created = CreatedUtxos::default();
-    created.insert(
-        parent,
-        Arc::new(OrderedUtxo::new(output(10), Height(height), 1)),
+/// A fork that created the parent output in a block at `height`.
+fn fork_with_parent(network: &Network, parent: transparent::OutPoint, height: u32) -> Chain {
+    let mut fork = Chain::new(
+        network,
+        Height(height - 1),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        ValueBalance::zero(),
     );
-    created
+    let mut block = block_at(height, Vec::new()).test_with_zero_spent_utxos();
+    block.new_outputs = Arc::new(HashMap::from([(
+        parent,
+        OrderedUtxo::new(output(10), Height(height), 1),
+    )]));
+    fork.tx_loc_by_hash.insert(
+        parent.hash,
+        TransactionLocation::from_usize(Height(height), 1),
+    );
+    fork.blocks.insert(Height(height), Arc::new(block));
+    fork
 }
 
 /// The block-level check through the spend lookup `validate_and_commit` uses, on one fork.
 fn check_block_on_fork(
     network: &Network,
     finalized: &FinalizedState,
-    fork: &CreatedUtxos,
+    fork: &Chain,
     block: &SemanticallyVerifiedBlock,
 ) -> Result<(), ValidateContextError> {
     let spent: HashMap<transparent::OutPoint, OrderedUtxo> =
-        transparent_spend(block, fork, &Default::default(), &finalized.db)?;
+        transparent_spend(block, Some(fork), &finalized.db)?;
     block_sequence_locks_are_satisfied(network, block, &spent)
 }
 
@@ -408,14 +424,14 @@ fn vault_bip68_reorg_lock_satisfied_on_one_fork_only() {
     let block = block_at(20, vec![spend(&[(parent, 4)])]);
 
     // Fork A mined the parent at 16: 16 + 4 <= 20.
-    let fork_a = fork_with_parent(parent, 16);
+    let fork_a = fork_with_parent(&network, parent, 16);
     assert_eq!(
         check_block_on_fork(&network, &finalized, &fork_a, &block),
         Ok(())
     );
 
     // Fork B mined the same parent at 17: 17 + 4 > 20.
-    let fork_b = fork_with_parent(parent, 17);
+    let fork_b = fork_with_parent(&network, parent, 17);
     let error = check_block_on_fork(&network, &finalized, &fork_b, &block).unwrap_err();
     assert_eq!(
         error,
@@ -449,7 +465,7 @@ fn vault_bip68_parent_in_the_same_block() {
         .expect("opening an ephemeral database should succeed");
 
     let funding = outpoint(0xdd, 0);
-    let fork = fork_with_parent(funding, 12);
+    let fork = fork_with_parent(&network, funding, 12);
     let parent_tx = spend(&[(funding, SEQUENCE_FINAL)]);
     let parent_tx = v4(parent_tx.inputs().to_vec(), vec![output(5)]);
     let child_output = transparent::OutPoint {

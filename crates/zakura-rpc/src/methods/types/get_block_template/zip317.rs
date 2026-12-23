@@ -1,17 +1,11 @@
-//! The [ZIP-317 block production algorithm](https://zips.z.cash/zip-0317#block-production).
+//! Block template transaction selection under the
+//! [ZIP-317 block production](https://zips.z.cash/zip-0317#block-production) limits.
 //!
-//! This is recommended algorithm, so these calculations are not consensus-critical,
-//! or standardised across node implementations:
-//! > it is sufficient to use floating point arithmetic to calculate the argument to `floor`
-//! > when computing `size_target`, since there is no consensus requirement for this to be
-//! > exactly the same between implementations.
-
-use std::collections::{HashMap, HashSet};
-
-use rand_10::{
-    distr::{weighted::WeightedIndex, Distribution},
-    rng as thread_rng,
-};
+//! ZIP-317 recommends weighted-random selection. Zakura instead selects
+//! deterministically by ancestor-package fee per cost, which ZIP-317 permits
+//! because selection is not consensus-critical. Templates still respect the
+//! ZIP-317 block size, sigop and unpaid-action limits, and the ZIP 218
+//! shielded limits once they are active.
 
 use zakura_chain::{
     amount::{self, Amount},
@@ -21,13 +15,23 @@ use zakura_chain::{
         SAPLING_BLOCK_IO_LIMIT, SPROUT_BLOCK_JOINSPLIT_LIMIT,
     },
     serialization::{CompactSizeMessage, TrustedPreallocate, ZcashSerialize},
-    transaction::{self, ShieldedActionCounts, VerifiedUnminedTx},
+    transaction::{
+        self, zip317::BLOCK_UNPAID_ACTION_LIMIT, ShieldedActionCounts, VerifiedUnminedTx,
+    },
     work::equihash::Solution,
 };
 use zakura_consensus::{error::TransactionError, MAX_BLOCK_SIGOPS};
 use zakura_node_services::mempool::TransactionDependencies;
 
 use crate::methods::types::transaction::{CoinbaseResourceUsage, TransactionTemplate};
+
+mod indexed;
+
+#[cfg(test)]
+mod selection_tests;
+
+#[cfg(test)]
+mod selection_variants;
 
 #[cfg(test)]
 mod tests;
@@ -36,6 +40,8 @@ mod tests;
 use crate::methods::types::get_block_template::InBlockTxDependenciesDepth;
 
 use super::MinerParams;
+
+use indexed::IndexedSelector;
 
 /// Used in the return type of [`select_mempool_transactions()`] for test compilations.
 #[cfg(test)]
@@ -65,8 +71,14 @@ fn block_template_overhead_bytes(net: &Network) -> usize {
     header_bytes + transaction_count_bytes
 }
 
-/// Selects mempool transactions for block production according to [ZIP-317],
-/// using fee-independent coinbase resource usage and the mempool.
+/// Selects mempool transactions for block production within the [ZIP-317]
+/// limits, using fee-independent coinbase resource usage and the mempool.
+///
+/// Selection is deterministic: packages are ranked by descending fee per cost
+/// of the transaction with its unselected mempool ancestors, then oldest
+/// insertion time and TXID.
+/// Parents always precede their children. `mempool_txs` should be in the
+/// mempool's mining order, which already ranks packages this way.
 ///
 /// The reserved maximum coinbase transaction size includes the largest valid
 /// coinbase input script, so mining pools can append their tags. Coinbase size
@@ -78,8 +90,6 @@ fn block_template_overhead_bytes(net: &Network) -> usize {
 ///
 /// [ZIP-317]: https://zips.z.cash/zip-0317#block-production
 #[allow(clippy::too_many_arguments, clippy::unwrap_in_result)]
-// Ycash (W8-a): the node selects with `select_mempool_transactions_filtered`; tests call this.
-#[cfg_attr(feature = "ycash", allow(dead_code))]
 pub fn select_mempool_transactions(
     net: &Network,
     height: Height,
@@ -88,292 +98,11 @@ pub fn select_mempool_transactions(
     mempool_txs: Vec<VerifiedUnminedTx>,
     mempool_tx_deps: TransactionDependencies,
 ) -> Result<Vec<SelectedMempoolTx>, TransactionError> {
-    #[cfg(feature = "ycash")]
-    return select_mempool_transactions_filtered(
-        net,
-        height,
-        miner_params,
-        nsm_value_balance,
-        mempool_txs,
-        mempool_tx_deps,
-        None,
-    );
-
-    #[cfg(not(feature = "ycash"))]
-    select_mempool_transactions_inner(
-        net,
-        height,
-        miner_params,
-        nsm_value_balance,
-        mempool_txs,
-        mempool_tx_deps,
-    )
-}
-
-/// Ycash (W8-a): [`select_mempool_transactions`] with the template filter `filter` (the vault
-/// and YED checks of ycashd's `TestForBlock`) asked about each candidate that fits the limits.
-#[cfg(feature = "ycash")]
-#[allow(clippy::too_many_arguments)]
-pub fn select_mempool_transactions_filtered(
-    net: &Network,
-    height: Height,
-    miner_params: &MinerParams,
-    nsm_value_balance: Option<Amount<amount::NonNegative>>,
-    mempool_txs: Vec<VerifiedUnminedTx>,
-    mempool_tx_deps: TransactionDependencies,
-    filter: Option<super::ycash::TemplateFilter>,
-) -> Result<Vec<SelectedMempoolTx>, TransactionError> {
-    select_mempool_transactions_inner(
-        net,
-        height,
-        miner_params,
-        nsm_value_balance,
-        mempool_txs,
-        mempool_tx_deps,
-        filter,
-    )
-}
-
-#[allow(clippy::too_many_arguments, clippy::unwrap_in_result)]
-fn select_mempool_transactions_inner(
-    net: &Network,
-    height: Height,
-    miner_params: &MinerParams,
-    nsm_value_balance: Option<Amount<amount::NonNegative>>,
-    mempool_txs: Vec<VerifiedUnminedTx>,
-    mempool_tx_deps: TransactionDependencies,
-    #[cfg(feature = "ycash")] filter: Option<super::ycash::TemplateFilter>,
-) -> Result<Vec<SelectedMempoolTx>, TransactionError> {
     let coinbase_resources =
         TransactionTemplate::coinbase_resource_usage(net, height, miner_params, nsm_value_balance)?;
+    let limits = BlockTemplateLimits::initial(net, height, coinbase_resources);
 
-    let tx_dependencies = mempool_tx_deps.dependencies();
-    let (independent_mempool_txs, mut dependent_mempool_txs): (HashMap<_, _>, HashMap<_, _>) =
-        mempool_txs
-            .into_iter()
-            .map(|tx| (tx.transaction.id().mined_id(), tx))
-            .partition(|(tx_id, _tx)| !tx_dependencies.contains_key(tx_id));
-
-    // Setup the transaction lists.
-    let (mut conventional_fee_txs, mut low_fee_txs): (Vec<_>, Vec<_>) = independent_mempool_txs
-        .into_values()
-        .partition(VerifiedUnminedTx::pays_conventional_fee);
-
-    let mut selected_txs = Vec::new();
-
-    // Set up limit tracking.
-    let mut limits = BlockTemplateLimits::initial(net, height, coinbase_resources);
-    #[cfg(feature = "ycash")]
-    {
-        limits.filter = filter;
-        // kogany (Yugen, template policy): the Yugen size tests start from the bytes reserved.
-        #[cfg(feature = "yugen")]
-        if let Some(filter) = limits.filter.as_mut() {
-            let reserved = MAX_BLOCK_BYTES
-                .saturating_sub(u64::try_from(limits.remaining_bytes).unwrap_or_default());
-            filter.reserve(
-                reserved,
-                MAX_BLOCK_SIGOPS.saturating_sub(limits.remaining_sigops),
-            );
-        }
-        // Ycash: ycashd's `-blockunpaidactionlimit`, no limit by default (`SIZE_MAX`,
-        // `ycash6` at `65cb4ae0f`, `src/zip317.h:42`, `src/miner.cpp:304,685-702`), where
-        // Zakura's limit is 0: a transaction that pays the size-based Ycash relay fee but less
-        // than the conventional fee, as a post-quantum owner spend whose large scriptSig counts
-        // as many logical actions, is mined.
-        limits.remaining_unpaid_actions = miner_params.block_unpaid_action_limit();
-    }
-    // > Repeat while there is any candidate transaction
-    // > that pays at least the conventional fee:
-    let mut conventional_fee_tx_weights = setup_fee_weighted_index(&conventional_fee_txs);
-
-    while let Some(tx_weights) = conventional_fee_tx_weights {
-        conventional_fee_tx_weights = checked_add_transaction_weighted_random(
-            &mut conventional_fee_txs,
-            &mut dependent_mempool_txs,
-            tx_weights,
-            &mut selected_txs,
-            &mempool_tx_deps,
-            &mut limits,
-        );
-    }
-
-    // > Repeat while there is any candidate transaction:
-    let mut low_fee_tx_weights = setup_fee_weighted_index(&low_fee_txs);
-
-    while let Some(tx_weights) = low_fee_tx_weights {
-        low_fee_tx_weights = checked_add_transaction_weighted_random(
-            &mut low_fee_txs,
-            &mut dependent_mempool_txs,
-            tx_weights,
-            &mut selected_txs,
-            &mempool_tx_deps,
-            &mut limits,
-        );
-    }
-
-    Ok(selected_txs)
-}
-
-/// Returns a fee-weighted index and the total weight of `transactions`.
-///
-/// Returns `None` if there are no transactions, or if the weights are invalid.
-fn setup_fee_weighted_index(transactions: &[VerifiedUnminedTx]) -> Option<WeightedIndex<f32>> {
-    if transactions.is_empty() {
-        return None;
-    }
-
-    let tx_weights: Vec<f32> = transactions.iter().map(|tx| tx.fee_weight_ratio).collect();
-
-    // Setup the transaction weights.
-    WeightedIndex::new(tx_weights).ok()
-}
-
-/// Checks if every item in `candidate_tx_deps` is present in `selected_txs`.
-///
-/// Requires items in `selected_txs` to be unique to work correctly.
-fn has_direct_dependencies(
-    candidate_tx_deps: Option<&HashSet<transaction::Hash>>,
-    selected_txs: &Vec<SelectedMempoolTx>,
-) -> bool {
-    let Some(deps) = candidate_tx_deps else {
-        return true;
-    };
-
-    if selected_txs.len() < deps.len() {
-        return false;
-    }
-
-    let mut num_available_deps = 0;
-    for tx in selected_txs {
-        #[cfg(test)]
-        let (_, tx) = tx;
-        if deps.contains(&tx.transaction.id().mined_id()) {
-            num_available_deps += 1;
-        } else {
-            continue;
-        }
-
-        if num_available_deps == deps.len() {
-            return true;
-        }
-    }
-
-    false
-}
-
-/// Returns the depth of a transaction's dependencies in the block for a candidate
-/// transaction with the provided dependencies.
-#[cfg(test)]
-fn dependencies_depth(
-    dependent_tx_id: &transaction::Hash,
-    mempool_tx_deps: &TransactionDependencies,
-) -> InBlockTxDependenciesDepth {
-    let mut current_level = 0;
-    let mut current_level_deps = mempool_tx_deps.direct_dependencies(dependent_tx_id);
-    while !current_level_deps.is_empty() {
-        current_level += 1;
-        current_level_deps = current_level_deps
-            .iter()
-            .flat_map(|dep_id| mempool_tx_deps.direct_dependencies(dep_id))
-            .collect();
-    }
-
-    current_level
-}
-
-/// Chooses a random transaction from `txs` using the weighted index `tx_weights`,
-/// and tries to add it to `selected_txs`.
-///
-/// If it fits in the supplied limits, adds it to `selected_txs`, and updates the limits.
-///
-/// Updates the weights of chosen transactions to zero, even if they weren't added,
-/// so they can't be chosen again.
-///
-/// Returns the updated transaction weights.
-/// If all transactions have been chosen, returns `None`.
-// TODO: Refactor these arguments into a struct and this function into a method.
-#[allow(clippy::too_many_arguments)]
-fn checked_add_transaction_weighted_random(
-    candidate_txs: &mut Vec<VerifiedUnminedTx>,
-    dependent_txs: &mut HashMap<transaction::Hash, VerifiedUnminedTx>,
-    tx_weights: WeightedIndex<f32>,
-    selected_txs: &mut Vec<SelectedMempoolTx>,
-    mempool_tx_deps: &TransactionDependencies,
-    limits: &mut BlockTemplateLimits,
-) -> Option<WeightedIndex<f32>> {
-    // > Pick one of those transactions at random with probability in direct proportion
-    // > to its weight_ratio, and remove it from the set of candidate transactions
-    let (new_tx_weights, candidate_tx) =
-        choose_transaction_weighted_random(candidate_txs, tx_weights);
-
-    if !limits.try_add(&candidate_tx) {
-        return new_tx_weights;
-    }
-
-    let tx_dependencies = mempool_tx_deps.dependencies();
-    let selected_tx_id = &candidate_tx.transaction.id().mined_id();
-    debug_assert!(
-        !tx_dependencies.contains_key(selected_tx_id),
-        "all candidate transactions should be independent"
-    );
-
-    #[cfg(not(test))]
-    selected_txs.push(candidate_tx);
-
-    #[cfg(test)]
-    selected_txs.push((0, candidate_tx));
-
-    // Try adding any dependent transactions if all of their dependencies have been selected.
-
-    let mut current_level_dependents = mempool_tx_deps.direct_dependents(selected_tx_id);
-    while !current_level_dependents.is_empty() {
-        let mut next_level_dependents = HashSet::new();
-
-        for dependent_tx_id in &current_level_dependents {
-            // ## Note
-            //
-            // A necessary condition for adding the dependent tx is that it spends unmined outputs coming only from
-            // the selected txs, which come from the mempool. If the tx also spends in-chain outputs, it won't
-            // be added. This behavior is not specified by consensus rules and can be changed at any time,
-            // meaning that such txs could be added.
-            if has_direct_dependencies(tx_dependencies.get(dependent_tx_id), selected_txs) {
-                let Some(candidate_tx) = dependent_txs.remove(dependent_tx_id) else {
-                    continue;
-                };
-
-                // Transactions that don't pay the conventional fee should not have
-                // the same probability of being included as their dependencies.
-                // Ycash (S5 parity, template policy): ycashd's own fee rules replace ZIP-317's
-                // (W1-Y9) and its `CreateNewBlock` takes a dependent after its parents whatever
-                // its fee (ycash6 `src/miner.cpp`), so a child paying the Ycash floor (a YED
-                // mint off an equivocation proof's change) is not dropped here.
-                #[cfg(not(feature = "ycash"))]
-                if !candidate_tx.pays_conventional_fee() {
-                    continue;
-                }
-
-                if !limits.try_add(&candidate_tx) {
-                    continue;
-                }
-
-                #[cfg(not(test))]
-                selected_txs.push(candidate_tx);
-
-                #[cfg(test)]
-                selected_txs.push((
-                    dependencies_depth(dependent_tx_id, mempool_tx_deps),
-                    candidate_tx,
-                ));
-
-                next_level_dependents.extend(mempool_tx_deps.direct_dependents(dependent_tx_id));
-            }
-        }
-
-        current_level_dependents = next_level_dependents;
-    }
-
-    new_tx_weights
+    Ok(IndexedSelector::new(mempool_txs, mempool_tx_deps, limits).select())
 }
 
 /// Tracks the remaining capacity of a block template against every limit a
@@ -383,6 +112,7 @@ fn checked_add_transaction_weighted_random(
 ///
 /// The shielded fields start at [`u32::MAX`] while ZIP 218 is inactive, so the
 /// new limits have no effect on those templates.
+#[derive(Clone)]
 struct BlockTemplateLimits {
     remaining_bytes: usize,
     remaining_sigops: u32,
@@ -392,9 +122,6 @@ struct BlockTemplateLimits {
     remaining_sapling_ios: u32,
     remaining_sprout_joinsplits: u32,
     remaining_shielded_cost: u32,
-    /// Ycash (W8-a): the template filter, asked last.
-    #[cfg(feature = "ycash")]
-    filter: Option<super::ycash::TemplateFilter>,
 }
 
 impl BlockTemplateLimits {
@@ -417,14 +144,12 @@ impl BlockTemplateLimits {
             remaining_sigops: MAX_BLOCK_SIGOPS
                 .checked_sub(coinbase.sigops)
                 .expect("coinbase sigops fit within the block limit"),
-            remaining_unpaid_actions: BLOCK_UNPAID_ACTION_LIMIT_FOR_TEMPLATES,
+            remaining_unpaid_actions: BLOCK_UNPAID_ACTION_LIMIT,
             remaining_orchard_actions: shielded_limits.orchard_actions,
             remaining_ironwood_actions: shielded_limits.ironwood_actions,
             remaining_sapling_ios: shielded_limits.sapling_ios,
             remaining_sprout_joinsplits: shielded_limits.sprout_joinsplits,
             remaining_shielded_cost: shielded_limits.cost,
-            #[cfg(feature = "ycash")]
-            filter: None,
         }
     }
 
@@ -484,9 +209,6 @@ impl BlockTemplateLimits {
         let counts = tx.transaction.transaction().shielded_action_counts();
         let cost = counts.cost();
         let tx_block_sigops = tx.block_sigop_count();
-        // Ycash (W8-b): ycashd charges 20 per OP_CHECKPQSIG against the block's sigop limit.
-        #[cfg(feature = "ycash")]
-        let tx_block_sigops = tx_block_sigops.saturating_add(super::ycash::pq_sigops(tx));
 
         if tx.transaction.size() > self.remaining_bytes
             || tx_block_sigops > self.remaining_sigops
@@ -497,19 +219,6 @@ impl BlockTemplateLimits {
             || counts.sprout_joinsplits > self.remaining_sprout_joinsplits
             || cost > self.remaining_shielded_cost
         {
-            tracing::debug!(
-                txid = ?tx.transaction.id().mined_id(),
-                size = tx.transaction.size(),
-                tx_block_sigops,
-                unpaid_actions = tx.unpaid_actions,
-                "template: skipping a candidate over the block limits"
-            );
-            return false;
-        }
-
-        // Ycash (W8-a): the vault and YED checks, after the limits, as ycashd's `TestForBlock`.
-        #[cfg(feature = "ycash")]
-        if self.filter.as_mut().is_some_and(|filter| !filter.keep(tx)) {
             return false;
         }
 
@@ -526,16 +235,6 @@ impl BlockTemplateLimits {
     }
 }
 
-/// The template's unpaid-action budget. Ycash (S5 parity): ycashd's
-/// `DEFAULT_BLOCK_UNPAID_ACTION_LIMIT` is `SIZE_MAX` (ycash6 `src/zip317.h`, `-blockunpaidactionlimit`):
-/// its own fee rules replace ZIP-317's (W1-Y9), so a mempool transaction is never left out of a
-/// template for its unpaid actions (a raw MINT paying the Ycash floor has 15).
-#[cfg(feature = "ycash")]
-const BLOCK_UNPAID_ACTION_LIMIT_FOR_TEMPLATES: u32 = u32::MAX;
-/// The template's unpaid-action budget (ZIP-317's `block_unpaid_action_limit`).
-#[cfg(not(feature = "ycash"))]
-const BLOCK_UNPAID_ACTION_LIMIT_FOR_TEMPLATES: u32 = transaction::zip317::BLOCK_UNPAID_ACTION_LIMIT;
-
 /// ZIP 218 capacity remaining after the generated coinbase transaction.
 struct RemainingShieldedLimits {
     orchard_actions: u32,
@@ -543,21 +242,4 @@ struct RemainingShieldedLimits {
     sapling_ios: u32,
     sprout_joinsplits: u32,
     cost: u32,
-}
-
-/// Choose a transaction from `transactions`, using the previously set up `weighted_index`.
-///
-/// If some transactions have not yet been chosen, returns the weighted index and the transaction.
-/// Otherwise, just returns the transaction.
-fn choose_transaction_weighted_random(
-    candidate_txs: &mut Vec<VerifiedUnminedTx>,
-    weighted_index: WeightedIndex<f32>,
-) -> (Option<WeightedIndex<f32>>, VerifiedUnminedTx) {
-    let candidate_position = weighted_index.sample(&mut thread_rng());
-    let candidate_tx = candidate_txs.swap_remove(candidate_position);
-
-    // We have to regenerate this index each time we choose a transaction, due to floating-point sum inaccuracies.
-    // If we don't, some chosen transactions can end up with a tiny non-zero weight, leading to duplicates.
-    // <https://github.com/rust-random/rand/blob/4bde8a0adb517ec956fcec91665922f6360f974b/src/distributions/weighted_index.rs#L173-L183>
-    (setup_fee_weighted_index(candidate_txs), candidate_tx)
 }

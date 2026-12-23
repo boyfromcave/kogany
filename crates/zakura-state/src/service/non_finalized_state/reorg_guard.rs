@@ -110,9 +110,9 @@ fn rollback(old: &Chain, new: &Chain) -> (u32, (Height, block::Hash)) {
         .expect("non-finalized chains contain a block");
     let mut fork = (
         Height(root.height.0.saturating_sub(1)),
-        root.block.header.previous_block_hash,
+        root.block.header().previous_block_hash,
     );
-    for (height, block) in &old.blocks {
+    for (height, block) in old.blocks.range(..) {
         if new.hash_by_height(*height) != Some(block.hash) {
             break;
         }

@@ -18,6 +18,11 @@ serves both the existing fleet dashboard and a narrow public API:
 - `GET /data` retains the existing fleet dashboard and watchdog response.
 - `GET /node/<name>` serves the per-node detail page.
 - `GET /data/node/<name>` returns that node's detail payload.
+- `GET /profile/<name>` serves the CPU flame graphs of a node that runs the
+  [continuous profiler](../profiler/README.md), and `GET /profile/<name>/api/...`
+  forwards the page's requests to it. A node has one when its entry sets
+  `monitor = { profiler_url = "http://host:port" }`; the fleet table marks it
+  "profiled".
 
 The public Ironwood response is unavailable with HTTP `503` if the service
 cannot verify a matching network, Ironwood pool, tip, or source client, or if
@@ -233,14 +238,15 @@ is active, new failure alerts are logged locally but not posted to Slack.
 
 ## Release-State Availability
 
-Release-state pointer and metadata requests wait three minutes from the first
-observed timeout or HTTP 5xx response before alerting. Consecutive timeouts and
-5xx responses share the same timer, which survives watchdog restarts. A successful,
-valid check resets the timer. Recovery is posted only if a failure alert was sent.
-An active alert stays latched through transient fetch failures, so the next valid
-check can send its recovery without losing or duplicating the original alert.
-Other request failures and malformed, incomplete, or stale bundles still alert
-immediately. The freshness limit remains 48 hours.
+Release-state pointer and metadata requests wait one hour from the first failed
+fetch before alerting. Any failure counts, including timeouts, HTTP errors such as
+429 or 5xx, dropped connections, and unparsable responses. Consecutive failures
+share the same timer, which survives watchdog restarts. A successful, valid check
+resets the timer. Recovery is posted only if a failure alert was sent. An active
+alert stays latched through failed fetches, so the next valid check can send its
+recovery without losing or duplicating the original alert. Once both files load,
+unreadable metadata and incomplete or stale bundles still alert immediately. The
+freshness limit remains 48 hours.
 
 ## Mainnet Difficulty Headroom
 

@@ -4,5 +4,7 @@
 // upstream's fee-ranked eviction tests describe the Zcash build only.
 #[cfg(not(feature = "ycash"))]
 mod eviction;
+mod known_ids;
+mod mutation_benchmarks;
 mod prop;
 mod vectors;

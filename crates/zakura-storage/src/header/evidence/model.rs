@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use zakura_chain::block;
 use zakura_header_chain::{Frontier, HeaderGeneration, HeaderWorkAuthority, SourceId};
 use zakura_rt::time::Instant;
 
@@ -27,7 +28,7 @@ use crate::header::{
     lease::{
         LeaseEnd, MAX_HEADER_SYNC_HEIGHT_RANGE, MAX_RETAINED_PATH_LEASES, RETAINED_PATH_LEASE_IDLE,
     },
-    Outcome, Release,
+    HeaderOp, Outcome, Release,
 };
 
 /// The first way the facts or the state disagreed with the model, in the
@@ -135,6 +136,8 @@ struct ModelOp {
     request: RequestIdentity,
     request_digest: [u8; 32],
     caller_present: bool,
+    /// Whether the run committed it and holds its reply for delivery.
+    committed: bool,
     /// The stored reply's identity, once completed for a waiting caller.
     replied: Option<ResultIdentity>,
 }
@@ -533,6 +536,7 @@ impl OwnerModel {
                         request: request.clone(),
                         request_digest: *request_digest,
                         caller_present: true,
+                        committed: false,
                         replied: None,
                     },
                 );
@@ -559,14 +563,38 @@ impl OwnerModel {
                 self.ops.remove(id);
                 self.abandon(&result, &mut lease_facts);
             }
+            FactKind::Committed { id, .. } => {
+                let op = self.op_mut(*id)?;
+                // An apply leaves the registry alone, so its commit holds no
+                // other fact.
+                if op.replied.is_some()
+                    || op.committed
+                    || op.request.op() != HeaderOp::ApplyHeaderTarget
+                {
+                    return Err(HeadError::Unexpected);
+                }
+                op.committed = true;
+            }
+            // A reset changes the engine's selection, which no owner holds.
+            FactKind::Reset { .. } => {
+                if self.shut_down {
+                    return Err(HeadError::Unexpected);
+                }
+            }
             FactKind::Completed(completion) => {
                 self.complete(txn, completion, &mut kinds, &mut lease_facts)?;
             }
-            FactKind::ShutDown { dropped } => {
+            FactKind::ShutDown {
+                dropped,
+                callers_alive,
+            } => {
                 if let Some(id) = dropped.iter().find(|id| !self.ops.contains_key(id)) {
                     return Err(HeadError::Unknown(Owner::Operation(*id)));
                 }
-                if self.shut_down || *dropped != self.ops.keys().copied().collect::<Vec<_>>() {
+                if self.shut_down
+                    || *dropped != self.ops.keys().copied().collect::<Vec<_>>()
+                    || callers_alive.iter().any(|id| !dropped.contains(id))
+                {
                     return Err(HeadError::Unexpected);
                 }
                 self.shut_down = true;
@@ -604,6 +632,7 @@ impl OwnerModel {
     /// Checks `completion` against its pending operation and applies it:
     /// the permit's drop, the execute group, then for a caller that's gone
     /// the abandoned reply's group. The slot is removed or holds the reply.
+    /// A committed apply's delivery runs nothing, since its commit did.
     fn complete(
         &mut self,
         txn: &Txn<'_>,
@@ -619,6 +648,7 @@ impl OwnerModel {
             || completion.op != op.request.op()
             || completion.request_digest != op.request_digest
             || completion.delivered != op.caller_present
+            || (op.committed && completion.outcome != Outcome::Engine)
         {
             return Err(HeadError::Unexpected);
         }
@@ -629,6 +659,7 @@ impl OwnerModel {
         match completion.outcome {
             Outcome::Fault(fault) if *result == ResultIdentity::Fault(fault) => {}
             Outcome::Rejected if *result == ResultIdentity::Rejected => {}
+            Outcome::Engine if op.committed => {}
             Outcome::Engine => {
                 self.execute(txn, &op.request, result, completion.generation, lease_facts)?
             }
@@ -725,7 +756,13 @@ impl OwnerModel {
                         last,
                         count,
                         complete,
-                    } => self.finish_page(live, *last, *count, *complete, *max_header_count, out),
+                        links,
+                    } => {
+                        if !is_path(*after_hash, links, *last, *count) {
+                            return Err(HeadError::Unexpected);
+                        }
+                        self.finish_page(live, *last, *count, *complete, *max_header_count, out)
+                    }
                     _ => Err(HeadError::Unexpected),
                 }
             }
@@ -956,7 +993,12 @@ impl OwnerModel {
                 else {
                     return Err(HeadError::Unexpected);
                 };
-                if *lease != next.key || target.hash != target_tip_hash {
+                // Storage starts a path at one of the locators it was given,
+                // or refuses with `NoLocatorIntersection`.
+                if *lease != next.key
+                    || target.hash != target_tip_hash
+                    || !locators.contains(&common_ancestor.hash)
+                {
                     return Err(HeadError::Unexpected);
                 }
                 registry.lease(next, None, out);
@@ -1074,6 +1116,9 @@ impl OwnerModel {
                         Some(result) => OperationStage::Replied {
                             result: result.clone(),
                         },
+                        None if op.committed => OperationStage::Committed {
+                            caller_waiting: op.caller_present,
+                        },
                         None => OperationStage::Pending {
                             caller_waiting: op.caller_present,
                         },
@@ -1139,4 +1184,23 @@ fn expect_result(result: &ResultIdentity, expected: &ResultIdentity) -> Result<(
     } else {
         Err(HeadError::Unexpected)
     }
+}
+
+/// True if `links`, each read header's hash and its parent's, are `count`
+/// headers each the child of the one before, the first of `after`, and the
+/// last `last`'s, or `after` itself for an empty page.
+fn is_path(
+    after: block::Hash,
+    links: &[(block::Hash, block::Hash)],
+    last: Frontier,
+    count: u32,
+) -> bool {
+    let mut parent = after;
+    for &(header, of) in links {
+        if of != parent {
+            return false;
+        }
+        parent = header;
+    }
+    usize::try_from(count).is_ok_and(|count| count == links.len()) && parent == last.hash
 }

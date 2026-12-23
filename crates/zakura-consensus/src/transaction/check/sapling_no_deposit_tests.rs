@@ -384,8 +384,9 @@ async fn shared_vectors_through_the_transaction_verifier() {
                 Height(u32::try_from(check["height"].as_u64().expect("height")).expect("a height"));
             let valid = check["valid"].as_bool().expect("valid");
             let block = Request::Block {
-                transaction_hash: tx.hash(),
-                transaction: tx.clone(),
+                transaction_id: tx.unmined_id(),
+                transaction: tx.clone().into(),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 known_utxos: Arc::new(HashMap::new()),
                 height,
@@ -695,8 +696,9 @@ async fn shared_vectors_2_replay_with_the_schedule() {
                     Err::<zs::Response, zs::BoxError>("this test serves no state".into())
                 });
                 let block = Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: tx.clone(),
+                    transaction_id: tx.unmined_id(),
+                    transaction: tx.clone().into(),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     known_utxos: Arc::new(HashMap::new()),
                     height,

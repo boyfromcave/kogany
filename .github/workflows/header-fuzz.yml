@@ -17,13 +17,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_FUZZ_VERSION: 0.13.2
-  HEADER_FUZZ_NIGHTLY: nightly-2026-07-15
-  RUST_BACKTRACE: 1
-  CXXFLAGS: -include cstdint
-
 jobs:
   # Scheduled runs (2026-12-23, compute): the campaign needs a change to the fuzzed crates in the last
   # eight days, or the month's first Sunday. API reads only; an API error runs the campaign.

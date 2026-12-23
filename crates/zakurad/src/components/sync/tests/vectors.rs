@@ -48,6 +48,7 @@ use crate::{
             legacy_trace::LegacySyncTrace,
             SyncStatus,
         },
+        test_misbehavior::{self, reported_score},
         ChainSync,
     },
     config::ZakuradConfig,
@@ -175,12 +176,12 @@ async fn sync_blocks_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block0_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block0.clone(),
+            block0.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block0))
+        .expect_request(zakura_consensus::Request::Commit(block0.into()))
         .await
         .respond(block0_hash);
 
@@ -256,14 +257,14 @@ async fn sync_blocks_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block1.clone(),
+            block1.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block2_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block2.clone(),
+            block2.clone().into(),
             None,
         ))]));
 
@@ -333,14 +334,14 @@ async fn sync_blocks_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block3_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block3.clone(),
+            block3.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block4_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block4.clone(),
+            block4.clone().into(),
             None,
         ))]));
 
@@ -409,12 +410,12 @@ async fn sync_singleton_obtain_tips_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block0_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block0.clone(),
+            block0.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block0))
+        .expect_request(zakura_consensus::Request::Commit(block0.into()))
         .await
         .respond(block0_hash);
 
@@ -468,12 +469,12 @@ async fn sync_singleton_obtain_tips_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block1.clone(),
+            block1.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block1))
+        .expect_request(zakura_consensus::Request::Commit(block1.into()))
         .await
         .respond(block1_hash);
 
@@ -527,12 +528,12 @@ async fn sync_singleton_extend_tips_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block0_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block0.clone(),
+            block0.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block0))
+        .expect_request(zakura_consensus::Request::Commit(block0.into()))
         .await
         .respond(block0_hash);
 
@@ -598,14 +599,14 @@ async fn sync_singleton_extend_tips_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block1.clone(),
+            block1.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block2_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block2.clone(),
+            block2.clone().into(),
             None,
         ))]));
 
@@ -668,12 +669,12 @@ async fn sync_singleton_extend_tips_ok() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block3_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block3.clone(),
+            block3.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block3))
+        .expect_request(zakura_consensus::Request::Commit(block3.into()))
         .await
         .respond(block3_hash);
 
@@ -778,7 +779,10 @@ async fn incomplete_checkpoint_range_retries_refresh_timeout_without_verifier_ti
         peer_set
             .expect_request(zn::Request::BlocksByHash(iter::once(*hash).collect()))
             .await
-            .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+            .respond(zn::Response::Blocks(vec![Available((
+                block.clone().into(),
+                None,
+            ))]));
     }
 
     // Hold blocks 1-2 in the verifier. A checkpoint verifier cannot verify a partial range, so these
@@ -824,7 +828,7 @@ async fn incomplete_checkpoint_range_retries_refresh_timeout_without_verifier_ti
         .expect_request(zn::Request::BlocksByHash(iter::once(hashes[3]).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            blocks[3].clone(),
+            blocks[3].clone().into(),
             None,
         ))]));
     pending_verifications.push(
@@ -890,7 +894,7 @@ async fn incomplete_checkpoint_range_retries_refresh_timeout_without_verifier_ti
         .expect_request(zn::Request::BlocksByHash(iter::once(hashes[4]).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            blocks[4].clone(),
+            blocks[4].clone().into(),
             None,
         ))]));
     pending_verifications.push(
@@ -976,7 +980,7 @@ async fn sync_block_lookahead_drop() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block0_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block982k.clone(),
+            block982k.clone().into(),
             None,
         ))]));
 
@@ -1047,12 +1051,12 @@ async fn sync_block_too_high_obtain_tips() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block0_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block0.clone(),
+            block0.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block0))
+        .expect_request(zakura_consensus::Request::Commit(block0.into()))
         .await
         .respond(block0_hash);
 
@@ -1140,21 +1144,21 @@ async fn sync_block_too_high_obtain_tips() -> Result<(), crate::BoxError> {
         ))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block982k.clone(),
+            block982k.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block1.clone(),
+            block1.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block2_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block2.clone(),
+            block2.clone().into(),
             None,
         ))]));
 
@@ -1233,12 +1237,12 @@ async fn sync_block_too_high_extend_tips() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block0_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block0.clone(),
+            block0.clone().into(),
             None,
         ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block0))
+        .expect_request(zakura_consensus::Request::Commit(block0.into()))
         .await
         .respond(block0_hash);
 
@@ -1314,14 +1318,14 @@ async fn sync_block_too_high_extend_tips() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block1.clone(),
+            block1.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block2_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block2.clone(),
+            block2.clone().into(),
             None,
         ))]));
 
@@ -1393,14 +1397,14 @@ async fn sync_block_too_high_extend_tips() -> Result<(), crate::BoxError> {
         .expect_request(zn::Request::BlocksByHash(iter::once(block3_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block3.clone(),
+            block3.clone().into(),
             None,
         ))]));
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block4_hash).collect()))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block4.clone(),
+            block4.clone().into(),
             None,
         ))]));
     peer_set
@@ -1409,7 +1413,7 @@ async fn sync_block_too_high_extend_tips() -> Result<(), crate::BoxError> {
         ))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            block982k.clone(),
+            block982k.clone().into(),
             None,
         ))]));
 
@@ -1472,8 +1476,8 @@ fn invalid_ancestor_does_not_score_descendant_advertiser() {
         _state_service,
         _mock_chain_tip_sender,
     ) = setup_chain_sync();
-    let (misbehavior_tx, mut misbehavior_rx) = tokio::sync::mpsc::channel(2);
-    chain_sync.misbehavior_sender = misbehavior_tx;
+    let misbehavior = test_misbehavior::reporter();
+    chain_sync.misbehavior = misbehavior.clone();
 
     let parent_advertiser: PeerSocketAddr = "127.0.0.1:8233".parse().unwrap();
     let child_advertiser: PeerSocketAddr = "127.0.0.2:8233".parse().unwrap();
@@ -1501,8 +1505,8 @@ fn invalid_ancestor_does_not_score_descendant_advertiser() {
         .handle_block_response(Err(parent_response))
         .is_err());
     assert_eq!(
-        misbehavior_rx.try_recv(),
-        Ok((parent_advertiser, 100)),
+        reported_score(&misbehavior, parent_advertiser),
+        100,
         "the peer that served the invalid block must be scored"
     );
 
@@ -1522,11 +1526,9 @@ fn invalid_ancestor_does_not_score_descendant_advertiser() {
     assert!(chain_sync
         .handle_block_response(Err(child_response))
         .is_err());
-    assert!(
-        matches!(
-            misbehavior_rx.try_recv(),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-        ),
+    assert_eq!(
+        reported_score(&misbehavior, child_advertiser),
+        0,
         "the different peer that served the descendant must not be scored"
     );
 }
@@ -1544,8 +1546,8 @@ fn far_ahead_block_does_not_score_serving_peer() {
         _state_service,
         _mock_chain_tip_sender,
     ) = setup_chain_sync();
-    let (misbehavior_tx, mut misbehavior_rx) = tokio::sync::mpsc::channel(2);
-    chain_sync.misbehavior_sender = misbehavior_tx;
+    let misbehavior = test_misbehavior::reporter();
+    chain_sync.misbehavior = misbehavior.clone();
 
     let serving_peer: PeerSocketAddr = "127.0.0.1:8233".parse().unwrap();
 
@@ -1559,11 +1561,9 @@ fn far_ahead_block_does_not_score_serving_peer() {
         chain_sync.handle_block_response(Err(far_ahead)).is_ok(),
         "a far-ahead block is dropped without restarting sync"
     );
-    assert!(
-        matches!(
-            misbehavior_rx.try_recv(),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-        ),
+    assert_eq!(
+        reported_score(&misbehavior, serving_peer),
+        0,
         "the peer that served a far-ahead block we requested must not be scored"
     );
 
@@ -1577,8 +1577,8 @@ fn far_ahead_block_does_not_score_serving_peer() {
         .handle_block_response(Err(invalid_height))
         .is_ok());
     assert_eq!(
-        misbehavior_rx.try_recv(),
-        Ok((serving_peer, 100)),
+        reported_score(&misbehavior, serving_peer),
+        100,
         "a block with no valid height is still the serving peer's fault"
     );
 }
@@ -1614,7 +1614,10 @@ async fn request_genesis_accepts_duplicate_finalized_genesis() -> Result<(), cra
                 request,
                 zn::Request::BlocksByHash(iter::once(block0_hash).collect())
             );
-            Ok::<_, crate::BoxError>(zn::Response::Blocks(vec![Available((peer_block, None))]))
+            Ok::<_, crate::BoxError>(zn::Response::Blocks(vec![Available((
+                peer_block.into(),
+                None,
+            ))]))
         }
     });
 
@@ -1651,7 +1654,7 @@ async fn request_genesis_accepts_duplicate_finalized_genesis() -> Result<(), cra
         ..Default::default()
     };
     let (mock_chain_tip, _mock_chain_tip_sender) = MockChainTip::new();
-    let (misbehavior_tx, _misbehavior_rx) = tokio::sync::mpsc::channel(1);
+    let misbehavior = test_misbehavior::reporter();
     let (mut chain_sync, _sync_status) = ChainSync::new(
         &config,
         Height(0),
@@ -1659,7 +1662,7 @@ async fn request_genesis_accepts_duplicate_finalized_genesis() -> Result<(), cra
         verifier_service,
         state_service,
         mock_chain_tip,
-        misbehavior_tx,
+        misbehavior,
     );
 
     tokio::time::timeout(Duration::from_secs(2), chain_sync.request_genesis())
@@ -1948,10 +1951,13 @@ async fn transient_download_failure_requeues_and_clears_on_success() -> Result<(
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block_hash).collect()))
         .await
-        .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+        .respond(zn::Response::Blocks(vec![Available((
+            block.clone().into(),
+            None,
+        ))]));
 
     block_verifier_router
-        .expect_request(zakura_consensus::Request::Commit(block))
+        .expect_request(zakura_consensus::Request::Commit(block.into()))
         .await
         .respond(block_hash);
 
@@ -2039,7 +2045,7 @@ async fn transient_download_failure_has_eight_peer_request_ceiling() -> Result<(
             .expect_request(zn::Request::BlocksByHash(iter::once(prime_hash).collect()))
             .await
             .respond(zn::Response::Blocks(vec![Available((
-                prime_block.clone(),
+                prime_block.clone().into(),
                 None,
             ))]));
         block_verifier_router
@@ -2155,7 +2161,7 @@ async fn transient_download_failure_preserves_sync_round() -> Result<(), crate::
                 );
                 unrelated_response_sent = true;
                 response.respond(zn::Response::Blocks(vec![Available((
-                    unrelated_block.clone(),
+                    unrelated_block.clone().into(),
                     None,
                 ))]));
             }
@@ -2174,7 +2180,7 @@ async fn transient_download_failure_preserves_sync_round() -> Result<(), crate::
             ))
             .await
             .respond(zn::Response::Blocks(vec![Available((
-                retried_block.clone(),
+                retried_block.clone().into(),
                 None,
             ))]));
         block_verifier_router
@@ -2215,7 +2221,7 @@ async fn utxo_timeout_preserves_parent_commit_in_sync_round() -> Result<(), crat
                     iter::once(block.hash()).collect(),
                 ))
                 .await
-                .respond(zn::Response::Blocks(vec![Available((block, None))]));
+                .respond(zn::Response::Blocks(vec![Available((block.into(), None))]));
         }
         // The two verifier calls can arrive in either order.
         let first = verifier.expect_request_that(|_| true).await;
@@ -2241,9 +2247,12 @@ async fn utxo_timeout_preserves_parent_commit_in_sync_round() -> Result<(), crat
             .expect_request(zn::Request::BlocksByHash(iter::once(child_hash).collect()))
             .await;
         parent_commit.respond(parent_hash);
-        retry.respond(zn::Response::Blocks(vec![Available((child.clone(), None))]));
+        retry.respond(zn::Response::Blocks(vec![Available((
+            child.clone().into(),
+            None,
+        ))]));
         verifier
-            .expect_request(zakura_consensus::Request::Commit(child))
+            .expect_request(zakura_consensus::Request::Commit(child.into()))
             .await
             .respond(child_hash);
     };
@@ -2261,8 +2270,8 @@ async fn utxo_timeout_preserves_parent_commit_in_sync_round() -> Result<(), crat
 #[tokio::test]
 async fn proven_missing_input_scores_supplier_without_timeout_retries() {
     let (mut chain_sync, _, _, mut peers, _, _) = setup_chain_sync();
-    let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
-    chain_sync.misbehavior_sender = sender;
+    let misbehavior = test_misbehavior::reporter();
+    chain_sync.misbehavior = misbehavior.clone();
     let supplier: PeerSocketAddr = "127.0.0.1:8233".parse().unwrap();
     let hash = block::Hash([0xCC; 32]);
     let error = BlockDownloadVerifyError::Invalid {
@@ -2283,7 +2292,7 @@ async fn proven_missing_input_scores_supplier_without_timeout_retries() {
         .handle_block_response_with_missing_retry(Err(error))
         .await
         .is_err());
-    assert_eq!(receiver.try_recv(), Ok((supplier, 100)));
+    assert_eq!(reported_score(&misbehavior, supplier), 100);
     assert!(chain_sync.verify_timeout_retry_counts.is_empty());
     assert_eq!(chain_sync.utxo_race_drops, 0);
     peers.expect_no_requests().await;
@@ -2304,8 +2313,8 @@ fn parent_unavailable(hash: block::Hash, parent: block::Hash) -> BlockDownloadVe
 #[tokio::test]
 async fn unavailable_parent_drops_block_without_restart() {
     let (mut chain_sync, _, _, mut peers, mut state, _) = setup_chain_sync();
-    let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
-    chain_sync.misbehavior_sender = sender;
+    let misbehavior = test_misbehavior::reporter();
+    chain_sync.misbehavior = misbehavior.clone();
     let hash = block::Hash([0xCC; 32]);
     let parent = block::Hash([0xAA; 32]);
     chain_sync.utxo_race_drops = 1;
@@ -2326,7 +2335,11 @@ async fn unavailable_parent_drops_block_without_restart() {
         );
         response.expect("an unavailable parent does not restart sync");
     }
-    assert!(receiver.try_recv().is_err(), "the supplier is not scored");
+    assert_eq!(
+        reported_score(&misbehavior, "127.0.0.1:8233".parse().unwrap()),
+        0,
+        "the supplier is not scored"
+    );
     assert!(chain_sync.verify_timeout_retry_counts.is_empty());
     assert_eq!(chain_sync.utxo_race_drops, 1);
     peers.expect_no_requests().await;
@@ -2472,9 +2485,12 @@ async fn verification_timeout_requeues_and_recovers() -> Result<(), crate::BoxEr
         peers
             .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
             .await
-            .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+            .respond(zn::Response::Blocks(vec![Available((
+                block.clone().into(),
+                None,
+            ))]));
         verifier
-            .expect_request(zakura_consensus::Request::Commit(block))
+            .expect_request(zakura_consensus::Request::Commit(block.into()))
             .await
             .respond(hash);
         let response = chain_sync
@@ -2527,9 +2543,12 @@ async fn verification_timeout_restarts_after_retry_limit() -> Result<(), crate::
             peers
                 .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
                 .await
-                .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+                .respond(zn::Response::Blocks(vec![Available((
+                    block.clone().into(),
+                    None,
+                ))]));
             verifier
-                .expect_request(zakura_consensus::Request::Commit(block.clone()))
+                .expect_request(zakura_consensus::Request::Commit(block.clone().into()))
                 .await
                 .respond_error(
                     RouterError::Block {
@@ -2619,9 +2638,12 @@ async fn short_verify_timeout_starts_after_final_checkpoint() -> Result<(), crat
         peers
             .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
             .await
-            .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+            .respond(zn::Response::Blocks(vec![Available((
+                block.clone().into(),
+                None,
+            ))]));
         let commit = verifier
-            .expect_request(zakura_consensus::Request::Commit(block))
+            .expect_request(zakura_consensus::Request::Commit(block.into()))
             .await;
         tokio::time::advance(sync::FINAL_CHECKPOINT_BLOCK_VERIFY_TIMEOUT + Duration::from_secs(1))
             .await;
@@ -3520,7 +3542,7 @@ fn setup_chain_sync_with_options(
 
     let (mock_chain_tip, mock_chain_tip_sender) = MockChainTip::new();
 
-    let (misbehavior_tx, _misbehavior_rx) = tokio::sync::mpsc::channel(1);
+    let misbehavior = test_misbehavior::reporter();
     let (chain_sync, sync_status) = ChainSync::new(
         &config,
         max_checkpoint_height,
@@ -3528,7 +3550,7 @@ fn setup_chain_sync_with_options(
         block_verifier_router.clone(),
         state_service.clone(),
         mock_chain_tip,
-        misbehavior_tx,
+        misbehavior,
     );
 
     (
@@ -3796,7 +3818,7 @@ async fn tip_child_rejects_poisoned_coinbase_height() {
         ))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            poisoned,
+            poisoned.into(),
             Some(addr),
         ))]));
 
@@ -3860,7 +3882,7 @@ async fn tip_child_rejects_forged_high_coinbase_height() {
         ))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            poisoned,
+            poisoned.into(),
             Some(addr),
         ))]));
 
@@ -3944,15 +3966,18 @@ async fn unconfirmed_binding_reverifies_after_the_parent_commits() {
         peer_set
             .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
             .await
-            .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+            .respond(zn::Response::Blocks(vec![Available((
+                block.clone().into(),
+                None,
+            ))]));
 
         verifier
-            .expect_request(zakura_consensus::Request::Commit(block.clone()))
+            .expect_request(zakura_consensus::Request::Commit(block.clone().into()))
             .await
             .respond(Err(unconfirmed_verifier_error(parent)));
         if parent_commits {
             verifier
-                .expect_request(zakura_consensus::Request::Commit(block.clone()))
+                .expect_request(zakura_consensus::Request::Commit(block.clone().into()))
                 .await
                 .respond(hash);
         }
@@ -4028,9 +4053,12 @@ async fn cancel_all_ends_a_parent_wait() {
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
         .await
-        .respond(zn::Response::Blocks(vec![Available((block.clone(), None))]));
+        .respond(zn::Response::Blocks(vec![Available((
+            block.clone().into(),
+            None,
+        ))]));
     verifier
-        .expect_request(zakura_consensus::Request::Commit(block))
+        .expect_request(zakura_consensus::Request::Commit(block.into()))
         .await
         .respond(Err(unconfirmed_verifier_error(parent)));
     wait_started.await.expect("the task waits for the parent");
@@ -4084,8 +4112,8 @@ async fn parent_wait_times_out_when_the_state_is_never_ready() {
 #[tokio::test]
 async fn unconfirmed_binding_drops_block_without_restart_or_score() {
     let (mut chain_sync, _, _verifier, mut peers, mut state, _tip) = setup_chain_sync();
-    let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
-    chain_sync.misbehavior_sender = sender;
+    let misbehavior = test_misbehavior::reporter();
+    chain_sync.misbehavior = misbehavior.clone();
     let hash = block::Hash([0xCC; 32]);
     let parent = block::Hash([0xAA; 32]);
     let error = BlockDownloadVerifyError::Invalid {
@@ -4106,7 +4134,11 @@ async fn unconfirmed_binding_drops_block_without_restart_or_score() {
         .handle_block_response_with_missing_retry(Err(error))
         .await
         .expect("an unconfirmed binding does not restart sync");
-    assert!(receiver.try_recv().is_err(), "the supplier is not scored");
+    assert_eq!(
+        reported_score(&misbehavior, "127.0.0.1:8233".parse().unwrap()),
+        0,
+        "the supplier is not scored"
+    );
     assert!(chain_sync.verify_timeout_retry_counts.is_empty());
     assert_eq!(chain_sync.utxo_race_drops, 0);
     peers.expect_no_requests().await;
@@ -4149,7 +4181,7 @@ async fn canonical_tip_child_reaches_the_verifier() {
         ))
         .await
         .respond(zn::Response::Blocks(vec![Available((
-            canonical.clone(),
+            canonical.clone().into(),
             None,
         ))]));
 
@@ -4200,7 +4232,7 @@ async fn non_tip_child_keeps_the_behind_tip_policy() {
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
-        .respond(zn::Response::Blocks(vec![Available((block1, None))]));
+        .respond(zn::Response::Blocks(vec![Available((block1.into(), None))]));
 
     let result = downloads
         .next()
@@ -4227,54 +4259,101 @@ async fn mainnet_work_floor_rejects_downloads_before_verification() {
     use zakura_chain::work::difficulty::ParameterDifficulty as _;
 
     let _init_guard = zakura_test::init();
-    let tip_height = Network::Mainnet.checkpoint_list().max_height();
-    let height = tip_height.next().unwrap();
-    let canonical: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES
-        .zcash_deserialize_into()
-        .expect("test vector deserializes");
+    for checkpoint_sync in [true, false] {
+        let config = zakura_consensus::Config {
+            checkpoint_sync,
+            ..Default::default()
+        };
+        let (_, max_checkpoint_height) =
+            zakura_consensus::router::init_checkpoint_list(config, &Network::Mainnet);
+        let floor = crate::components::download_work::MAINNET_WORK_FLOOR_HEIGHT;
+        for tip_height in [floor.previous().unwrap(), floor] {
+            let (_, pause_height, _) = lookahead_heights(
+                Some(tip_height),
+                sync::MIN_CONCURRENCY_LIMIT,
+                sync::lookahead_limit_multiplier(&Network::Mainnet, tip_height),
+            );
+            let canonical: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES
+                .zcash_deserialize_into()
+                .expect("test vector deserializes");
 
-    // Admission must reject both coinbase-only blocks and blocks with external
-    // inputs, before either can enter the semantic verifier or its state waits.
-    for coinbase_only in [false, true] {
-        let mut candidate = poison_coinbase_height(&canonical, height);
-        let block = Arc::make_mut(&mut candidate);
-        if coinbase_only {
-            block.transactions.truncate(1);
+            // Admission must reject both coinbase-only blocks and blocks with external
+            // inputs, before either can enter the semantic verifier or its state waits.
+            for (height, initially_paused) in [
+                (floor.previous().unwrap(), false),
+                (floor, false),
+                (floor.next().unwrap(), false),
+                (pause_height.next().unwrap(), false),
+                (tip_height, true),
+            ] {
+                if tip_height < floor && height <= floor {
+                    continue;
+                }
+                for coinbase_only in [false, true] {
+                    let mut candidate = poison_coinbase_height(&canonical, height);
+                    let block = Arc::make_mut(&mut candidate);
+                    if coinbase_only {
+                        block.transactions.truncate(1);
+                    }
+                    *Arc::make_mut(&mut block.transactions[0]).expiry_height_mut() = height;
+                    let header = Arc::make_mut(&mut block.header);
+                    header.previous_block_hash = block::Hash([0x55; 32]);
+                    header.difficulty_threshold =
+                        Network::Mainnet.target_difficulty_limit().to_compact();
+                    header.merkle_root = block.transactions.iter().map(|tx| tx.hash()).collect();
+                    let hash = candidate.hash();
+
+                    let mut peer_set =
+                        MockService::build().for_unit_tests::<zn::Request, zn::Response, _>();
+                    let mut verifier = MockService::build()
+                        .for_unit_tests::<zakura_consensus::Request, block::Hash, _>();
+                    let (chain_tip, tip_sender) = MockChainTip::new();
+                    tip_sender.send_best_tip_height(tip_height);
+                    tip_sender.send_best_tip_hash(block::Hash([0xAA; 32]));
+                    let (pause_sender, pause_receiver) =
+                        tokio::sync::watch::channel(initially_paused);
+                    let mut downloads = Downloads::new(
+                        peer_set.clone(),
+                        verifier.clone(),
+                        chain_tip,
+                        ParentWait(Arc::new(|parent| {
+                            panic!("rejected block must not wait for parent {parent}")
+                        })),
+                        pause_sender,
+                        sync::MIN_CONCURRENCY_LIMIT,
+                        Network::Mainnet,
+                        max_checkpoint_height,
+                        LegacySyncTrace::new(None, false),
+                    );
+
+                    downloads.download_and_verify(hash).await.unwrap();
+                    peer_set
+                        .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
+                        .await
+                        .respond(zn::Response::Blocks(vec![Available((
+                            candidate.into(),
+                            None,
+                        ))]));
+                    let error = downloads.next().await.unwrap().unwrap_err();
+                    assert!(matches!(
+                        error,
+                        BlockDownloadVerifyError::BelowMinimumWork { height: rejected_height, hash: rejected_hash }
+                            if rejected_height == height && rejected_hash == hash
+                    ));
+                    assert_eq!(
+                        *pause_receiver.borrow(),
+                        initially_paused,
+                        "a rejected block must neither pause nor resume downloads",
+                    );
+                    assert!(!TestChainSync::should_restart_sync(&error, false));
+                    verifier.expect_no_requests().await;
+
+                    let (mut syncer, _, _, _, _, _) = setup_chain_sync();
+                    // The error names no peer, so there is no peer to score.
+                    syncer.handle_block_response(Err(error)).unwrap();
+                }
+            }
         }
-        *Arc::make_mut(&mut block.transactions[0]).expiry_height_mut() = height;
-        let header = Arc::make_mut(&mut block.header);
-        header.previous_block_hash = block::Hash([0x55; 32]);
-        header.difficulty_threshold = Network::Mainnet.target_difficulty_limit().to_compact();
-        header.merkle_root = block.transactions.iter().map(|tx| tx.hash()).collect();
-        let hash = candidate.hash();
-
-        let mut peer_set = MockService::build().for_unit_tests::<zn::Request, zn::Response, _>();
-        let mut verifier =
-            MockService::build().for_unit_tests::<zakura_consensus::Request, block::Hash, _>();
-        let (chain_tip, tip_sender) = MockChainTip::new();
-        tip_sender.send_best_tip_height(tip_height);
-        tip_sender.send_best_tip_hash(block::Hash([0xAA; 32]));
-        let mut downloads = setup_downloads(peer_set.clone(), verifier.clone(), chain_tip);
-
-        downloads.download_and_verify(hash).await.unwrap();
-        peer_set
-            .expect_request(zn::Request::BlocksByHash(iter::once(hash).collect()))
-            .await
-            .respond(zn::Response::Blocks(vec![Available((candidate, None))]));
-        let error = downloads.next().await.unwrap().unwrap_err();
-        assert!(matches!(
-            error,
-            BlockDownloadVerifyError::BelowMinimumWork { height: rejected_height, hash: rejected_hash }
-                if rejected_height == height && rejected_hash == hash
-        ));
-        assert!(!TestChainSync::should_restart_sync(&error, false));
-        verifier.expect_no_requests().await;
-
-        let (mut syncer, _, _, _, _, _) = setup_chain_sync();
-        let (misbehavior_tx, mut misbehavior_rx) = tokio::sync::mpsc::channel(1);
-        syncer.misbehavior_sender = misbehavior_tx;
-        syncer.handle_block_response(Err(error)).unwrap();
-        assert!(misbehavior_rx.try_recv().is_err());
     }
 }
 
@@ -4292,8 +4371,8 @@ async fn poisoned_body_requeues_and_scores_its_supplier() -> Result<(), crate::B
             _mock_chain_tip_sender,
         ) = setup_chain_sync();
 
-        let (misbehavior_tx, mut misbehavior_rx) = tokio::sync::mpsc::channel(1);
-        chain_sync.misbehavior_sender = misbehavior_tx;
+        let misbehavior = test_misbehavior::reporter();
+        chain_sync.misbehavior = misbehavior.clone();
 
         let block_hash = block::Hash::from([0xAB; 32]);
         let addr: PeerSocketAddr = "127.0.0.1:8233".parse().expect("valid peer address");
@@ -4362,8 +4441,8 @@ async fn poisoned_body_requeues_and_scores_its_supplier() -> Result<(), crate::B
         result?;
 
         assert_eq!(
-            misbehavior_rx.recv().await,
-            Some((addr, 100)),
+            reported_score(&misbehavior, addr),
+            100,
             "the supplier of a poisoned body must be scored for a ban"
         );
         assert_eq!(
@@ -4411,8 +4490,8 @@ async fn rejected_body_descendant_requeues_without_scoring() -> Result<(), crate
         _mock_chain_tip_sender,
     ) = setup_chain_sync();
 
-    let (misbehavior_tx, mut misbehavior_rx) = tokio::sync::mpsc::channel(1);
-    chain_sync.misbehavior_sender = misbehavior_tx;
+    let misbehavior = test_misbehavior::reporter();
+    chain_sync.misbehavior = misbehavior.clone();
 
     let block_hash = block::Hash::from([0xAC; 32]);
     let addr: PeerSocketAddr = "127.0.0.1:8233".parse().expect("valid peer address");
@@ -4437,8 +4516,9 @@ async fn rejected_body_descendant_requeues_without_scoring() -> Result<(), crate
     let (result, chain_sync) = requeue.await.expect("the retry task should not panic");
     result?;
 
-    assert!(
-        misbehavior_rx.try_recv().is_err(),
+    assert_eq!(
+        reported_score(&misbehavior, addr),
+        0,
         "the supplier of a descendant did not cause its ancestor's failure"
     );
     assert_eq!(
@@ -4527,7 +4607,7 @@ async fn tip_height_without_a_tip_hash_keeps_the_behind_tip_policy() {
     peer_set
         .expect_request(zn::Request::BlocksByHash(iter::once(block1_hash).collect()))
         .await
-        .respond(zn::Response::Blocks(vec![Available((block1, None))]));
+        .respond(zn::Response::Blocks(vec![Available((block1.into(), None))]));
 
     let result = downloads
         .next()
@@ -4622,7 +4702,7 @@ fn lookahead_limit_at(network: &Network, max_checkpoint_height: Height, tip: Hei
     let (chain_tip, chain_tip_sender) = MockChainTip::new();
     chain_tip_sender.send_best_tip_height(tip);
 
-    let (misbehavior_tx, _misbehavior_rx) = tokio::sync::mpsc::channel(1);
+    let misbehavior = test_misbehavior::reporter();
     let (chain_sync, _sync_status): (TestChainSync, _) = ChainSync::new(
         &config,
         max_checkpoint_height,
@@ -4630,7 +4710,7 @@ fn lookahead_limit_at(network: &Network, max_checkpoint_height: Height, tip: Hei
         MockService::build().for_unit_tests(),
         MockService::build().for_unit_tests(),
         chain_tip,
-        misbehavior_tx,
+        misbehavior,
     );
 
     chain_sync.lookahead_limit(0)
@@ -4734,6 +4814,67 @@ fn scaled_lookahead_stays_below_the_drop_height() {
         assert!(
             Height(u32::try_from(LOOKAHEAD_LIMIT * multiplier).expect("fits")) <= genesis_drop,
             "multiplier {multiplier}"
+        );
+    }
+}
+
+#[test]
+fn backend_verification_total_sums_effective_limits_and_rejects_excess() {
+    use crate::components::inbound::downloads::MAX_INBOUND_CONCURRENCY;
+    use crate::components::sync::{
+        lookahead_limit_multiplier, BackendExecutionError, Config,
+        DEFAULT_ZAKURA_BLOCK_APPLY_CONCURRENCY_LIMIT, MAX_BACKEND_BLOCK_VERIFICATIONS,
+        MIN_CHECKPOINT_CONCURRENCY_LIMIT, MIN_CONCURRENCY_LIMIT,
+        VERIFICATION_PIPELINE_SCALING_MULTIPLIER,
+    };
+
+    // Limits below their minimums count at the minimum the syncer raises them to.
+    let low = Config {
+        checkpoint_verify_concurrency_limit: 0,
+        full_verify_concurrency_limit: 0,
+        zakura_block_apply_concurrency_limit: 0,
+        ..Config::default()
+    };
+    for network in Network::iter() {
+        let multiplier = network
+            .activation_list()
+            .into_keys()
+            .map(|height| lookahead_limit_multiplier(&network, height))
+            .max()
+            .unwrap();
+        assert_eq!(
+            low.backend_verification_total(&network).unwrap(),
+            MIN_CHECKPOINT_CONCURRENCY_LIMIT
+                * multiplier
+                * (VERIFICATION_PIPELINE_SCALING_MULTIPLIER + 1)
+                + MIN_CONCURRENCY_LIMIT * multiplier
+                + 2 * MIN_CHECKPOINT_CONCURRENCY_LIMIT
+                + MAX_INBOUND_CONCURRENCY,
+            "{network}"
+        );
+
+        let default = Config::default();
+        let total = default.backend_verification_total(&network).unwrap();
+        assert!(total > default.full_verify_concurrency_limit * multiplier);
+        assert!(total > DEFAULT_ZAKURA_BLOCK_APPLY_CONCURRENCY_LIMIT);
+        assert!(total <= MAX_BACKEND_BLOCK_VERIFICATIONS);
+
+        let excess = Config {
+            full_verify_concurrency_limit: MAX_BACKEND_BLOCK_VERIFICATIONS,
+            ..Config::default()
+        };
+        assert!(matches!(
+            excess.backend_verification_total(&network),
+            Err(BackendExecutionError::AboveAllowance { .. })
+        ));
+
+        let overflow = Config {
+            checkpoint_verify_concurrency_limit: usize::MAX,
+            ..Config::default()
+        };
+        assert_eq!(
+            overflow.backend_verification_total(&network),
+            Err(BackendExecutionError::Overflow)
         );
     }
 }

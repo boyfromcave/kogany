@@ -94,7 +94,7 @@ fn chain_block_index_info(
         .map(|(_, block)| block)
     {
         chain_tx_count = chain_tx_count
-            .zip(u64::try_from(block.block.transactions.len()).ok())
+            .zip(u64::try_from(block.block.view().transactions().len()).ok())
             .and_then(|(count, transactions)| count.checked_add(transactions));
         parent_pools = pools;
         // Without the `yugen` feature the inner closure only re-wraps the pools.

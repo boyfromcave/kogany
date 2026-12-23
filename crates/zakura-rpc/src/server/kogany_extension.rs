@@ -176,8 +176,12 @@ impl RpcExtension {
                         "RPC extension method {name:?} is already registered"
                     )));
                 }
-                if surface != RpcSurface::Restricted || *access == ExtensionAccess::Unauthenticated
-                {
+                let exposed = match surface {
+                    RpcSurface::Restricted => *access == ExtensionAccess::Unauthenticated,
+                    RpcSurface::WithAdmin => *access != ExtensionAccess::Test,
+                    RpcSurface::Full => true,
+                };
+                if exposed {
                     enabled.push(*name);
                 }
             }
@@ -248,7 +252,11 @@ impl RpcServer {
         // Keep in step with `RpcServer::start` (server.rs).
         conf.validate().map_err(std::io::Error::other)?;
 
-        let surface = super::primary_rpc_surface(rpc.network(), conf.enable_cookie_auth);
+        let surface = super::primary_rpc_surface(
+            rpc.network(),
+            conf.enable_cookie_auth,
+            conf.allow_unauthenticated_admin,
+        );
 
         Self::start_inner(rpc, conf, surface, OPENED_RPC_ENDPOINT_MSG, extension).await
     }

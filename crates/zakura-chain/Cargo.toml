@@ -1,6 +1,6 @@
 [package]
 name = "zakura-chain"
-version = "11.0.0-rc1"
+version = "16.0.0"
 authors.workspace = true
 description = "Core Zcash data structures for the Zakura node. Internal crate, published to support cargo install zakura"
 license.workspace = true
@@ -42,6 +42,7 @@ json-conversion = [
 
 # Async error handling convenience traits
 async-error = [
+    "dep:futures",
     "tokio/rt",
 ]
 
@@ -51,6 +52,7 @@ internal-miner = ["equihash/solver"]
 # Test-only features
 
 proptest-impl = [
+    "dep:futures",
     "proptest",
     "proptest-derive",
     "rand_chacha_10",
@@ -78,10 +80,10 @@ rand_core = { workspace = true, features = ["getrandom"] }
 rand_chacha_10 = { workspace = true, optional = true }
 rand_core_10 = { workspace = true, optional = true }
 ripemd = { workspace = true }
+ring = { workspace = true }
 # Matches version used by hdwallet
 secp256k1 = { workspace = true, features = ["serde"] }
 sha2 = { workspace = true, features = ["compress"] }
-uint = { workspace = true }
 bech32 = { workspace = true }
 zcash_script.workspace = true
 
@@ -113,12 +115,12 @@ hex = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["serde_derive", "rc"] }
 
 # Processing
-futures = { workspace = true }
+futures = { workspace = true, optional = true }
 itertools = { workspace = true }
 rayon = { workspace = true }
+ref-cast = { workspace = true }
 
 # ZF deps
-ed25519-zebra = { workspace = true }
 redjubjub = { workspace = true }
 reddsa = { workspace = true }
 
@@ -132,10 +134,11 @@ tokio = { workspace = true, optional = true }
 proptest = { workspace = true, optional = true }
 proptest-derive = { workspace = true, optional = true }
 
-zakura-test = { path = "../zakura-test/", version = "4.0.0-rc0", optional = true }
+zakura-test = { path = "../zakura-test/", version = "4.0.0", optional = true }
 bounded-vec = { version = "0.9.0", features = ["serde"] }
 
 [dev-dependencies]
+futures = { workspace = true }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
 
@@ -155,10 +158,15 @@ rand_core_10 = { workspace = true }
 
 tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 
-zakura-test = { path = "../zakura-test/", version = "4.0.0-rc0" }
+zakura-test = { path = "../zakura-test/", version = "4.0.0" }
 
 [[bench]]
 name = "block"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
+name = "block_encoding"
 harness = false
 required-features = ["bench"]
 
@@ -185,3 +193,9 @@ feature_missing = "warn"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Globalization", "Win32_System_Com"] }
+
+# sha2 0.10 gates runtime ARM SHA-2 acceleration behind this feature.
+# Its accelerated implementation assumes little-endian inputs, and its assembly
+# dependency supports these native build targets. Other targets keep the portable backend.
+[target.'cfg(all(target_arch = "aarch64", target_endian = "little", any(target_os = "linux", target_os = "macos")))'.dependencies]
+sha2 = { workspace = true, features = ["asm"] }

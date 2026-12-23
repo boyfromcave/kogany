@@ -614,7 +614,7 @@ fn upgrade_on_a_pruned_database_counts_but_does_not_monitor() {
     let db = &state.db;
     let len = fx.blocks.len();
     assert!(
-        db.block(height(len / 2).into()).is_none(),
+        db.block(height(len / 2).into()).unwrap().is_none(),
         "bodies are pruned"
     );
     // A pruned node that synced on this format has every row: it wrote them as it committed.

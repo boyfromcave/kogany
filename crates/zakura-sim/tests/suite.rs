@@ -130,6 +130,7 @@ fn scratch_suite(tests: Option<&[&str]>, ignored: &[&str]) -> SuiteFile {
             })
             .collect(),
         lane: Vec::new(),
+        campaign: std::collections::BTreeMap::new(),
         target: ["mapped", "unmapped"]
             .into_iter()
             .map(|name| Target {
@@ -137,6 +138,8 @@ fn scratch_suite(tests: Option<&[&str]>, ignored: &[&str]) -> SuiteFile {
                 name: name.to_owned(),
                 covers: Vec::new(),
                 smoke_secs: 1,
+                campaign_seconds: None,
+                campaign_weekly_seconds: None,
                 args: Vec::new(),
                 env: Vec::new(),
                 timeout_secs: 1,
@@ -234,11 +237,11 @@ fn the_committed_suite_covers_the_registry() {
 fn a_harness_without_a_target_fails() {
     let mut suite = committed();
     remove(&mut suite.missing_target, |row| {
-        row.harness == "header-sync/wire"
+        row.harness == "header-sync/repair"
     });
     assert_problem(
         &problems(&suite),
-        "no target runs the harness `header-sync/wire`",
+        "no target runs the harness `header-sync/repair`",
     );
 }
 
@@ -256,9 +259,9 @@ fn a_harness_both_run_and_missing_fails() {
 #[test]
 fn a_target_covering_a_harness_its_harness_doesnt_compose_fails() {
     // `header-sync/smoke` reports no property, so no property check rejects
-    // it, and `fixtures/all` checks none of `header-sync/wire`'s.
+    // it, and `fixtures/all` checks none of `header-sync/repair`'s.
     let mut suite = committed();
-    for harness in ["header-sync/smoke", "header-sync/wire"] {
+    for harness in ["header-sync/smoke", "header-sync/repair"] {
         remove(&mut suite.missing_target, |row| row.harness == harness);
         for target in &mut suite.target {
             if target.name == "race_fixtures" {
@@ -267,7 +270,7 @@ fn a_target_covering_a_harness_its_harness_doesnt_compose_fails() {
         }
     }
     let problems = problems(&suite);
-    for harness in ["header-sync/smoke", "header-sync/wire"] {
+    for harness in ["header-sync/smoke", "header-sync/repair"] {
         assert_problem(
             &problems,
             &format!(
@@ -474,6 +477,79 @@ fn an_unmapped_fuzz_target_fails() {
     );
 }
 
+/// Coverage comes from the harness registry and the machine tables, so each row
+/// reaches a target or names the harness whose missing-target row explains it.
+#[test]
+fn the_generated_coverage_joins_harnesses_and_machines() {
+    let manifest = suite::manifest(&seed::repo_root()).unwrap_or_else(|problems| {
+        panic!("{problems}");
+    });
+    let property_ids: BTreeSet<_> = manifest
+        .properties
+        .iter()
+        .map(|row| row.property.clone())
+        .collect();
+    let machine_ids: BTreeSet<_> = manifest
+        .targets
+        .iter()
+        .flat_map(|row| row.properties.clone())
+        .collect();
+    let covered: BTreeSet<_> = manifest
+        .coverage
+        .iter()
+        .map(|row| row.property.clone())
+        .collect();
+    assert_eq!(
+        covered,
+        property_ids.union(&machine_ids).cloned().collect(),
+        "the rows are exactly the declared properties"
+    );
+    for row in &manifest.coverage {
+        let missing = row.harnesses.iter().any(|harness| {
+            manifest
+                .harnesses
+                .iter()
+                .any(|entry| entry.harness == *harness && entry.missing_target.is_some())
+        });
+        assert!(missing || !row.targets.is_empty(), "{row:?}");
+    }
+    let block_query = manifest
+        .coverage
+        .iter()
+        .find(|row| row.property == "block/query-dispatch")
+        .expect("the p2p machine table declares this property");
+    assert_eq!(block_query.targets, ["target/p2p/block_query"]);
+}
+
+/// A fuzz package's target outside the simulator needs a machine registration.
+#[test]
+fn a_machine_target_without_a_registration_fails() {
+    let dir = scratch();
+    let package = dir.path().join("qa/fuzz/machine");
+    fs::create_dir_all(package.join("fuzz_targets")).unwrap();
+    fs::write(package.join("fuzz_targets/plain.rs"), "fn main() {}\n").unwrap();
+    fs::write(package.join("fuzz_targets/empty.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        package.join("Cargo.toml"),
+        "[package]\nname = \"machine-fuzz\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+         [package.metadata.zakura-machine.targets]\nempty = { decoder = 1 }\n\
+         stale = { decoder = 1, properties = [\"a/b\"] }\n\n\
+         [[bin]]\nname = \"plain\"\npath = \"fuzz_targets/plain.rs\"\n\n\
+         [[bin]]\nname = \"empty\"\npath = \"fuzz_targets/empty.rs\"\n\n[workspace]\n",
+    )
+    .unwrap();
+
+    let problems = problems_at(dir.path(), &scratch_suite(None, &[]));
+
+    assert_problem(
+        &problems,
+        "qa/fuzz/machine defines the target `plain`, and its \
+         `[package.metadata.zakura-machine.targets]` table doesn't register it",
+    );
+    assert_problem(&problems, "must give the machine `empty` either properties");
+    assert_problem(&problems, "registers `stale` as a machine");
+}
+
 #[test]
 fn a_simulator_target_neither_excluded_nor_mapped_fails() {
     let dir = scratch();
@@ -495,7 +571,8 @@ fn a_simulator_target_neither_excluded_nor_mapped_fails() {
 fn an_ignored_test_the_suite_doesnt_list_fails() {
     let mut suite = committed();
     remove(&mut suite.ignored, |row| {
-        row.test == "regenerate_saved_plans"
+        row.file == "crates/zakura-sim/tests/header_wire_lifecycle.rs"
+            && row.test == "regenerate_saved_plans"
     });
     assert_problem(
         &problems(&suite),
@@ -621,14 +698,14 @@ fn a_registered_pending_row_fails() {
 fn every_problem_is_reported_at_once() {
     let mut suite = committed();
     remove(&mut suite.missing_target, |row| {
-        row.harness == "block-sync/storage"
+        row.harness == "header-sync/flood"
     });
     remove(&mut suite.ignored, |row| {
         row.test == "regenerate_wait_complete_input"
     });
     remove(&mut suite.target, |row| row.name == "race_fixtures");
     let problems = problems(&suite);
-    assert_problem(&problems, "no target runs the harness `block-sync/storage`");
+    assert_problem(&problems, "no target runs the harness `header-sync/flood`");
     assert_problem(&problems, "regenerate_wait_complete_input is ignored");
     assert_problem(&problems, "defines the target `race_fixtures`");
     assert_problem(&problems, "no target runs the harness `race/ab-ba`");
@@ -637,7 +714,12 @@ fn every_problem_is_reported_at_once() {
 #[test]
 fn the_nightly_pin_matches_the_workflows() {
     let workflows = seed::repo_root().join(".github/workflows");
-    for file in ["header-fuzz.yml", "tests-unit.yml"] {
+    for file in [
+        "header-fuzz.yml",
+        "p2p-fuzz.yml",
+        "sim-fuzz.yml",
+        "tests-unit.yml",
+    ] {
         let text = std::fs::read_to_string(workflows.join(file)).unwrap();
         assert!(text.contains(NIGHTLY), "{file} doesn't pin {NIGHTLY}");
     }
