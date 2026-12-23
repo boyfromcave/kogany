@@ -248,6 +248,15 @@ impl Builder {
     }
 }
 
+/// kogany (Yugen): does the block hash commit to every byte of the block's message? It covers
+/// neither the sidecar nor a leaf's inline proofs, which are not in the txid (N-D7).
+fn hash_covers_body(block: &zakura_node_services::block_memory::BlockHandle) -> bool {
+    block.yugen_proofs().is_empty()
+        && !block
+            .transactions()
+            .any(|tx| tx.yugen().is_some_and(|yugen| yugen.has_inline_proofs()))
+}
+
 /// Returns the checksum in a message header: the first four bytes of SHA-256 applied twice to
 /// `body`.
 ///
@@ -352,11 +361,8 @@ impl Codec {
     /// hashed that block, and is remembered there otherwise. Every other body is hashed.
     fn body_checksum(&self, msg: &Message, body: &[u8]) -> sha256d::Checksum {
         let block = match msg {
-            // kogany (Yugen): the block hash does not commit to the sidecar, so two bodies of one
-            // hash and length can differ.
             Message::Block(block)
-                if body.len() >= MIN_SHARED_CHECKSUM_BODY_LEN
-                    && block.yugen_proofs().is_empty() =>
+                if body.len() >= MIN_SHARED_CHECKSUM_BODY_LEN && hash_covers_body(block) =>
             {
                 block
             }

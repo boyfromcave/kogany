@@ -376,3 +376,51 @@ async fn the_transaction_limit_holds_on_both_sides() {
     };
     assert_eq!(tx.yugen_bundle_proofs().map(|p| p.as_ref()), Some(&proofs));
 }
+
+/// The same for a leaf's inline proofs, which the txid and so the block hash leave out.
+#[cfg(feature = "yugen")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inline_proofs_are_never_sent_with_another_bodys_checksum() {
+    let _init_guard = zakura_test::init();
+    let (_, body) = vector_blocks()
+        .into_iter()
+        .find(|(name, _)| name == "block-leaves-and-bundles")
+        .expect("the vector with leaves");
+    let mut block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
+    block.yugen_proofs = YugenSidecar::default();
+    let leaf = block
+        .transactions
+        .iter()
+        .position(|tx| tx.yugen().is_some_and(|yugen| yugen.has_inline_proofs()))
+        .expect("a leaf");
+
+    let mut codec = full_codec();
+    let mut sent = Vec::new();
+    for fill in [1, 2] {
+        let mut block = block.clone();
+        let mut transaction = block.transactions[leaf].as_ref().clone();
+        let Transaction::V4 {
+            yugen: Some(yugen), ..
+        } = &mut transaction
+        else {
+            panic!("a Yugen transaction");
+        };
+        yugen.proof_b = vec![fill; MIN_SHARED_CHECKSUM_BODY_LEN];
+        block.transactions[leaf] = Arc::new(transaction);
+        let hash = block.hash();
+        let root: zakura_chain::block::merkle::Root = block.transactions.iter().collect();
+        let mut out = BytesMut::new();
+        codec
+            .encode(Message::Block(Arc::new(block).into()), &mut out)
+            .expect("encodes");
+        assert_eq!(out[20..24], sha256d::Checksum::from(&out[24..]).0);
+        full_codec()
+            .decode(&mut out.clone())
+            .expect("a peer accepts the checksum");
+        sent.push((hash, root, out));
+    }
+    assert_eq!(sent[0].0, sent[1].0, "one block hash");
+    assert_eq!(sent[0].1, sent[1].1, "one Merkle root");
+    assert_eq!(sent[0].2.len(), sent[1].2.len());
+    assert_ne!(sent[0].2, sent[1].2);
+}
