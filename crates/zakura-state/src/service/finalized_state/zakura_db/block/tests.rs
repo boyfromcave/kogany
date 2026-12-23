@@ -24,6 +24,8 @@ mod common;
 mod migration;
 mod prune;
 mod snapshot;
+#[cfg(feature = "yugen")]
+mod sync_guard;
 mod vectors;
 
 #[test]
