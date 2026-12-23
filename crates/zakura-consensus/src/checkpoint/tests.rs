@@ -2117,3 +2117,117 @@ async fn queued_local_checkpoint_commits_are_announced_after_callers_are_dropped
     assert_eq!(ordinary.origin, zs::BlockOrigin::Network);
     assert!(futures::poll!(Box::pin(announcements.recv(true))).is_pending());
 }
+
+/// Ycash's proof of work changes at height 570,000 from Equihash (200, 9) to (192, 7): the
+/// checkpoint verifier judges a solution by its block's height (ycashd `invalid-solution`,
+/// DoS 100).
+#[cfg(feature = "ycash")]
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_guard_the_checkpoint_verifier_knows_the_equihash_parameters_of_a_height() {
+    use std::sync::Mutex;
+
+    let _init_guard = zakura_test::init();
+    // Real mainnet blocks: the last with (200, 9), and the first two with (192, 7).
+    let [last, first, second] = [
+        include_str!("../../../../testdata/ycash-mainnet/569999.hex"),
+        include_str!("../../../../testdata/ycash-mainnet/570000.hex"),
+        include_str!("../../../../testdata/ycash-mainnet/570001.hex"),
+    ]
+    .map(|block| {
+        let bytes = hex::decode(block.trim()).expect("hex");
+        Arc::<Block>::zcash_deserialize(&bytes[..]).expect("a block")
+    });
+
+    let committed = Arc::new(Mutex::new(Vec::new()));
+    let state = {
+        let committed = committed.clone();
+        tower::service_fn(move |request| {
+            let committed = committed.clone();
+            async move {
+                match request {
+                    zs::Request::Tip => Ok(zs::Response::Tip(None)),
+                    zs::Request::CommitCheckpointVerifiedBlock(block) => {
+                        let hash = block.hash;
+                        committed
+                            .lock()
+                            .expect("not poisoned")
+                            .push((block.height, hash));
+                        Ok::<_, BoxError>(zs::Response::Committed(hash))
+                    }
+                    zs::Request::CheckCheckpointHandoff => {
+                        Ok(zs::Response::CheckpointHandoffChecked)
+                    }
+                    request => panic!("unexpected request {request:?}"),
+                }
+            }
+        })
+    };
+    let verify = |tip: block::Height, blocks: Vec<Arc<Block>>| {
+        let checkpoints = [
+            (block::Height(0), Mainnet.genesis_hash()),
+            (block::Height(569_998), last.header.previous_block_hash),
+            (block::Height(569_999), last.hash()),
+            (block::Height(570_001), second.hash()),
+        ];
+        let tip = *checkpoints
+            .iter()
+            .find(|(height, _)| *height == tip)
+            .expect("a checkpoint");
+        let mut verifier = CheckpointVerifier::from_list(
+            checkpoints,
+            &Mainnet,
+            Some(tip),
+            crate::transaction::boxed_state(state.clone()),
+        )
+        .expect("a checkpoint list");
+        let answers: Vec<_> = blocks
+            .into_iter()
+            .map(|block| verifier.call(block.into()))
+            .collect();
+        async move {
+            let answers = futures::future::join_all(answers);
+            let answers = timeout(Duration::from_secs(VERIFY_TIMEOUT_SECONDS), answers).await;
+            drop(verifier);
+            answers.expect("every block has an answer")
+        }
+    };
+
+    for answer in verify(block::Height(569_998), vec![last.clone()])
+        .await
+        .into_iter()
+        .chain(verify(block::Height(569_999), vec![second.clone(), first.clone()]).await)
+    {
+        answer.expect("a mainnet block");
+    }
+    // The commits of a checkpoint range may reach this state in any order.
+    let mut committed = committed.lock().expect("not poisoned").clone();
+    committed.sort_by_key(|(height, _)| *height);
+    assert_eq!(
+        committed,
+        [
+            (block::Height(569_999), last.hash()),
+            (block::Height(570_000), first.hash()),
+            (block::Height(570_001), second.hash()),
+        ]
+    );
+
+    // Each header under the other height: its own proof of work, the wrong parameters.
+    for (tip, header, body) in [(569_999, &last, &first), (569_998, &first, &last)] {
+        let block = Arc::new(Block {
+            header: header.header.clone(),
+            ..(**body).clone()
+        });
+        let error = verify(block::Height(tip), vec![block])
+            .await
+            .remove(0)
+            .expect_err("the solution has the wrong parameters");
+        assert!(
+            matches!(
+                error,
+                VerifyCheckpointError::VerifyBlock(VerifyBlockError::Equihash { .. })
+            ),
+            "{error:?}"
+        );
+        assert_eq!(error.misbehavior_score(), 100);
+    }
+}

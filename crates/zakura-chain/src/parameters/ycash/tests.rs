@@ -293,3 +293,58 @@ fn ycash_branch_ids_convert_to_the_common_fork() {
     );
     assert_eq!(Network::Mainnet.activation_height(Lib::Nu5), None);
 }
+
+/// The version 4 signature hash (ZIP 243) commits to the network's own branch ID: Canopy's on
+/// mainnet, and the shadow IDs of testnet-yb-slow and testnet-legacy, which have no ID without a
+/// network. The hashes were computed outside this repository's code (Python `hashlib.blake2b`).
+#[test]
+fn sync_guard_the_v4_signature_hash_commits_to_the_networks_branch_id() {
+    use crate::{
+        transaction::{HashType, LockTime, Transaction},
+        transparent,
+    };
+
+    let tx = Transaction::V4 {
+        inputs: vec![],
+        outputs: vec![transparent::Output::new(
+            900_000.try_into().expect("an amount"),
+            transparent::Address::from_script_hash(NetworkKind::Mainnet, [0x42; 20]).script(),
+        )],
+        lock_time: LockTime::unlocked(),
+        expiry_height: Height(0),
+        joinsplit_data: None,
+        sapling_shielded_data: None,
+        yugen: None,
+    };
+    for (network, upgrade, expected) in [
+        (
+            Network::Mainnet,
+            Canopy,
+            "2c0fa844a6211cb8821a51f8350f2b09e48aca255c7791c0f13a1148cc7d0f0e",
+        ),
+        (
+            Network::new_ycash_testnet_slow(),
+            Shadow,
+            "d937aa7476fd4b37591c6b11265ae5b57ddcd9b2792639cae2b2f125fdf2212a",
+        ),
+        (
+            Network::new_ycash_testnet_legacy(),
+            Shadow,
+            "c50812bf72df093f4973a2616366f4901dac65a3ffdc02de0594baaee84698f4",
+        ),
+    ] {
+        assert_eq!(
+            NetworkUpgrade::current(&network, super::SHADOW_ACTIVATION_HEIGHT),
+            upgrade
+        );
+        let sighash = tx
+            .sighasher_on(&network, upgrade, Default::default())
+            .expect("the network has a branch ID")
+            .sighash(HashType::ALL, None);
+        assert_eq!(
+            hex::encode(<[u8; 32]>::from(sighash)),
+            expected,
+            "{network}"
+        );
+    }
+}

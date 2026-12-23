@@ -38,6 +38,9 @@ use crate::{block::check::subsidy_is_valid, transaction};
 use super::*;
 
 mod nsm_fees;
+// kogany: rules of ours that a merge must not lose (qa/kogany-own-tests.txt).
+#[cfg(feature = "ycash")]
+mod sync_guard;
 
 fn prepared_test_verifier(
     network: &Network,

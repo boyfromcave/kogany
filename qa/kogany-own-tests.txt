@@ -142,6 +142,7 @@ zakura-chain ycash+yugen zakura_chain::parameters::ycash::identity_tests::networ
 zakura-chain ycash+yugen zakura_chain::parameters::ycash::identity_tests::no_two_networks_collide_on_one_host
 zakura-chain ycash+yugen zakura_chain::parameters::ycash::tests::branch_id_table_is_ycashd_network_upgrade_info
 zakura-chain ycash+yugen zakura_chain::parameters::ycash::tests::mainnet_branch_ids_match_ycashd_bands
+zakura-chain ycash+yugen zakura_chain::parameters::ycash::tests::sync_guard_the_v4_signature_hash_commits_to_the_networks_branch_id
 zakura-chain ycash+yugen zakura_chain::parameters::ycash::tests::testnet_profiles_branch_ids_match_ycashd_bands
 zakura-chain ycash+yugen zakura_chain::parameters::ycash::tests::ycash_branch_ids_convert_to_the_common_fork
 zakura-chain ycash+yugen zakura_chain::parameters::ycash::tests::ycash_heights_and_upgrade_order
@@ -188,6 +189,13 @@ zakura-consensus ycash+yugen vault_chain::vault_acts_commit_reorg_and_reconsider
 zakura-consensus ycash+yugen vault_chain::vault_state_survives_a_restart
 zakura-consensus ycash+yugen zakura_consensus::block::prepared::tests::changed_yugen_sidecar_misses_the_cache
 zakura-consensus ycash+yugen zakura_consensus::block::tests::high_hash_keeps_its_misbehavior_score
+zakura-consensus ycash+yugen zakura_consensus::block::tests::sync_guard::sync_guard_a_block_over_the_signature_operation_limit_is_refused
+zakura-consensus ycash+yugen zakura_consensus::block::tests::sync_guard::sync_guard_a_block_with_a_legacy_coinbase_output_is_refused_from_step_2
+zakura-consensus yugen zakura_consensus::block::tests::sync_guard::yugen::sync_guard_yugen_a_block_may_spend_the_record_outputs_of_its_bundles
+zakura-consensus yugen zakura_consensus::block::tests::sync_guard::yugen::sync_guard_yugen_a_block_over_the_weight_limit_is_refused
+zakura-consensus yugen zakura_consensus::block::tests::sync_guard::yugen::sync_guard_yugen_a_block_with_a_bundle_twice_is_refused_as_ycashd_does
+zakura-consensus yugen zakura_consensus::block::tests::sync_guard::yugen::sync_guard_yugen_a_block_with_a_forged_bundle_proof_is_refused
+zakura-consensus yugen zakura_consensus::block::tests::sync_guard::yugen::sync_guard_yugen_the_record_outputs_count_to_the_signature_operation_limit
 zakura-consensus ycash+yugen zakura_consensus::block::ycash_tests::fund_output_is_required_below_the_mandate_end_and_optional_from_it
 zakura-consensus ycash+yugen zakura_consensus::block::ycash_tests::two_fund_outputs_below_the_end_and_a_fund_less_coinbase_at_it
 zakura-consensus ycash+yugen zakura_consensus::block::ycash_tests::ydf_golden_vectors_from_mainnet
@@ -198,6 +206,8 @@ zakura-consensus yugen zakura_consensus::block::yugen::tests::a_mutated_merkle_t
 zakura-consensus yugen zakura_consensus::block::yugen::tests::bundle_proofs_come_from_the_sidecar
 zakura-consensus yugen zakura_consensus::block::yugen::tests::leaf_proofs_are_verified_against_the_parents_anchor
 zakura-consensus yugen zakura_consensus::block::yugen::tests::w3_bounds_the_block_with_its_sidecar_from_yugen_on
+zakura-consensus ycash+yugen zakura_consensus::checkpoint::tests::sync_guard_the_checkpoint_verifier_knows_the_equihash_parameters_of_a_height
+zakura-consensus ycash+yugen zakura_consensus::router::tests::sync_guard_a_pre_canopy_block_is_never_verified_semantically
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::a_shielded_coinbase_output_is_refused_from_step2
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::a_value_output_to_an_inactive_scheme_is_refused_from_step1
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::a_value_output_to_another_script_is_refused_from_step2
@@ -250,9 +260,12 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::tests::mixed_shapes:
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::mixed_shapes::pq_signatures_bind_the_sapling_parts
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::mixed_shapes::recorded_rejects_get_the_cxx_verdict_in_a_block
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_a_block_may_spend_from_sprout_at_every_height
+zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_a_signature_commits_to_the_networks_own_branch_id
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_sprout_proofs_and_signatures_are_verified
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_the_chain_context_is_checked_before_the_proofs
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_the_mempool_verifier_accepts_a_sprout_spend
+zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_the_mempool_verifier_asks_the_vault_rules
+zakura-consensus yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_yugen_an_unbalanced_deposit_in_a_block_is_refused
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::vault::v4_is_valid_and_v5_is_refused_under_vault
 zakura-consensus ycash+yugen zakura_consensus::transaction::vault_mempool::tests::byte_level_act_failures_need_an_oversized_act_output
 zakura-consensus ycash+yugen zakura_consensus::transaction::vault_mempool::tests::previous_epoch_across_pqready_and_vault
