@@ -120,7 +120,8 @@ pub trait DiskFormatUpgrade {
     }
 }
 
-fn format_upgrades(
+// kogany: visible to `finalized_state/tests/sync_guard.rs`.
+pub(in crate::service::finalized_state) fn format_upgrades(
     min_version: Option<Version>,
 ) -> impl DoubleEndedIterator<Item = Box<dyn DiskFormatUpgrade>> {
     let min_version = move || min_version.clone().unwrap_or(Version::new(0, 0, 0));

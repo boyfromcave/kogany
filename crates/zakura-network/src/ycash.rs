@@ -446,6 +446,10 @@ impl LegacyRejectSender {
 #[cfg(test)]
 mod tests;
 
+/// Decisions an upstream sync must not change (qa/UPSTREAM_DECISIONS.md).
+#[cfg(test)]
+mod sync_guard_tests;
+
 #[cfg(test)]
 mod user_agent_tests {
     use super::{release_name, user_agent_for_release};

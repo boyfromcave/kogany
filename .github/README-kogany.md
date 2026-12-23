@@ -115,7 +115,8 @@ re-runs its consumers.
 | | `audit consensus-diff` | leg (a), the reviewers' patch artefact | report-only | yes | 1 min |
 | | `audit frozen` | leg (b) | report-only | yes | 1 min |
 | | `audit greps` | leg (e), naming and attribution | yes | yes | 1 min |
-| | `audit dormancy` | no upstream test deleted | yes | yes | 1 min |
+| | `audit dormancy` | no upstream test deleted, and none of kogany's own in `qa/kogany-own-tests.txt` | yes | yes | 1 min |
+| | `audit decisions` | `qa/UPSTREAM_DECISIONS.md`: no row gone, every guard exists | yes | yes | 1 min |
 | | `audit workflows` | classification, placement, the trigger policy | yes | yes | 1 min |
 | | `audit cross-line (c)` | `qa/yellowback-cross-line.py --this-line kogany` against ycash6 at `YCASH6_REV` (and `testdata/yellowback/PIN` naming that commit) | yes | yes | 1 min |
 | | `audit vault-params (d)` | `cargo run -p zakura-chain --features ycash --example kogany_vault_params`, ycash6's `qa/yellowback-vault-params.py extract` at `YCASH6_REV`, `qa/kogany_vault_params.py compare` (the Vault heights, the PQREADY heights and branch ids once the pinned ycash6 extractor prints them, and every network's `ydf_mandate_end_height`, which kogany must print: the release-candidate cut gate of beta3 item 5) | yes | yes | 15 / 5 min |
@@ -123,9 +124,9 @@ re-runs its consumers.
 | | `clippy kogany-pure`, `kogany-rpc`, `zakura-chain`, `zakura-consensus`, `zakura-state`, `zakura-rpc-network`, `zakurad` | `cargo clippy --all-targets -D warnings`, ycash feature on (feature off is `lint.yml`'s) | yes | each | 5–35 / 3–10 min |
 | | `rustfmt (kogany crates)` | `cargo fmt --check` over `kogany-*` | yes | yes | 1 min |
 | `kogany-tests` | `kogany crates (dev / release / ci-tests)` | `kogany-pq`, `kogany-vault`, `kogany-yellowback` | yes | each | 5 / 2 min |
-| | `kogany-yugen (build, tests, clippy)` | `kogany-yugen` (nextest, clippy `-D warnings`) and `cargo check -p kogany --features yugen`; on `upgrade/yugen` | yes | yes | not measured yet |
+| | `kogany-yugen (build, tests, clippy)` | `kogany-yugen` (nextest, clippy `-D warnings`) and `cargo check -p kogany --features yugen`, the yugen tests and the `sync_guard_` tests of the other crates, `kogany_audit.py guards`; on `upgrade/yugen` | yes | yes | not measured yet |
 | | `<crate> (feature off)` for `zakura-chain`, `-state`, `-consensus`, `-rpc`, `-network` | nextest profile `all-tests` | yes | each | 20–45 / 8–20 min |
-| | `<crate> (ycash)` for `zakura-chain`, `-header-chain`, `-consensus`, `-network`, `-rpc`, `kogany-rpc`, `zakura` | nextest profile `kogany-ycash` (the Ycash-gated tests: `.config/nextest.toml`) | yes | each | 20–50 / 8–20 min |
+| | `<crate> (ycash)` for `zakura-chain`, `-header-chain`, `-consensus`, `-network`, `-rpc`, `kogany-rpc`, `zakura` | nextest profile `kogany-ycash` (the Ycash-gated tests: `.config/nextest.toml`), then `kogany_audit.py guards`: each test of `qa/kogany-own-tests.txt` is built and run | yes | each | 20–50 / 8–20 min |
 | | `vault fuzz verdicts` | the 3,735 ycash6 verdicts (W3-e) | yes | yes | 15 / 5 min |
 | | `kogany-regtest (report-only)` | nextest profile `kogany-regtest` (W4-e) | no, until the W4 gate | yes | 40 / 15 min |
 | `kogany-bin` | `koganyd-bin (ycash, dev)` | the `koganyd-bin` artifact (cross-line contract) | — | yes | 35 / 10 min |

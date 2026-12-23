@@ -4,11 +4,14 @@
 # file COPYING or https://www.opensource.org/licenses/mit-license.php .
 """Tests for qa/kogany_audit.py (run: python3 -m unittest discover -s qa -p 'test_kogany_*.py')."""
 
+import argparse
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kogany_audit as audit  # noqa: E402
@@ -171,6 +174,96 @@ class TriggerPolicyTest(unittest.TestCase):
         self.assertEqual(self.problems("on:\n  push:\n    branches: ['vaults/kogany-compat']\n"), [])
 
 
+class DecisionsTest(unittest.TestCase):
+    HEAD = "| commit | files | class | what kogany keeps | guard test | reopen when |\n|---|---|---|---|---|---|\n"
+
+    def problems(self, row):
+        rows, problems = audit.decision_problems(
+            "# Ledger\n\n" + self.HEAD + row + "\n", {"a_guard"}, {"qa/guard.py"})
+        self.assertEqual(rows, 1)
+        return problems
+
+    def test_a_guard_is_a_test_or_a_file(self):
+        self.assertEqual(self.problems("| `92525097a` | f | REFUSE | k | `a_guard`, `qa/guard.py` | w |"), [])
+        self.assertEqual(self.problems("| none | f | KOGANY | k | `a_guard` | w |"), [])
+
+    def test_a_missing_guard_is_a_problem(self):
+        self.assertEqual(
+            self.problems("| `92525097a` | f | REFUSE | k | `a_guard`, `gone` | w |"),
+            ["row `92525097a`: no pinned test or file `gone`"])
+        self.assertEqual(
+            self.problems("| `92525097a` | f | ADAPT | k | to be written | w |"),
+            ["row `92525097a`: names no guard test"])
+
+    def test_only_a_commit_that_is_not_merged_needs_no_guard(self):
+        self.assertEqual(self.problems("| `92525097a` | f | NOT MERGED | k | none: not here | w |"), [])
+        self.assertEqual(len(self.problems("| `92525097a` | f | REFUSE | k | none: not here | w |")), 1)
+
+    def test_an_adaptation_without_a_guard_needs_a_section(self):
+        row = "| `92525097a` | f | ADAPT | k | none: see below | w |\n"
+        self.assertEqual(len(self.problems(row)), 1)
+        self.assertEqual(self.problems(row + "\n## What to write (`92525097a`)\n"), [])
+
+    def test_a_deleted_row_is_a_problem(self):
+        text = self.HEAD + "| `92525097a` | `f` | REFUSE | k | `a_guard` | w |\n"
+        self.assertEqual(audit.decision_problems(text, {"a_guard"}, set(), ("92525097a", "f"))[1], [])
+        self.assertEqual(audit.decision_problems(text, {"a_guard"}, set(), ("1fa18828c",))[1],
+                         ["no row for `1fa18828c`"])
+
+    def test_a_row_is_complete(self):
+        for row in ("| `92525097a` | f | REFUSE | k | `a_guard` |", "| `92525097a` | f | REFUSE | | `a_guard` | w |",
+                    "| `92525097a` | f | KEEP | k | `a_guard` | w |", "| none | f | REFUSE | k | `a_guard` | w |",
+                    "| 92525097a | f | REFUSE | k | `a_guard` | w |"):
+            self.assertEqual(len(self.problems(row)), 1, row)
+
+    def test_a_file_without_the_table_is_a_problem(self):
+        self.assertEqual(audit.decision_problems("# Ledger\n", {"a_guard"}, set())[0], 0)
+        self.assertEqual(len(audit.decision_problems("# Ledger\n", {"a_guard"}, set())[1]), 1)
+
+
+def nextest_list(path, cases, package="zakura-chain", binary="zakura-chain"):
+    """Writes the part of `cargo nextest list --message-format json` the audit reads."""
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"rust-suites": {binary: {"package-name": package, "binary-name": binary, "testcases": {
+            name: {"ignored": ignored, "filter-match": {"status": "matches" if matched else "mismatch"}}
+            for name, (ignored, matched) in cases.items()}}}}, f)
+
+
+class GuardsTest(unittest.TestCase):
+    OWN = audit.read_own_tests(
+        "# comment\nzakura-chain ycash+yugen zakura-chain::a::sync_guard_x\n"
+        "zakura-chain ycash zakura-chain::a::other\nzakura-state ycash zakura-state::b::elsewhere\n")
+
+    def problems(self, feature, cases):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "list.json")
+            nextest_list(path, cases)
+            return audit.guard_problems(self.OWN, audit.read_test_lists(
+                argparse.Namespace(tests=["%s=%s" % (feature, path)])))
+
+    def test_built_and_run(self):
+        run = (False, True)
+        self.assertEqual(self.problems("ycash", {"a::sync_guard_x": run, "a::other": run}), (2, []))
+        self.assertEqual(self.problems("yugen", {"a::sync_guard_x": run}), (1, []))
+
+    def test_not_built_ignored_and_filtered_out(self):
+        run = (False, True)
+        self.assertEqual(self.problems("ycash", {"a::other": run})[1],
+                         ["`zakura-chain` `zakura-chain::a::sync_guard_x` is not built with `ycash`"])
+        self.assertEqual(self.problems("ycash", {"a::other": run, "a::sync_guard_x": (True, True)})[1],
+                         ["`zakura-chain` `zakura-chain::a::sync_guard_x` is ignored with `ycash`"])
+        self.assertEqual(self.problems("yugen", {"a::sync_guard_x": (False, False)})[1],
+                         ["`zakura-chain` `zakura-chain::a::sync_guard_x` is filtered out with `yugen`"])
+
+    def test_a_list_without_tests_still_names_its_package(self):
+        self.assertEqual(len(self.problems("ycash", {})[1]), 2)
+
+    def test_a_bad_list_argument_is_an_error(self):
+        for tests in ([], ["nu7=x"], ["ycash"]):
+            with self.assertRaises(audit.AuditError):
+                audit.read_test_lists(argparse.Namespace(tests=tests))
+
+
 class ThisRepositoryTest(unittest.TestCase):
     def test_every_workflow_here_complies(self):
         repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -200,6 +293,12 @@ class RepositoryTest(unittest.TestCase):
         self.write("qa/kogany-frozen-files.txt", "crates/zakura-chain/src/orchard.rs\n")
         self.write(".github/kogany-workflows.txt", "kept lint.yml reason\n")
         self.write(".github/workflows/lint.yml", GOOD_WORKFLOW)
+        self.write("qa/UPSTREAM_DECISIONS.md",
+                   DecisionsTest.HEAD + "| `92525097a` | f | REFUSE | k | `kept` | w |\n")
+        self.write("qa/kogany-own-tests.txt", "zakura-chain ycash zakura-chain::kept\n")
+        rows = unittest.mock.patch.object(audit, "DECISION_ROWS", ("92525097a",))
+        rows.start()
+        self.addCleanup(rows.stop)
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "upstream")
         self.git("checkout", "-q", "-b", "work")
@@ -241,6 +340,31 @@ class RepositoryTest(unittest.TestCase):
         self.write("crates/zakura-chain/src/lib.rs", "#[test]\nfn kept() {}\n")
         self.git("commit", "-q", "-am", "drop a test")
         self.assertEqual(self.run_legs("dormancy"), 1)
+
+    def test_one_of_our_tests_that_is_gone_fails_dormancy(self):
+        with open(os.path.join(self.repo, "crates/zakura-chain/src/lib.rs"), encoding="utf-8") as f:
+            upstream = f.read()
+        self.write("crates/zakura-chain/src/lib.rs", upstream + "#[test]\nfn ours() {}\n")
+        self.git("commit", "-q", "-am", "a test of ours")
+        tests = os.path.join(self.repo, "list.json")
+        nextest_list(tests, {"kept": (False, True), "dropped": (False, True), "ours": (False, True)})
+        self.assertEqual(self.run_legs("pin-tests", "--tests", "ycash=" + tests), 0)
+        with open(os.path.join(self.repo, "qa/kogany-own-tests.txt"), encoding="utf-8") as f:
+            self.assertEqual([line for line in f.read().splitlines() if not line.startswith("#")],
+                             ["zakura-chain ycash zakura-chain::kept", "zakura-chain ycash zakura-chain::ours"])
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "pin it")
+        self.assertEqual(self.run_legs("dormancy"), 0)
+        self.assertEqual(self.run_legs("guards", "--tests", "ycash=" + tests), 0)
+        self.write("crates/zakura-chain/src/lib.rs", upstream)
+        self.git("commit", "-q", "-am", "drop it")
+        self.assertEqual(self.run_legs("dormancy"), 1)
+
+    def test_a_guard_that_is_gone_fails_decisions(self):
+        self.assertEqual(self.run_legs("decisions"), 0)
+        self.write("crates/zakura-chain/src/lib.rs", "#[test]\nfn renamed() {}\n#[test]\nfn dropped() {}\n")
+        self.git("commit", "-q", "-am", "rename a test")
+        self.assertEqual(self.run_legs("decisions"), 1)
 
     def test_an_added_retired_name_or_attribution_fails_greps(self):
         self.write("crates/zakura-chain/src/new.rs", "// %s\n" % RETIRED)
