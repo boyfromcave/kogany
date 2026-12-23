@@ -45,7 +45,8 @@ commit-metrics = []
 
 # kogany: the Ycash network profile (decision K-12: Zcash-mainnet VCT, frontier-grid and
 # subtree artefacts are off on a Ycash network, `is_ycash_network`).
-ycash = ["zakura-chain/ycash", "zakura-header-chain/ycash"]
+# `sprout`: Sprout spends are valid on Ycash at every height (P-4).
+ycash = ["sprout", "zakura-chain/ycash", "zakura-header-chain/ycash"]
 
 # kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
 # the vault line's exactly.

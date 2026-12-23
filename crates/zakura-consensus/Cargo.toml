@@ -22,7 +22,8 @@ categories = ["asynchronous", "cryptography::cryptocurrencies"]
 default = []
 
 # The Ycash network profile (kogany), see zakura-chain's `ycash` feature.
-ycash = ["zakura-chain/ycash", "zakura-header-chain/ycash", "zakura-script/ycash", "zakura-state/ycash", "dep:kogany-vault", "dep:kogany-yellowback", "dep:kogany-pq"]
+# `sprout`: Sprout spends are valid on Ycash at every height (P-4).
+ycash = ["sprout", "zakura-chain/ycash", "zakura-header-chain/ycash", "zakura-script/ycash", "zakura-state/ycash", "dep:kogany-vault", "dep:kogany-yellowback", "dep:kogany-pq"]
 
 # kogany (Yugen M5, Y0): the Yugen network upgrade, on top of the Ycash profile. Off, the build is
 # the vault line's exactly.
