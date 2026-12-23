@@ -788,7 +788,8 @@ fn disconnected_inbound_endpoint_is_not_dialed_or_cached() {
 }
 
 /// Ycash (S5): a local peer that reaches the ban threshold is not banned (ycashd's
-/// `src/main.cpp:9508`): its IP stays dialable and its score stays in the book.
+/// `src/main.cpp:9508`): it stays in the book, and its score starts again, as ycashd's does
+/// with the next connection.
 #[cfg(feature = "ycash")]
 #[test]
 fn misbehaving_local_peer_is_not_banned() {
@@ -799,16 +800,18 @@ fn misbehaving_local_peer_is_not_banned() {
         AddressBook::new("0.0.0.0:0".parse().unwrap(), &Mainnet, 2, Span::current());
     address_book.update(MetaAddr::new_reconnect(local_addr));
     address_book.update(MetaAddr::new_responded(local_addr, None));
-    address_book.update(MetaAddr::new_misbehavior(
-        local_addr,
-        crate::constants::MAX_PEER_MISBEHAVIOR_SCORE,
-    ));
+    let reporter = address_book.misbehavior_reporter();
+    reporter.report(local_addr, MAX_PEER_MISBEHAVIOR_SCORE - 1);
+    assert_eq!(
+        reporter.score(local_addr.ip()),
+        MAX_PEER_MISBEHAVIOR_SCORE - 1
+    );
+    reporter.report(local_addr, 1);
+    address_book.update(MetaAddr::new_initial_peer(local_addr));
 
     assert!(!address_book.bans().contains(local_addr.ip()));
-    assert_eq!(
-        address_book.get(local_addr).map(|peer| peer.misbehavior()),
-        Some(crate::constants::MAX_PEER_MISBEHAVIOR_SCORE)
-    );
+    assert!(address_book.get(local_addr).is_some());
+    assert_eq!(reporter.score(local_addr.ip()), 0);
     assert!(crate::ycash::is_local("0.1.2.3".parse().unwrap()));
     assert!(crate::ycash::is_local("::1".parse().unwrap()));
     assert!(!crate::ycash::is_local("1.0.0.1".parse().unwrap()));

@@ -572,6 +572,12 @@ impl AddressBook {
     ) -> Self {
         self.misbehavior =
             MisbehaviorReporter::new(self.bans_by_ip.clone(), unconditional_peers.clone());
+        #[cfg(feature = "ycash")]
+        {
+            self.misbehavior = self
+                .misbehavior
+                .with_peer_registry(self.peer_registry.clone());
+        }
         self.unconditional_peers = unconditional_peers;
         self
     }
@@ -585,6 +591,12 @@ impl AddressBook {
     }
 
     pub(crate) fn with_peer_registry(mut self, peer_registry: PeerRegistry) -> Self {
+        #[cfg(feature = "ycash")]
+        {
+            self.misbehavior = self
+                .misbehavior
+                .with_peer_registry(Some(peer_registry.clone()));
+        }
         self.peer_registry = Some(peer_registry);
         self
     }

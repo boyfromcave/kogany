@@ -1630,57 +1630,26 @@ fn peer_addr(addr: &str) -> PeerSocketAddr {
     addr.parse().expect("test address parses")
 }
 
-/// Ycash (S5): reports below the ban threshold stay batched; a peer's reports that reach it (a
-/// rule-breaking block, DoS 100) are applied at once, as ycashd's `Misbehaving` bans at once.
+/// Ycash (S5): the report that reaches the ban threshold (a rule-breaking block, DoS 100) bans at
+/// once, as ycashd's `Misbehaving` does; reports below it add up.
 #[cfg(feature = "ycash")]
-#[tokio::test(start_paused = true)]
-async fn misbehavior_reports_at_the_ban_threshold_flush_at_once() {
-    let peer_addr: PeerSocketAddr = "127.0.0.1:8233".parse().unwrap();
-    let banned_addr: PeerSocketAddr = "127.0.0.2:8233".parse().unwrap();
-    let (misbehavior_tx, misbehavior_rx) = tokio::sync::mpsc::channel(1);
-    let (address_book_updater, mut address_book_updates) = tokio::sync::mpsc::channel(4);
-    let batcher = tokio::spawn(batch_misbehavior_reports(
-        misbehavior_rx,
-        address_book_updater,
-    ));
+#[test]
+fn misbehavior_reports_at_the_ban_threshold_flush_at_once() {
+    let peer_addr: PeerSocketAddr = "1.0.0.1:8833".parse().unwrap();
+    let banned_addr: PeerSocketAddr = "1.0.0.2:8833".parse().unwrap();
+    let reporter = MisbehaviorReporter::new(BannedIps::default(), Default::default());
 
-    for report in [
+    for (addr, score) in [
         (peer_addr, 40),
         (peer_addr, 30),
-        (banned_addr, 100),
+        (banned_addr, constants::MAX_PEER_MISBEHAVIOR_SCORE),
         (peer_addr, 0),
     ] {
-        misbehavior_tx
-            .send(report)
-            .await
-            .expect("misbehavior batcher is running");
+        reporter.report(addr, score);
     }
-    tokio::task::yield_now().await;
-    let update = address_book_updates
-        .try_recv()
-        .expect("a report at the ban threshold is flushed before the interval elapses");
-    assert_eq!(update.addr(), banned_addr);
-    assert_eq!(
-        update.misbehavior_score(),
-        constants::MAX_PEER_MISBEHAVIOR_SCORE
-    );
-    assert!(
-        address_book_updates.try_recv().is_err(),
-        "reports below the threshold remain batched"
-    );
-
-    tokio::time::advance(MISBEHAVIOR_BATCH_INTERVAL).await;
-    let update = address_book_updates
-        .recv()
-        .await
-        .expect("misbehavior batcher should flush the batched update");
-    assert_eq!(update.addr(), peer_addr);
-    assert_eq!(update.misbehavior_score(), 70);
-
-    drop(misbehavior_tx);
-    batcher
-        .await
-        .expect("misbehavior batcher task should not panic");
+    assert!(reporter.is_banned(banned_addr.ip()));
+    assert!(!reporter.is_banned(peer_addr.ip()));
+    assert_eq!(reporter.score(peer_addr.ip()), 70);
 }
 
 /// Test that zakura-network discovers dynamic bind-to-all-interfaces listener ports,

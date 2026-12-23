@@ -213,14 +213,16 @@ fn report(peer: PeerSocketAddr, score: u32) -> (AddressBook, usize, String) {
         });
         updater.attach_connection_task(task.abort_handle());
         tracing::subscriber::with_default(subscriber, || {
-            let changes: [MetaAddrChange; 3] = [
+            let changes: [MetaAddrChange; 2] = [
                 MetaAddr::new_initial_peer(peer),
                 MetaAddr::new_responded(peer, None),
-                MetaAddr::new_misbehavior(peer, score),
             ];
             for change in changes {
                 book.update(change);
             }
+            book.misbehavior_reporter().report(peer, score);
+            // The book drops banned addresses on its next update.
+            book.update(MetaAddr::new_initial_peer(peer));
         });
         // An aborted task drops its registry guard when it is next polled.
         tokio::task::yield_now().await;

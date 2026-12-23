@@ -35,6 +35,10 @@ pub struct MisbehaviorReporter {
 
     /// Peers that are never scored or banned.
     unconditional_peers: UnconditionalPeers,
+
+    /// kogany: closes the connection of a local peer, which is never banned.
+    #[cfg(feature = "ycash")]
+    peer_registry: Option<crate::peer_registry::PeerRegistry>,
 }
 
 impl MisbehaviorReporter {
@@ -45,7 +49,19 @@ impl MisbehaviorReporter {
             scores: Default::default(),
             bans,
             unconditional_peers,
+            #[cfg(feature = "ycash")]
+            peer_registry: None,
         }
+    }
+
+    /// kogany: attaches the registry that closes a local peer's connection.
+    #[cfg(feature = "ycash")]
+    pub(crate) fn with_peer_registry(
+        mut self,
+        peer_registry: Option<crate::peer_registry::PeerRegistry>,
+    ) -> Self {
+        self.peer_registry = peer_registry;
+        self
     }
 
     /// Adds `score_increment` to the misbehavior score of `addr`'s IP address, and bans
@@ -71,11 +87,44 @@ impl MisbehaviorReporter {
             return;
         }
 
+        #[cfg(not(feature = "ycash"))]
         let reached_ban_threshold = self
             .scores
             .lock()
             .expect("score table lock should not be poisoned")
             .add(ip, score_increment);
+
+        // Ycash (S5): ycashd's line for the same event (`src/main.cpp:2720` `Misbehaving`), which
+        // the shared regtest scripts read from the log; and its refusal to ban a local peer
+        // (`src/main.cpp:9508`, `CNetAddr::IsLocal`), which it still disconnects (`:9507`).
+        #[cfg(feature = "ycash")]
+        let reached_ban_threshold = {
+            let addr = crate::protocol::external::canonical_peer_addr(*addr);
+            let (previous, reached) = {
+                let mut scores = self
+                    .scores
+                    .lock()
+                    .expect("score table lock should not be poisoned");
+                (scores.get(ip), scores.add(ip, score_increment))
+            };
+            // Late reports on an IP that is banned already are no new event.
+            if reached && !self.bans.contains(ip) {
+                tracing::info!(
+                    "Misbehaving: {} ({} -> {}) BAN THRESHOLD EXCEEDED",
+                    addr,
+                    previous,
+                    previous.saturating_add(score_increment),
+                );
+            }
+            let local = crate::ycash::is_local(ip);
+            if reached && local {
+                tracing::info!("Warning: not banning local peer {}!", addr);
+                if let Some(registry) = self.peer_registry.as_ref() {
+                    registry.disconnect(addr);
+                }
+            }
+            reached && !local
+        };
 
         // The ban list is the record of a banned IP from now on.
         if reached_ban_threshold && self.bans.insert(ip) {
