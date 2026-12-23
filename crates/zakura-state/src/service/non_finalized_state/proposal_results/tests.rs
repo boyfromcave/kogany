@@ -312,6 +312,8 @@ fn transaction_order_and_parent_are_each_part_of_the_cache_key() {
     assert!(take_spends(&results, &child.prepare()).is_some());
 }
 
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn a_proposal_clone_records_spends_that_the_commit_then_uses() {
     let _init_guard = zakura_test::init();
@@ -369,6 +371,8 @@ fn a_proposal_clone_records_spends_that_the_commit_then_uses() {
     assert!(!cached_chain.unspent_utxos().contains_key(&outpoint));
 }
 
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn a_repeated_proposal_preserves_the_cached_result_when_its_spend_check_fails() {
     let _init_guard = zakura_test::init();
@@ -436,9 +440,15 @@ fn an_invalid_spend_on_a_cache_miss_is_still_rejected() {
         Err(ValidateContextError::MissingTransparentOutput { outpoint, .. }) if outpoint == missing
     ));
     assert!(state.eq_internal_state(&before));
-    assert!(take_spends(&state.proposal_results, &child.prepare()).is_some());
+    // Ycash: a `ycash` build records no result.
+    assert_eq!(
+        take_spends(&state.proposal_results, &child.prepare()).is_some(),
+        cfg!(not(feature = "ycash"))
+    );
 }
 
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn failed_proposals_leave_the_cache_empty_or_preserve_a_matching_valid_result() {
     let _init_guard = zakura_test::init();
@@ -584,6 +594,8 @@ fn modern_authorization_changes_match_but_spend_effect_changes_do_not() {
 
 /// The writer's commit of a solved block must finish the chain its proposal built, and reach the
 /// same state as a commit that had no proposal to reuse.
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn a_solved_block_commits_from_the_chain_its_proposal_built() {
     let _init_guard = zakura_test::init();
@@ -910,6 +922,8 @@ fn a_changed_difficulty_threshold_is_not_reused() {
 
 /// A solved block's own header commitment is checked against its parent's chain history on the
 /// prepared path too: the proposal's header committed to a different block.
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn the_prepared_path_still_checks_the_solved_block_commitment() {
     let _init_guard = zakura_test::init();
@@ -991,6 +1005,8 @@ fn only_the_newest_results_keep_their_chain() {
 /// The retained chain must be the only remaining reference once the proposal's state is gone, so
 /// finishing it takes it rather than copying it. Skipping that copy is most of why the chain is
 /// retained at all, so it is checked here rather than assumed.
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn a_retained_chain_is_the_only_reference_left_to_it() {
     let _init_guard = zakura_test::init();
@@ -1021,6 +1037,8 @@ fn a_retained_chain_is_the_only_reference_left_to_it() {
 
 /// Both orderings matter: a finished proposal must be cleared when its parent leaves, and a
 /// proposal still validating on the old snapshot must not put those chains back afterwards.
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn publishing_a_changed_parent_releases_chains_even_when_proposals_stop() {
     let _init_guard = zakura_test::init();
@@ -1082,6 +1100,8 @@ fn publishing_a_changed_parent_releases_chains_even_when_proposals_stop() {
     }
 }
 
+// Ycash: a `ycash` build reuses no result, see `sync_guard_a_commit_never_reuses_a_proposals_result`.
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn unpublished_changes_do_not_discard_a_reusable_proposal() {
     let _init_guard = zakura_test::init();

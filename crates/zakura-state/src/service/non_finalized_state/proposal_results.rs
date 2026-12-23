@@ -21,6 +21,8 @@ use super::Chain;
 use crate::{ContextuallyVerifiedBlock, SemanticallyVerifiedBlock};
 
 #[cfg(test)]
+// Ycash: the tests of the reuse, and what only they use, are off.
+#[cfg_attr(feature = "ycash", allow(dead_code, unused_imports))]
 mod tests;
 
 /// How many proposal results to keep. Templates are refreshed one at a time, so only the
