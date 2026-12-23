@@ -20,7 +20,7 @@ name: kogany-tests
 #   kogany-regtest            nextest profile kogany-regtest (W4-e), report-only until the W4 gate
 on:
   push:
-    branches: [upgrade/vault, upgrade/yugen, upgrade/pqready]
+    branches: [upgrade/pqready]
     # Docs-only changes skip this workflow (CI efficiency, 2026-12-02): every path except Markdown,
     # docs/ (docs/specs/ stays in: conformance reads it) and licences. Code under crates/ always runs.
     paths:
@@ -33,7 +33,7 @@ on:
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
   pull_request:
-    branches: [upgrade/vault, upgrade/yugen, upgrade/pqready, "kc/**"]
+    branches: [upgrade/pqready]
     paths:
       - '**'
       - '!**.md'
@@ -77,7 +77,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-crates-${{ matrix.profile }}
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/pqready' }}
       - uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177 #v2.87.30
         with:
           tool: cargo-nextest
@@ -106,7 +106,7 @@ jobs:
           components: clippy
           cache-key: kogany-tests-yugen
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/pqready' }}
       - uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177 #v2.87.30
         with:
           tool: cargo-nextest
@@ -149,7 +149,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-upstream-${{ matrix.crate }}
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/pqready' }}
       - uses: ./.github/actions/setup-zakura-build
       - uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177 #v2.87.30
         with:
@@ -180,7 +180,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-ycash-${{ matrix.crate }}
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/pqready' }}
       - uses: ./.github/actions/setup-zakura-build
       - uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177 #v2.87.30
         with:
@@ -228,7 +228,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-vault-fuzz-verdicts
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/pqready' }}
       - uses: ./.github/actions/setup-zakura-build
       - name: replay qa/fuzz/vault/verdicts (zakura-consensus, --features ycash)
         run: cargo test --locked -p zakura-consensus --features ycash --test vault_fuzz_verdicts
@@ -254,7 +254,7 @@ jobs:
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
           cache-key: kogany-tests-regtest
           cache-on-failure: true
-          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/vault' || github.ref == 'refs/heads/upgrade/yugen' || startsWith(github.ref, 'refs/heads/vaults/') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/upgrade/pqready' }}
       - uses: ./.github/actions/setup-zakura-build
       - uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177 #v2.87.30
         with:

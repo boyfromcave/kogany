@@ -14,15 +14,16 @@ name: codeql
 #   Query suite: security-extended. The generated gRPC bindings are not analysed (the same list as
 #   .semgrepignore).
 #
-#   every pull_request, push to upgrade/vault and vaults/kogany-compat, weekly Monday 04:41 UTC on
+#   every pull_request, push to upgrade/pqready, monthly (day 3, 04:29 UTC) on
 #   the default branch. Results go to GitHub code scanning (category codeql/<language>) only: no PR,
 #   no issue. This job never fails on an alert; code scanning's own PR check shows alerts a PR
 #   introduces.
 on:
+  # Compute (2026-12-23): pull requests and merges that change more than text; once a month for new queries.
+  # The push run stays: GitHub compares a pull request with the analysis of its base branch and shows
+  # "Analysis not found" without one, so the live line needs a current analysis.
   push:
-    branches: ['upgrade/vault', 'upgrade/yugen', 'upgrade/pqready']
-    # Docs-only changes skip this workflow (CI efficiency, 2026-12-02): every path except Markdown,
-    # docs/ (docs/specs/ stays in: conformance reads it) and licences. Code under crates/ always runs.
+    branches: [upgrade/pqready]
     paths:
       - '**'
       - '!**.md'
@@ -33,7 +34,7 @@ on:
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
   pull_request:
-    branches: ['upgrade/vault', 'upgrade/yugen', 'upgrade/pqready', 'kc/**']
+    branches: [upgrade/pqready]
     paths:
       - '**'
       - '!**.md'
@@ -44,7 +45,7 @@ on:
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
   schedule:
-    - cron: '41 4 * * 1'
+    - cron: '29 4 3 * *'
   workflow_dispatch:
 
 permissions: {}
