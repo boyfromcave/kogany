@@ -309,7 +309,7 @@ fn vct_test_network() -> Network {
             pq_falcon: None,
             pq_coinbase_step1: None,
             pq_coinbase_step2: None,
-            sapling_withdraw_only: None,
+            sapling_no_deposit: None,
             before_overwinter: Some(1),
             overwinter: Some(10),
             sapling: Some(15),
@@ -438,7 +438,7 @@ fn all_upgrades_and_wrong_commitments_with_fake_activation_heights() -> Result<(
             pq_falcon: None,
             pq_coinbase_step1: None,
             pq_coinbase_step2: None,
-            sapling_withdraw_only: None,
+            sapling_no_deposit: None,
             // These fixture values place NU5 within the generated chains.
             // The test fails if a generated chain does not cross NU5.
             before_overwinter: Some(1),

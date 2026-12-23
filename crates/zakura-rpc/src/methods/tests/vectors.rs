@@ -6976,12 +6976,12 @@ async fn ycash_long_poll_before_step2_keeps_serving_a_legacy_miner() {
     queue.abort();
 }
 
-/// kogany, Sapling withdraw-only: `getblockchaininfo.saplingWithdrawOnly` is ycashd's
+/// kogany, Sapling no-deposit: `getblockchaininfo.saplingNoDeposit` is ycashd's
 /// `{"height": n, "nextblock": bool}`, present only on a network with the height, and
 /// `nextblock` turns true when the tip is the block before the height.
 #[cfg(feature = "yugen")]
 #[test]
-fn sapling_withdraw_only_info_matches_ycashd() {
+fn sapling_no_deposit_info_matches_ycashd() {
     use zakura_chain::{
         block::Height,
         parameters::{
@@ -6990,14 +6990,14 @@ fn sapling_withdraw_only_info_matches_ycashd() {
         },
     };
 
-    use crate::methods::SaplingWithdrawOnlyInfo;
+    use crate::methods::SaplingNoDepositInfo;
 
     let _init_guard = zakura_test::init();
     for network in [Network::Mainnet, Network::new_regtest(Default::default())] {
-        assert_eq!(SaplingWithdrawOnlyInfo::of(&network, Height(1)), None);
+        assert_eq!(SaplingNoDepositInfo::of(&network, Height(1)), None);
     }
     // The default (`fast`) Testnet has the height since 6.25.0-beta6.
-    let fast = SaplingWithdrawOnlyInfo::of(&Network::new_default_testnet(), Height(1))
+    let fast = SaplingNoDepositInfo::of(&Network::new_default_testnet(), Height(1))
         .expect("the height is set");
     assert_eq!(
         serde_json::to_value(fast).expect("serializes"),
@@ -7012,11 +7012,11 @@ fn sapling_withdraw_only_info_matches_ycashd() {
         vault: Some(16),
         yugen: Some(32),
         pq_coinbase_step2: Some(40),
-        sapling_withdraw_only: Some(50),
+        sapling_no_deposit: Some(50),
         ..Default::default()
     }));
     for (tip, next_block) in [(0, false), (48, false), (49, true), (50, true), (900, true)] {
-        let info = SaplingWithdrawOnlyInfo::of(&network, Height(tip)).expect("the height is set");
+        let info = SaplingNoDepositInfo::of(&network, Height(tip)).expect("the height is set");
         assert_eq!(
             serde_json::to_value(info).expect("serializes"),
             serde_json::json!({"height": 50, "nextblock": next_block}),

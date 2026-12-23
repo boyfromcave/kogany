@@ -466,14 +466,14 @@ fn renderings_are_ycashd_texts() {
         "16: bad-txns-vault-timelock"
     );
     assert_eq!(mempool(context(sequence_lock())), "64: non-BIP68-final");
-    // Sapling withdraw-only (ycashd ContextualCheckTransaction).
+    // Sapling no-deposit (ycashd ContextualCheckTransaction).
     assert_eq!(
-        mempool(TransactionError::SaplingWithdrawOnly),
-        "16: bad-txns-sapling-withdraw-only"
+        mempool(TransactionError::SaplingNoDeposit),
+        "16: bad-txns-sapling-no-deposit"
     );
     assert_eq!(
-        block(TransactionError::SaplingWithdrawOnly),
-        "bad-txns-sapling-withdraw-only"
+        block(TransactionError::SaplingNoDeposit),
+        "bad-txns-sapling-no-deposit"
     );
     assert_eq!(
         mempool(TransactionError::LockedUntilAfterBlockHeight(Height(20))),
@@ -602,13 +602,10 @@ fn mempool_rejections_render_from_the_type_or_the_storage_text() {
         )),
         "16: bad-txns-premature-spend-of-coinbase"
     );
-    // Sapling withdraw-only: the cached refusal gets the rule's reason again.
+    // Sapling no-deposit: the cached refusal gets the rule's reason again.
     assert_eq!(
-        storage(&format!(
-            "{cached}{}",
-            TransactionError::SaplingWithdrawOnly
-        )),
-        "16: bad-txns-sapling-withdraw-only"
+        storage(&format!("{cached}{}", TransactionError::SaplingNoDeposit)),
+        "16: bad-txns-sapling-no-deposit"
     );
     // Any other cached consensus failure says the transaction is invalid, without the retry hint.
     let other = storage(&format!("{cached}some other rule"));

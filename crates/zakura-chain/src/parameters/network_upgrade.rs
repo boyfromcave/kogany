@@ -668,32 +668,32 @@ impl Network {
         }
     }
 
-    /// kogany: the Sapling withdraw-only height on this network (PQREADY plan PQ-D8, PQ-D13;
-    /// ycash6 `Consensus::Params::nSaplingWithdrawOnlyHeight`), `None` when the rule never
+    /// kogany: the Sapling no-deposit height on this network (PQREADY plan PQ-D8, PQ-D13;
+    /// ycash6 `Consensus::Params::nSaplingNoDepositHeight`), `None` when the rule never
     /// applies.
     ///
-    /// Not a network upgrade: no branch ID, no epoch. No public network has one yet: Mainnet's
-    /// is compiled ([`super::ycash::mainnet::SAPLING_WITHDRAW_ONLY`], none), the default (fast)
-    /// Testnet's is unset until a release sets it, and only Regtest configures one, with
-    /// `activation_heights.sapling_withdraw_only_height` (a configured Testnet refuses it, as
-    /// ycashd refuses `-saplingwithdrawonlyheight` off regtest).
-    pub fn sapling_withdraw_only_height(&self) -> Option<block::Height> {
+    /// Not a network upgrade: no branch ID, no epoch. The public networks' are compiled:
+    /// Mainnet's is [`super::ycash::mainnet::SAPLING_NO_DEPOSIT`] (none), the default (fast)
+    /// Testnet's `SAPLING_NO_DEPOSIT_FAST` (536,224). Only Regtest configures one, with
+    /// `activation_heights.sapling_no_deposit_height` (a configured Testnet refuses it, as
+    /// ycashd refuses `-saplingnodepositheight` off regtest).
+    pub fn sapling_no_deposit_height(&self) -> Option<block::Height> {
         match self {
             #[cfg(feature = "ycash")]
-            Network::Mainnet => super::ycash::mainnet::SAPLING_WITHDRAW_ONLY,
+            Network::Mainnet => super::ycash::mainnet::SAPLING_NO_DEPOSIT,
             #[cfg(not(feature = "ycash"))]
             Network::Mainnet => None,
-            Network::Testnet(params) => params.sapling_withdraw_only_height(),
+            Network::Testnet(params) => params.sapling_no_deposit_height(),
         }
     }
 
-    /// kogany: whether the Sapling withdraw-only rule applies at `height` (ycash6
-    /// `IsSaplingWithdrawOnlyActive`): the network has a withdraw-only height and `height` is at
+    /// kogany: whether the Sapling no-deposit rule applies at `height` (ycash6
+    /// `IsSaplingNoDepositActive`): the network has a no-deposit height and `height` is at
     /// or above it. Keyed on that height alone, never on a network upgrade, branch ID or epoch
     /// (cross-line contract rule 1).
-    pub fn is_sapling_withdraw_only_active(&self, height: block::Height) -> bool {
-        self.sapling_withdraw_only_height()
-            .is_some_and(|withdraw_only| height >= withdraw_only)
+    pub fn is_sapling_no_deposit_active(&self, height: block::Height) -> bool {
+        self.sapling_no_deposit_height()
+            .is_some_and(|no_deposit| height >= no_deposit)
     }
 
     /// kogany: the PQ coinbase step in force at `height`: 0 before the step 1 height (or with

@@ -143,10 +143,10 @@ proptest! {
 
             mempool.enable(&mut recent_syncs).await;
 
-            // Ycash Sapling withdraw-only: from the network's height on, chain growth removes
+            // Ycash Sapling no-deposit: from the network's height on, chain growth removes
             // Sapling deposits from the mempool (`Storage::remove_sapling_deposits`), which this
             // property does not model, so keep every generated tip below that height.
-            clamp_below_sapling_withdraw_only(&mut previous_chain_tip.0, &network);
+            clamp_below_sapling_no_deposit(&mut previous_chain_tip.0, &network);
 
             // Set the initial chain tip.
             chain_tip_sender.set_best_non_finalized_tip(previous_chain_tip.0.clone());
@@ -157,7 +157,7 @@ proptest! {
             for (fake_chain_tip, transaction) in fake_chain_tips.iter().zip(transactions.iter_mut()) {
                 // Obtain a new chain tip based on the previous one.
                 let mut chain_tip = fake_chain_tip.to_chain_tip_block(&previous_chain_tip, &network);
-                clamp_below_sapling_withdraw_only(&mut chain_tip, &network);
+                clamp_below_sapling_no_deposit(&mut chain_tip, &network);
 
                 // Adjust the transaction expiry height based on the new chain
                 // tip height so that the mempool does not evict the transaction
@@ -294,7 +294,7 @@ proptest! {
     }
 
     /// Cooldowns only replace failures that the previous mempool policy banned, except Ycash's
-    /// Sapling withdraw-only refusal, which ycashd scores 0.
+    /// Sapling no-deposit refusal, which ycashd scores 0.
     #[test]
     fn cooldowns_only_replace_previous_bans(error in any::<TransactionError>()) {
         for transaction_version in [4, 5, 6] {
@@ -310,7 +310,7 @@ proptest! {
             if transaction_cooldown_peer(&failure, Some(block::Height(100)), NetworkUpgrade::Nu7, None).is_some() {
                 prop_assert_eq!(
                     error.mempool_misbehavior_score() == 0,
-                    matches!(error, TransactionError::SaplingWithdrawOnly),
+                    matches!(error, TransactionError::SaplingNoDeposit),
                     "{:?}", error
                 );
                 // The previous mempool policy exempted these despite their score.
@@ -636,15 +636,12 @@ fn setup(
     )
 }
 
-/// Keeps `tip` far enough below the network's Sapling withdraw-only height (if it has one)
+/// Keeps `tip` far enough below the network's Sapling no-deposit height (if it has one)
 /// that [`CHAIN_LENGTH`] growths from it never reach the height, so the mempool's
-/// withdraw-only sweep cannot remove the generated transactions.
-fn clamp_below_sapling_withdraw_only(tip: &mut ChainTipBlock, network: &Network) {
-    if let Some(withdraw_only) = network.sapling_withdraw_only_height() {
-        let limit = withdraw_only
-            .0
-            .saturating_sub(CHAIN_LENGTH as u32 + 1)
-            .max(1);
+/// no-deposit sweep cannot remove the generated transactions.
+fn clamp_below_sapling_no_deposit(tip: &mut ChainTipBlock, network: &Network) {
+    if let Some(no_deposit) = network.sapling_no_deposit_height() {
+        let limit = no_deposit.0.saturating_sub(CHAIN_LENGTH as u32 + 1).max(1);
         tip.height = block::Height(tip.height.0 % limit);
     }
 }

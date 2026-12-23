@@ -1240,11 +1240,10 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                         heights.pq_coinbase_step1 = step1;
                     }
                     heights.pq_coinbase_step2 = params.pq_coinbase_step2_height().map(|h| h.0);
-                    // kogany: and the Sapling withdraw-only height, also Regtest's alone (a
+                    // kogany: and the Sapling no-deposit height, also Regtest's alone (a
                     // configured Testnet refuses the key, as ycashd refuses
-                    // `-saplingwithdrawonlyheight` off regtest).
-                    heights.sapling_withdraw_only =
-                        params.sapling_withdraw_only_height().map(|h| h.0);
+                    // `-saplingnodepositheight` off regtest).
+                    heights.sapling_no_deposit = params.sapling_no_deposit_height().map(|h| h.0);
                 }
                 heights
             }),
@@ -1639,13 +1638,13 @@ where
         ));
     }
 
-    // kogany: ycashd `InitError("-saplingwithdrawonlyheight may only be used on regtest.")`.
+    // kogany: ycashd `InitError("-saplingnodepositheight may only be used on regtest.")`.
     if activation_heights
         .as_ref()
-        .is_some_and(|heights| heights.sapling_withdraw_only.is_some())
+        .is_some_and(|heights| heights.sapling_no_deposit.is_some())
     {
         return Err(de::Error::custom(
-            "sapling_withdraw_only_height may only be used on regtest",
+            "sapling_no_deposit_height may only be used on regtest",
         ));
     }
 

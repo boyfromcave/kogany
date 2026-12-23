@@ -400,11 +400,11 @@ fn peer_action(error: &TransactionError) -> PeerAction {
         // cooldown because an honest peer can still be before activation.
         DisabledAddToSproutPool => Cooldown,
 
-        // Ycash, Sapling withdraw-only: a constricting rule keyed on the next block's height
+        // Ycash, Sapling no-deposit: a constricting rule keyed on the next block's height
         // (ycashd scores it DoS 0 in the mempool and DoS 100 in a block, ycash6 #234), so a peer
         // whose tip is a block behind the boundary can relay such a transaction honestly. kogany
         // applies a cooldown, as for Sprout deposits, and never bans for it.
-        SaplingWithdrawOnly => Cooldown,
+        SaplingNoDeposit => Cooldown,
 
         // These failures already received no mempool penalty. Preserve that
         // policy when peers disagree about the tip or network upgrade.
@@ -1438,7 +1438,7 @@ impl Service<Request> for Mempool {
                 mined_mempool_ids.extend(mined);
                 invalidated_ids.extend(invalidated);
 
-                // Ycash, Sapling withdraw-only: from the block before the height, the
+                // Ycash, Sapling no-deposit: from the block before the height, the
                 // transactions that add value to Sapling, and their descendants, leave the
                 // mempool (ycashd `ConnectTip`, `removeSaplingDeposits`). A reorg re-verifies
                 // every transaction at the new tip, which refuses them from the height.

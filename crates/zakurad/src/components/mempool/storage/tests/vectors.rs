@@ -941,14 +941,14 @@ fn the_leaf_pool_cap_counts_leaves_only_and_is_not_cached() {
     assert_eq!(handle.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
-/// kogany, Sapling withdraw-only (cross-line contract rule 6, ycashd `removeSaplingDeposits`):
-/// where the next block is at or above the withdraw-only height, every transaction whose Sapling
+/// kogany, Sapling no-deposit (cross-line contract rule 6, ycashd `removeSaplingDeposits`):
+/// where the next block is at or above the no-deposit height, every transaction whose Sapling
 /// value balance is negative leaves the mempool with its descendants; the others stay. Below the
 /// height, and on a network without one, nothing is removed. The transactions are the shared
-/// vectors' (`testdata/yellowback/sapling_withdraw_only_vectors.json`).
+/// vectors' (`testdata/yellowback/sapling_no_deposit_vectors.json`).
 #[test]
 #[cfg(feature = "yugen")]
-fn sapling_deposits_and_descendants_leave_from_the_withdraw_only_height() {
+fn sapling_deposits_and_descendants_leave_from_the_no_deposit_height() {
     use std::sync::Arc;
     use zakura_chain::{
         amount::Amount,
@@ -959,7 +959,7 @@ fn sapling_deposits_and_descendants_leave_from_the_withdraw_only_height() {
 
     let _init_guard = zakura_test::init();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testdata/yellowback/sapling_withdraw_only_vectors.json");
+        .join("../../testdata/yellowback/sapling_no_deposit_vectors.json");
     let doc: serde_json::Value =
         serde_json::from_slice(&std::fs::read(path).expect("read")).expect("JSON");
     let verified = |name: &str| -> VerifiedUnminedTx {
@@ -982,7 +982,7 @@ fn sapling_deposits_and_descendants_leave_from_the_withdraw_only_height() {
         )
         .expect("the fee is enough")
     };
-    let with_withdraw_only = |w: Option<u32>| {
+    let with_no_deposit = |w: Option<u32>| {
         Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
             overwinter: Some(1),
             sapling: Some(1),
@@ -992,11 +992,11 @@ fn sapling_deposits_and_descendants_leave_from_the_withdraw_only_height() {
             vault: Some(16),
             yugen: Some(32),
             pq_coinbase_step2: Some(40),
-            sapling_withdraw_only: w,
+            sapling_no_deposit: w,
             ..Default::default()
         }))
     };
-    let network = with_withdraw_only(Some(50));
+    let network = with_no_deposit(Some(50));
 
     // The deposit with a transparent output added, which the descendant below spends (the vector
     // has none; the mempool records a spend of an output it holds).
@@ -1059,7 +1059,7 @@ fn sapling_deposits_and_descendants_leave_from_the_withdraw_only_height() {
     }
     for next in [Height(50), Height(1_000)] {
         assert!(storage
-            .remove_sapling_deposits(&with_withdraw_only(None), next)
+            .remove_sapling_deposits(&with_no_deposit(None), next)
             .is_empty());
     }
     assert_eq!(storage.transaction_count(), 4);

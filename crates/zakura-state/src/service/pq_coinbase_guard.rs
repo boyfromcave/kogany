@@ -33,14 +33,14 @@
 //! The record is written whenever it is missing or differs, so after a node's first start with
 //! this guard a missing record means a copy that lost it.
 //!
-//! The Sapling withdraw-only height (PQREADY plan PQ-D8; ycashd `ReadSaplingWithdrawOnlyHeight` /
-//! `WriteSaplingWithdrawOnlyHeight`, doc/yugen-node.md "Sapling withdraw-only") is guarded the
+//! The Sapling no-deposit height (PQREADY plan PQ-D8; ycashd `ReadSaplingNoDepositHeight` /
+//! `WriteSaplingNoDepositHeight`, doc/yugen-node.md "Sapling no-deposit") is guarded the
 //! same way, as the record's fourth field, after the coinbase heights (ycashd's order): where it
 //! differs from the recorded one and the node holds a block at or above the smaller of the two,
-//! the node refuses to start ([`StateInitError::SaplingWithdrawOnlyHeightChanged`]). A record
+//! the node refuses to start ([`StateInitError::SaplingNoDepositHeightChanged`]). A record
 //! without the field (written by a release without the rule), or no record, is no record of it:
-//! the node refuses to start where its chain reaches this node's withdraw-only height
-//! ([`StateInitError::SaplingWithdrawOnlyHeightRecordMissing`]), and otherwise records it.
+//! the node refuses to start where its chain reaches this node's no-deposit height
+//! ([`StateInitError::SaplingNoDepositHeightRecordMissing`]), and otherwise records it.
 
 use std::{fs, io, path::Path};
 
@@ -55,8 +55,8 @@ pub(crate) const FILE_NAME: &str = "ycash-pq-coinbase-heights";
 /// The heights the rule reads: step 1, step 2 and the height from which FN-DSA-512 is active.
 type Heights = (Option<Height>, Option<Height>, Option<Height>);
 
-/// A record: the coinbase rule's [`Heights`], and the Sapling withdraw-only height where the
-/// record has it (`None`: a record written before the withdraw-only rule, which says nothing
+/// A record: the coinbase rule's [`Heights`], and the Sapling no-deposit height where the
+/// record has it (`None`: a record written before the no-deposit rule, which says nothing
 /// about it; `Some(None)`: recorded as none).
 type Record = (Heights, Option<Option<Height>>);
 
@@ -65,26 +65,26 @@ fn name(height: Option<Height>) -> String {
     height.map_or_else(|| "none".to_string(), |height| height.0.to_string())
 }
 
-/// The record's text: `<step 1> <step 2> <falcon>`, and ` <withdraw-only>` when a withdraw-only
+/// The record's text: `<step 1> <step 2> <falcon>`, and ` <no-deposit>` when a no-deposit
 /// height is set, each a height or `none`. Without one the record keeps the three-field form an
-/// earlier build reads (a build before the withdraw-only rule refuses a four-field record), and
-/// a three-field record reads as no withdraw-only height, which with none set decides nothing.
-fn format(heights: Heights, withdraw_only: Option<Height>) -> String {
+/// earlier build reads (a build before the no-deposit rule refuses a four-field record), and
+/// a three-field record reads as no no-deposit height, which with none set decides nothing.
+fn format(heights: Heights, no_deposit: Option<Height>) -> String {
     let heights = format!(
         "{} {} {}",
         name(heights.0),
         name(heights.1),
         name(heights.2)
     );
-    match withdraw_only {
-        Some(withdraw_only) => format!("{heights} {}\n", withdraw_only.0),
+    match no_deposit {
+        Some(no_deposit) => format!("{heights} {}\n", no_deposit.0),
         None => format!("{heights}\n"),
     }
 }
 
 /// Reads a record back; `None` for text that is not one. A record of two fields (written before
 /// the Falcon height was recorded, never released) takes `falcon` as its third. A record of two
-/// or three fields has no withdraw-only height (written before that rule).
+/// or three fields has no no-deposit height (written before that rule).
 fn parse(text: &str, falcon: Option<Height>) -> Option<Record> {
     let height = |field: &str| match field {
         "none" => Some(None),
@@ -96,9 +96,9 @@ fn parse(text: &str, falcon: Option<Height>) -> Option<Record> {
         [step1, step2, recorded] => {
             Some(((height(step1)?, height(step2)?, height(recorded)?), None))
         }
-        [step1, step2, recorded, withdraw_only] => Some((
+        [step1, step2, recorded, no_deposit] => Some((
             (height(step1)?, height(step2)?, height(recorded)?),
-            Some(height(withdraw_only)?),
+            Some(height(no_deposit)?),
         )),
         _ => None,
     }
@@ -162,7 +162,7 @@ pub(crate) fn check_and_record(
         network.pq_coinbase_step2_height(),
         falcon,
     );
-    let withdraw_only_now = network.sapling_withdraw_only_height();
+    let no_deposit_now = network.sapling_no_deposit_height();
     let highest = highest.map_or(0, |height| height.0);
     let record: Option<Record> =
         match fs::read_to_string(&path) {
@@ -182,9 +182,9 @@ pub(crate) fn check_and_record(
         };
 
     // The record already says what this node runs with: the same coinbase heights, and the
-    // same withdraw-only height (none is written as the three-field form).
-    if let Some((heights, withdraw_only)) = record {
-        if heights == now && withdraw_only.unwrap_or(None) == withdraw_only_now {
+    // same no-deposit height (none is written as the three-field form).
+    if let Some((heights, no_deposit)) = record {
+        if heights == now && no_deposit.unwrap_or(None) == no_deposit_now {
             return Ok(());
         }
     }
@@ -212,7 +212,7 @@ pub(crate) fn check_and_record(
             let reached = |height: Option<Height>| height.is_some_and(|h| highest >= h.0.max(1));
             if reached(now.0) || reached(now.1) {
                 return Err(StateInitError::PqCoinbaseHeightsRecordMissing {
-                    record: format(now, withdraw_only_now).trim_end().to_string(),
+                    record: format(now, no_deposit_now).trim_end().to_string(),
                     height: highest,
                     path,
                     db_path: db_path.to_path_buf(),
@@ -221,13 +221,13 @@ pub(crate) fn check_and_record(
         }
     }
 
-    // The Sapling withdraw-only height (ycashd's guard of it, after the coinbase heights').
-    match record.and_then(|(_, withdraw_only)| withdraw_only) {
-        Some(withdraw_only_was) => {
-            if changed_below(withdraw_only_was, withdraw_only_now, 0, highest) {
-                return Err(StateInitError::SaplingWithdrawOnlyHeightChanged {
-                    height_now: name(withdraw_only_now),
-                    height_was: name(withdraw_only_was),
+    // The Sapling no-deposit height (ycashd's guard of it, after the coinbase heights').
+    match record.and_then(|(_, no_deposit)| no_deposit) {
+        Some(no_deposit_was) => {
+            if changed_below(no_deposit_was, no_deposit_now, 0, highest) {
+                return Err(StateInitError::SaplingNoDepositHeightChanged {
+                    height_now: name(no_deposit_now),
+                    height_was: name(no_deposit_was),
                     height: highest,
                     path: db_path.to_path_buf(),
                 });
@@ -235,11 +235,9 @@ pub(crate) fn check_and_record(
         }
         // No record of it: a chain that reaches this node's height was not validated under it.
         None => {
-            if let Some(withdraw_only) =
-                withdraw_only_now.filter(|height| highest >= height.0.max(1))
-            {
-                return Err(StateInitError::SaplingWithdrawOnlyHeightRecordMissing {
-                    withdraw_only: withdraw_only.0,
+            if let Some(no_deposit) = no_deposit_now.filter(|height| highest >= height.0.max(1)) {
+                return Err(StateInitError::SaplingNoDepositHeightRecordMissing {
+                    no_deposit: no_deposit.0,
                     height: highest,
                     path: db_path.to_path_buf(),
                 });
@@ -251,7 +249,7 @@ pub(crate) fn check_and_record(
     if !db_path.is_dir() {
         return Ok(());
     }
-    write_durably(&path, format(now, withdraw_only_now).as_bytes()).map_err(|error| {
+    write_durably(&path, format(now, no_deposit_now).as_bytes()).map_err(|error| {
         StateInitError::PqCoinbaseHeightsRecord {
             path,
             source: error.into(),
@@ -316,19 +314,19 @@ mod tests {
             (Some(Height(8)), None, Some(Height(0))),
             (Some(Height(20)), Some(Height(40)), Some(Height(30))),
         ] {
-            for withdraw_only in [Some(Height(40)), Some(Height(90))] {
+            for no_deposit in [Some(Height(40)), Some(Height(90))] {
                 assert_eq!(
-                    parse(&format(heights, withdraw_only), None),
-                    Some((heights, Some(withdraw_only)))
+                    parse(&format(heights, no_deposit), None),
+                    Some((heights, Some(no_deposit)))
                 );
             }
-            // No withdraw-only height: the three-field form an earlier build reads.
+            // No no-deposit height: the three-field form an earlier build reads.
             let text = format(heights, None);
             assert_eq!(text.split_whitespace().count(), 3, "{text:?}");
             assert_eq!(parse(&text, None), Some((heights, None)));
         }
         // The two-field record takes the network's Falcon height; it and the three-field record
-        // (written before the withdraw-only rule) have no withdraw-only height.
+        // (written before the no-deposit rule) have no no-deposit height.
         assert_eq!(
             parse("20 40\n", Some(Height(3))),
             Some(((Some(Height(20)), Some(Height(40)), Some(Height(3))), None))
@@ -493,9 +491,9 @@ mod tests {
         assert_eq!(check(dir, &stepped, Some(1_000)), Ok(()));
     }
 
-    /// Regtest with step 2 at 40, Yugen at 32 and the Sapling withdraw-only height `w`.
+    /// Regtest with step 2 at 40, Yugen at 32 and the Sapling no-deposit height `w`.
     #[cfg(feature = "yugen")]
-    fn network_with_withdraw_only(w: Option<u32>) -> Network {
+    fn network_with_no_deposit(w: Option<u32>) -> Network {
         Network::new_regtest(RegtestParameters {
             activation_heights: ConfiguredActivationHeights {
                 overwinter: Some(1),
@@ -507,31 +505,31 @@ mod tests {
                 vault: Some(16),
                 yugen: Some(32),
                 pq_coinbase_step2: Some(40),
-                sapling_withdraw_only: w,
+                sapling_no_deposit: w,
                 ..Default::default()
             },
             ..Default::default()
         })
     }
 
-    /// The Sapling withdraw-only height is the record's fourth field: a changed height is
+    /// The Sapling no-deposit height is the record's fourth field: a changed height is
     /// refused where the node holds a block at or above the smaller of the old and the new one
     /// (ycashd's guard), and accepted, and recorded, below it.
     #[cfg(feature = "yugen")]
     #[test]
-    fn a_changed_withdraw_only_height_is_refused_at_or_below_the_highest_block() {
+    fn a_changed_no_deposit_height_is_refused_at_or_below_the_highest_block() {
         let dir = tempfile::tempdir().expect("a directory");
         let dir = dir.path();
         let changed = |now: &str, was: &str, height: u32| -> Result<(), String> {
             Err(format!(
-                "The Sapling withdraw-only height has changed ({now}, was {was}) and this node's \
+                "The Sapling no-deposit height has changed ({now}, was {was}) and this node's \
                  chain (height {height}) has blocks validated under the old one. You need to \
                  rebuild the state database: stop the node, delete the state cache directory \
                  {dir:?} and sync again"
             ))
         };
 
-        let w60 = network_with_withdraw_only(Some(60));
+        let w60 = network_with_no_deposit(Some(60));
         assert_eq!(check(dir, &w60, Some(10)), Ok(()));
         assert_eq!(record(dir).as_deref(), Some("16 40 none 60\n"));
         for highest in [None, Some(0), Some(59), Some(60), Some(9_000)] {
@@ -539,43 +537,41 @@ mod tests {
         }
 
         // Moved up to 70: refused from 60, the smaller one.
-        let w70 = network_with_withdraw_only(Some(70));
+        let w70 = network_with_no_deposit(Some(70));
         assert_eq!(check(dir, &w70, Some(60)), changed("70", "60", 60));
         // Moved down to 50: refused from 50.
-        let w50 = network_with_withdraw_only(Some(50));
+        let w50 = network_with_no_deposit(Some(50));
         assert_eq!(check(dir, &w50, Some(50)), changed("50", "60", 50));
         // Removed: refused from the old height.
-        let unset = network_with_withdraw_only(None);
+        let unset = network_with_no_deposit(None);
         assert_eq!(check(dir, &unset, Some(61)), changed("none", "60", 61));
         assert_eq!(record(dir).as_deref(), Some("16 40 none 60\n"));
         // Below the smaller height the change is accepted and recorded.
         assert_eq!(check(dir, &w70, Some(59)), Ok(()));
         assert_eq!(record(dir).as_deref(), Some("16 40 none 70\n"));
         // Removed below the chain: recorded in the three-field form an earlier build reads. Set
-        // again where it was none: refused from the new height (the record has no withdraw-only
+        // again where it was none: refused from the new height (the record has no no-deposit
         // height, so the chain there was not validated under one).
         assert_eq!(check(dir, &unset, Some(10)), Ok(()));
         assert_eq!(record(dir).as_deref(), Some("16 40 none\n"));
         let error = check(dir, &w60, Some(60)).expect_err("refused");
         assert!(
-            error.starts_with(
-                "The state database has no record of the Sapling withdraw-only height"
-            ),
+            error.starts_with("The state database has no record of the Sapling no-deposit height"),
             "{error}"
         );
         assert_eq!(check(dir, &w60, Some(59)), Ok(()));
         assert_eq!(record(dir).as_deref(), Some("16 40 none 60\n"));
     }
 
-    /// With no withdraw-only height the record keeps the three-field form, so an earlier build
+    /// With no no-deposit height the record keeps the three-field form, so an earlier build
     /// (whose parser takes two or three fields) can start on the same state; a four-field record
     /// that names no height is read as none and left as it is.
     #[cfg(feature = "yugen")]
     #[test]
-    fn no_withdraw_only_height_keeps_the_three_field_record() {
+    fn no_no_deposit_height_keeps_the_three_field_record() {
         let dir = tempfile::tempdir().expect("a directory");
         let dir = dir.path();
-        let unset = network_with_withdraw_only(None);
+        let unset = network_with_no_deposit(None);
         assert_eq!(check(dir, &unset, Some(10)), Ok(()));
         let text = record(dir).expect("recorded");
         assert_eq!(text, "16 40 none\n");
@@ -591,23 +587,23 @@ mod tests {
         );
     }
 
-    /// A record written before the withdraw-only rule (three fields) has no withdraw-only
+    /// A record written before the no-deposit rule (three fields) has no no-deposit
     /// height: where the chain reaches this node's height the node refuses to start; otherwise
     /// the height is recorded. With no height set nothing is refused.
     #[cfg(feature = "yugen")]
     #[test]
-    fn a_record_without_the_withdraw_only_height() {
+    fn a_record_without_the_no_deposit_height() {
         let dir = tempfile::tempdir().expect("a directory");
         let dir = dir.path();
-        let w60 = network_with_withdraw_only(Some(60));
+        let w60 = network_with_no_deposit(Some(60));
         for highest in [60, 61, 5_000] {
             fs::write(dir.join(FILE_NAME), "16 40 none\n").expect("writes");
             assert_eq!(
                 check(dir, &w60, Some(highest)),
                 Err(format!(
-                    "The state database has no record of the Sapling withdraw-only height (it \
+                    "The state database has no record of the Sapling no-deposit height (it \
                      was written by a release without the rule), and its chain (height \
-                     {highest}) reaches this node's withdraw-only height (60), so its blocks \
+                     {highest}) reaches this node's no-deposit height (60), so its blocks \
                      there were not validated under the rule. You need to rebuild the state \
                      database: stop the node, delete the state cache directory {dir:?} and \
                      sync again"
@@ -623,9 +619,30 @@ mod tests {
         assert_eq!(record(dir).as_deref(), Some("16 40 none 60\n"));
 
         // No height set: an old record is completed at any chain height.
-        let unset = network_with_withdraw_only(None);
+        let unset = network_with_no_deposit(None);
         fs::write(dir.join(FILE_NAME), "16 40 none\n").expect("writes");
         assert_eq!(check(dir, &unset, Some(5_000)), Ok(()));
         assert_eq!(record(dir).as_deref(), Some("16 40 none\n"));
+    }
+
+    /// The record v1.9.0-ycash.beta6 wrote on the default (`fast`) Testnet is accepted past the
+    /// no-deposit height and left as it is; a new directory gets the same bytes.
+    #[cfg(feature = "ycash")]
+    #[test]
+    fn the_beta6_record_is_unchanged() {
+        const BETA6: &str = "527008 535072 510400 536224\n";
+        let fast = Network::new_default_testnet();
+        let height = fast.sapling_no_deposit_height().expect("the height").0;
+
+        let old = tempfile::tempdir().expect("a directory");
+        fs::write(old.path().join(FILE_NAME), BETA6).expect("writes");
+        for highest in [height - 1, height, height + 10_000] {
+            assert_eq!(check(old.path(), &fast, Some(highest)), Ok(()));
+            assert_eq!(record(old.path()).as_deref(), Some(BETA6));
+        }
+
+        let new = tempfile::tempdir().expect("a directory");
+        assert_eq!(check(new.path(), &fast, Some(1)), Ok(()));
+        assert_eq!(record(new.path()).as_deref(), Some(BETA6));
     }
 }

@@ -690,11 +690,11 @@ async fn repeated_cooldown_disconnects_peer_without_banning() {
     );
 }
 
-/// Ycash: a relayed transaction that the Sapling withdraw-only rule refuses is not stored and
+/// Ycash: a relayed transaction that the Sapling no-deposit rule refuses is not stored and
 /// leaves the relaying peer's score at 0, as on ycashd: nothing is sent to the misbehavior
 /// channel.
 #[tokio::test(flavor = "multi_thread")]
-async fn sapling_withdraw_only_refusal_does_not_score_the_peer() {
+async fn sapling_no_deposit_refusal_does_not_score_the_peer() {
     let network = Network::Mainnet;
     let (mut mempool, _peer_set, _state, _tip, mut tx_verifier, mut recent_syncs, _receiver) =
         setup(&network, u64::MAX, true).await;
@@ -707,7 +707,7 @@ async fn sapling_withdraw_only_refusal_does_not_score_the_peer() {
         &mut mempool,
         &mut tx_verifier,
         &network,
-        TransactionError::SaplingWithdrawOnly,
+        TransactionError::SaplingNoDeposit,
     )
     .await;
 

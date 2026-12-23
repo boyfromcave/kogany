@@ -3,16 +3,16 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
-"""Sapling withdraw-only on one regtest chain given to a ycashd and a koganyd.
+"""Sapling no-deposit on one regtest chain given to a ycashd and a koganyd.
 
-    python crates/kogany-rpc/qa/sapling_withdraw_only_mixed.py \\
+    python crates/kogany-rpc/qa/sapling_no_deposit_mixed.py \\
         --koganyd <koganyd, the --features yugen build> --ycashd <ycashd> \\
         --ycash6-qa <ycash6 tree>/qa/rpc-tests --yugen-leafverify <yugen-leafverify> \\
         [--workdir DIR] [--port-base N] [--record FILE]
 
-The rule (ycash6 doc/yugen-node.md "Sapling withdraw-only", cross-line contract rules 1 to 6):
+The rule (ycash6 doc/yugen-node.md "Sapling no-deposit", cross-line contract rules 1 to 6):
 from its own height W a transaction whose Sapling value balance is negative is invalid
-(`bad-txns-sapling-withdraw-only`). Regtest: Vault (and so PQREADY and step 1) at 16, Yugen at
+(`bad-txns-sapling-no-deposit`). Regtest: Vault (and so PQREADY and step 1) at 16, Yugen at
 32, step 2 of the PQ coinbase rule at 200, W at 230. Three nodes, none of them peered; every
 block and every transaction is given to each judge through its own RPC and the answers are
 compared:
@@ -25,7 +25,7 @@ compared:
 What is asked of both lines, in order:
 
     below W      a transparent-to-Sapling deposit (between Yugen and W) is accepted, in the
-                 mempool and in a block; `getblockchaininfo.saplingWithdrawOnly` is equal
+                 mempool and in a block; `getblockchaininfo.saplingNoDeposit` is equal
     the boundary with the next block W-1, a deposit, a transaction spending its transparent
                  change (a descendant) and a Sapling withdrawal with Sapling change are in both
                  mempools; block W-1 is mined without them: when it connects the deposit and its
@@ -71,8 +71,8 @@ from pq_coinbase_mixed import (  # noqa: E402
 
 YUGEN_BRANCH = '59474e30'
 VAULT, YUGEN, STEP2, W = 16, 32, 200, 230
-RULE = 'bad-txns-sapling-withdraw-only'
-HEIGHT_CHANGED = 'The Sapling withdraw-only height has changed'
+RULE = 'bad-txns-sapling-no-deposit'
+HEIGHT_CHANGED = 'The Sapling no-deposit height has changed'
 COIN = 100000000
 
 
@@ -81,7 +81,7 @@ def kogany_toml(workdir, p2p, rpc, v2, miner, w=W):
     heights = '\n'.join(['%s = 1' % k for k in km.ACTIVATION_KEYS]
                         + ['Vault = %d' % VAULT, 'Yugen = %d' % YUGEN,
                            'pq_coinbase_step2_height = %d' % STEP2,
-                           'sapling_withdraw_only_height = %d' % w])
+                           'sapling_no_deposit_height = %d' % w])
     return '''[network]
 listen_addr = "127.0.0.1:{p2p}"
 initial_testnet_peers = []
@@ -132,15 +132,15 @@ def start_ycashd(binary, helper, workdir, name, port, rpcport, judge, w=W):
     args += ['-nuparams=%s:1' % b for b in r1.NUPARAMS]
     args += ['-nuparams=%s:%d' % (VAULT_BRANCH, VAULT), '-nuparams=%s:%d' % (YUGEN_BRANCH, YUGEN)]
     if judge:
-        args += ['-pqcoinbaseonlyheight=%d' % STEP2, '-saplingwithdrawonlyheight=%d' % w]
+        args += ['-pqcoinbaseonlyheight=%d' % STEP2, '-saplingnodepositheight=%d' % w]
     log = open(os.path.join(workdir, name + '.out'), 'a')
     return subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT), args
 
 
-class WithdrawOnly(Mixed):
+class NoDeposit(Mixed):
     def __init__(self, args, fw):
         super().__init__(args, fw)
-        self.rec['schedule'] = {'vault': VAULT, 'yugen': YUGEN, 'step2': STEP2, 'withdraw_only': W}
+        self.rec['schedule'] = {'vault': VAULT, 'yugen': YUGEN, 'step2': STEP2, 'no_deposit': W}
 
     # ---------------------------------------------------------------- the nodes
 
@@ -265,15 +265,15 @@ class WithdrawOnly(Mixed):
         raise km.Failure('no output of %s pays %s' % (parent_txid, address))
 
     def info(self, stage, label):
-        """`getblockchaininfo.saplingWithdrawOnly` on both judges: equal, and as expected."""
+        """`getblockchaininfo.saplingNoDeposit` on both judges: equal, and as expected."""
         want = {'height': W, 'nextblock': self.height() + 1 >= W}
-        got = [n.ok('getblockchaininfo').get('saplingWithdrawOnly') for n in (self.y, self.k)]
+        got = [n.ok('getblockchaininfo').get('saplingNoDeposit') for n in (self.y, self.k)]
         cxx, kog = [(ACCEPT, json.dumps(g, sort_keys=True), json.dumps(g, sort_keys=True)) for g in got]
-        ok = self.row(stage, 'getblockchaininfo.saplingWithdrawOnly (%s)' % label, (ACCEPT,), cxx, kog,
+        ok = self.row(stage, 'getblockchaininfo.saplingNoDeposit (%s)' % label, (ACCEPT,), cxx, kog,
                       compare='reason')
         if ok and got[0] != want:
             self.rec['disagreements'].append({'stage': stage, 'what': label, 'expected': want, 'got': got[0]})
-            print('  DISAGREEMENT saplingWithdrawOnly %r, expected %r' % (got[0], want))
+            print('  DISAGREEMENT saplingNoDeposit %r, expected %r' % (got[0], want))
 
     def in_mempools(self, stage, label, txid, expected_in):
         got = [(ACCEPT if (txid in n.ok('getrawmempool')) == expected_in else REFUSE, None,
@@ -284,7 +284,7 @@ class WithdrawOnly(Mixed):
     # ---------------------------------------------------------------- the run
 
     def run(self):
-        self.workdir = self.workdir or self.args.workdir or tempfile.mkdtemp(prefix='sapling-wo-mixed-')
+        self.workdir = self.workdir or self.args.workdir or tempfile.mkdtemp(prefix='sapling-nd-mixed-')
         os.makedirs(self.workdir, exist_ok=True)
         self.solver = km.load_solver(self.args.ycash6_qa)
         self.k_address, self.k_spk = regtest_pq_address()
@@ -475,7 +475,7 @@ def main(argv=None):
                     help='leave the restart leg out (a ycashd without the changed-height guard)')
     args = ap.parse_args(argv)
     fw = Framework(os.path.abspath(args.ycash6_qa))
-    run = WithdrawOnly(args, fw)
+    run = NoDeposit(args, fw)
     failure = None
     try:
         run.run()

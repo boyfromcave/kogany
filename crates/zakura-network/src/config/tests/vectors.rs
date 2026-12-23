@@ -2069,13 +2069,13 @@ fn a_configured_testnet_roundtrip_never_writes_pq_coinbase_steps() {
     );
 }
 
-/// kogany: a serialized configuration names the Sapling withdraw-only height W only for Regtest:
+/// kogany: a serialized configuration names the Sapling no-deposit height W only for Regtest:
 /// the default (`fast`) Testnet, which compiles W = 536,224, is written as its kind and reads W
 /// back from its compiled parameters; a configured Testnet (fast magic or its own) and Mainnet
 /// write no W and read none back.
 #[cfg(feature = "ycash")]
 #[test]
-fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
+fn a_non_regtest_roundtrip_never_writes_the_no_deposit_height() {
     let _init_guard = zakura_test::init();
 
     #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
@@ -2084,10 +2084,7 @@ fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
     }
     let roundtrip = |outer: &Outer| {
         let serialized = toml::to_string(outer).expect("serializes");
-        assert!(
-            !serialized.contains("sapling_withdraw_only"),
-            "{serialized}"
-        );
+        assert!(!serialized.contains("sapling_no_deposit"), "{serialized}");
         let back: Outer = toml::from_str(&serialized).expect("its own output parses");
         assert_eq!(&back, outer);
         back
@@ -2102,7 +2099,7 @@ fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
     let back = roundtrip(&fast);
     assert!(back.network.network.is_default_testnet());
     assert_eq!(
-        back.network.network.sapling_withdraw_only_height(),
+        back.network.network.sapling_no_deposit_height(),
         Some(Height(536_224))
     );
 
@@ -2116,7 +2113,7 @@ fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
         roundtrip(&mainnet)
             .network
             .network
-            .sapling_withdraw_only_height(),
+            .sapling_no_deposit_height(),
         None
     );
 
@@ -2132,26 +2129,26 @@ fn a_non_regtest_roundtrip_never_writes_the_withdraw_only_height() {
         .unwrap_or_else(|error| panic!("{table}: {error}"));
         assert!(!outer.network.network.is_default_testnet(), "{table}");
         assert_eq!(
-            outer.network.network.sapling_withdraw_only_height(),
+            outer.network.network.sapling_no_deposit_height(),
             None,
             "{table}"
         );
         let back = roundtrip(&outer);
         assert_eq!(
-            back.network.network.sapling_withdraw_only_height(),
+            back.network.network.sapling_no_deposit_height(),
             None,
             "{table}"
         );
     }
 }
 
-/// kogany: the Sapling withdraw-only height is `activation_heights.sapling_withdraw_only_height`
-/// (ycashd's `-saplingwithdrawonlyheight`, regtest only). It survives a serialization round
+/// kogany: the Sapling no-deposit height is `activation_heights.sapling_no_deposit_height`
+/// (ycashd's `-saplingnodepositheight`, regtest only). It survives a serialization round
 /// trip; the four schedule refusals (cross-line contract rule 5) fail the configuration with
 /// ycashd's texts, `W = B` and `W = Y` are accepted; a configured testnet refuses the key.
 #[cfg(feature = "yugen")]
 #[test]
-fn regtest_sapling_withdraw_only_parses_refuses_and_is_regtest_only() {
+fn regtest_sapling_no_deposit_parses_refuses_and_is_regtest_only() {
     let _init_guard = zakura_test::init();
 
     #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
@@ -2178,25 +2175,25 @@ fn regtest_sapling_withdraw_only_parses_refuses_and_is_regtest_only() {
     for (heights, w) in [
         ("Yugen = 32\npq_coinbase_step2_height = 40", None),
         (
-            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 50",
+            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_no_deposit_height = 50",
             Some(50),
         ),
         // W = B and W = Y.
         (
-            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 40",
+            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_no_deposit_height = 40",
             Some(40),
         ),
         (
-            "Yugen = 48\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 48",
+            "Yugen = 48\npq_coinbase_step2_height = 40\nsapling_no_deposit_height = 48",
             Some(48),
         ),
     ] {
         let outer = regtest(heights).expect("an accepted schedule");
         let network = &outer.network.network;
-        assert_eq!(network.sapling_withdraw_only_height(), w.map(Height));
+        assert_eq!(network.sapling_no_deposit_height(), w.map(Height));
         let serialized = toml::to_string(&outer).expect("serializes");
         assert_eq!(
-            serialized.contains("sapling_withdraw_only_height"),
+            serialized.contains("sapling_no_deposit_height"),
             w.is_some(),
             "{serialized}"
         );
@@ -2205,29 +2202,26 @@ fn regtest_sapling_withdraw_only_parses_refuses_and_is_regtest_only() {
     }
 
     const WITHOUT_STEP2: &str =
-        "The Sapling withdraw-only height requires a post-quantum-only coinbase height (step 2)";
-    const BELOW_STEP2: &str = "The Sapling withdraw-only height must not be below the post-quantum-only coinbase height (step 2)";
+        "The Sapling no-deposit height requires a post-quantum-only coinbase height (step 2)";
+    const BELOW_STEP2: &str = "The Sapling no-deposit height must not be below the post-quantum-only coinbase height (step 2)";
     const WITHOUT_YUGEN: &str =
-        "The Sapling withdraw-only height requires Yugen active at or below it";
+        "The Sapling no-deposit height requires Yugen active at or below it";
     for (heights, text) in [
         // W set and B not.
-        (
-            "Yugen = 32\nsapling_withdraw_only_height = 50",
-            WITHOUT_STEP2,
-        ),
+        ("Yugen = 32\nsapling_no_deposit_height = 50", WITHOUT_STEP2),
         // W < B.
         (
-            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 39",
+            "Yugen = 32\npq_coinbase_step2_height = 40\nsapling_no_deposit_height = 39",
             BELOW_STEP2,
         ),
         // W set and Y not.
         (
-            "pq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 50",
+            "pq_coinbase_step2_height = 40\nsapling_no_deposit_height = 50",
             WITHOUT_YUGEN,
         ),
         // W < Y.
         (
-            "Yugen = 64\npq_coinbase_step2_height = 40\nsapling_withdraw_only_height = 50",
+            "Yugen = 64\npq_coinbase_step2_height = 40\nsapling_no_deposit_height = 50",
             WITHOUT_YUGEN,
         ),
     ] {
@@ -2237,13 +2231,13 @@ fn regtest_sapling_withdraw_only_parses_refuses_and_is_regtest_only() {
         assert!(error.contains(text), "{heights}: {error}");
     }
 
-    // A configured testnet takes no withdraw-only height (ycashd: "-saplingwithdrawonlyheight may
+    // A configured testnet takes no no-deposit height (ycashd: "-saplingnodepositheight may
     // only be used on regtest.").
     let error = toml::from_str::<Outer>(
         "[network]\n\
          initial_testnet_peers = []\n\
          [network.network]\n\
-         network_name = \"WithdrawOnlyTest\"\n\
+         network_name = \"NoDepositTest\"\n\
          network_magic = [9, 8, 7, 5]\n\
          [network.network.activation_heights]\n\
          Overwinter = 1\n\
@@ -2251,14 +2245,47 @@ fn regtest_sapling_withdraw_only_parses_refuses_and_is_regtest_only() {
          Blossom = 1\n\
          Heartwood = 1\n\
          Canopy = 1\n\
-         sapling_withdraw_only_height = 1000000\n",
+         sapling_no_deposit_height = 1000000\n",
     )
     .expect_err("refused on a configured testnet")
     .to_string();
     assert!(
-        error.contains("sapling_withdraw_only_height may only be used on regtest"),
+        error.contains("sapling_no_deposit_height may only be used on regtest"),
         "{error}"
     );
+}
+
+/// kogany: the height's key up to v1.9.0-ycash.beta6 is refused, never read as "no height".
+#[cfg(feature = "yugen")]
+#[test]
+fn the_old_name_of_the_no_deposit_height_is_an_unknown_field() {
+    let _init_guard = zakura_test::init();
+
+    // The whole network section, as the node reads it, on regtest and on a configured testnet.
+    for table in [
+        "[network.network]\nregtest = true\n[network.network.params.activation_heights]\n",
+        "[network.network]\nnetwork_name = \"OldKeyTest\"\nnetwork_magic = [9, 8, 7, 4]\n\
+         [network.network.activation_heights]\n",
+    ] {
+        #[derive(Debug, serde::Deserialize)]
+        struct Outer {
+            #[serde(rename = "network")]
+            _network: Config,
+        }
+        let config = |key: &str| {
+            toml::from_str::<Outer>(&format!(
+                "[network]\ninitial_testnet_peers = []\n{table}Canopy = 1\n{key}"
+            ))
+        };
+        config("").expect("accepted without the key");
+        let error = config("sapling_withdraw_only_height = 50\n")
+            .expect_err("the old key is refused")
+            .to_string();
+        assert!(
+            error.contains("unknown field `sapling_withdraw_only_height`"),
+            "{error}"
+        );
+    }
 }
 
 /// kogany (Yugen, free movement): the Regtest pool cap schedule is
