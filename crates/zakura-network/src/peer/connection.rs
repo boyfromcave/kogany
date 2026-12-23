@@ -807,7 +807,13 @@ const COPIED_HEADER_BYTES: u64 =
 fn decoded_payload_bytes(message: &Message) -> u64 {
     match message {
         Message::Block(block) => block.decoded_bytes(),
-        Message::Tx(transaction) => transaction.transaction().retained_memory_size_bytes(),
+        // kogany (Yugen, N-D19): with the proofs relayed after a bundle.
+        Message::Tx(transaction) => transaction
+            .transaction()
+            .retained_memory_size_bytes()
+            .saturating_add(transaction.yugen_bundle_proofs().map_or(0, |proofs| {
+                proofs.iter().map(|proof| proof.len() as u64).sum()
+            })),
         _ => 0,
     }
 }
