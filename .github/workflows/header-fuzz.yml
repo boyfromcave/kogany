@@ -104,5 +104,5 @@ jobs:
         with:
           name: header-fuzz-${{ matrix.target }}-${{ github.run_id }}
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 14
           path: qa/fuzz/header-chain/artifacts/${{ matrix.target }}
