@@ -8,3 +8,5 @@ mod known_ids;
 mod mutation_benchmarks;
 mod prop;
 mod vectors;
+#[cfg(feature = "ycash")]
+mod zip401;

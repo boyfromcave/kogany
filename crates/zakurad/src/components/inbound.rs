@@ -495,8 +495,7 @@ impl Service<zn::Request> for Inbound {
                     );
                     // Ycash (S5): the download tasks score a failed block's advertiser at once.
                     #[cfg(feature = "ycash")]
-                    let block_downloads =
-                        block_downloads.with_misbehavior_sender(misbehavior_sender.clone());
+                    let block_downloads = block_downloads.with_misbehavior(misbehavior.clone());
                     #[cfg(feature = "ycash")]
                     let block_downloads = block_downloads.with_gossip_gap_notify(gossip_gap);
                     let block_downloads = Box::pin(block_downloads);

@@ -1265,10 +1265,13 @@ impl Service<Request> for Mempool {
                             ..
                         } = &error
                         {
-                            if let Some(score) = tip_recheck::extra_misbehavior_score(error)
-                                .filter(|_| !is_zcashd_compat_peer(zcashd_compat_peer_ips, *peer))
+                            if let Some(score) =
+                                tip_recheck::extra_misbehavior_score(error).filter(|_| {
+                                    !is_zcashd_compat_peer(zcashd_compat_peer_ips, *peer)
+                                        && !self.unconditional_peers.contains(peer.ip())
+                                })
                             {
-                                let _ = self.misbehavior_sender.try_send((*peer, score));
+                                self.misbehavior.report(*peer, score);
                             }
                         }
 

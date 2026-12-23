@@ -681,6 +681,8 @@ async fn invalid_proof_of_work_child_does_not_start_a_recovery() {
 
 /// A mined header meeting the active Mainnet floor can request its missing parent.
 #[tokio::test]
+// kogany: a Zcash Mainnet block and the Zcash work floor; not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn mainnet_active_work_floor_allows_parent_recovery() {
     use crate::components::{
         auth_download_height::poison_coinbase_height,

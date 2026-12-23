@@ -1089,7 +1089,6 @@ where
     }
 
     /// Get the number of currently in-flight download tasks.
-    #[cfg(test)]
     pub fn in_flight(&self) -> usize {
         self.in_flight
     }

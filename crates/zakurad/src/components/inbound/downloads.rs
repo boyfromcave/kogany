@@ -433,7 +433,7 @@ struct TaskSpawner<ZN, ZV, ZS> {
     /// task ends, as ycashd's `Misbehaving` does on receipt, rather than when the inbound service
     /// next drains the results (which waits for the next peer request).
     #[cfg(feature = "ycash")]
-    misbehavior_sender: Option<tokio::sync::mpsc::Sender<(PeerSocketAddr, u32)>>,
+    misbehavior: Option<zn::MisbehaviorReporter>,
 
     /// kogany (S5-K12): woken when a gossiped block cannot connect (too far ahead of the tip, or
     /// a missing parent with no recovery started), so the syncer runs its next `FindBlocks`
@@ -455,7 +455,7 @@ impl<ZN: Clone, ZV: Clone, ZS: Clone> Clone for TaskSpawner<ZN, ZV, ZS> {
             admission: self.admission.clone(),
             spawned_sender: self.spawned_sender.clone(),
             #[cfg(feature = "ycash")]
-            misbehavior_sender: self.misbehavior_sender.clone(),
+            misbehavior: self.misbehavior.clone(),
             #[cfg(feature = "ycash")]
             gossip_gap: self.gossip_gap.clone(),
         }
@@ -613,7 +613,7 @@ where
                 admission: Arc::default(),
                 spawned_sender,
                 #[cfg(feature = "ycash")]
-                misbehavior_sender: None,
+                misbehavior: None,
                 #[cfg(feature = "ycash")]
                 gossip_gap: None,
             },
@@ -624,13 +624,10 @@ where
     }
 
     /// Ycash (S5): score a failed block's advertiser from the download task itself
-    /// ([`TaskSpawner::misbehavior_sender`]).
+    /// ([`TaskSpawner::misbehavior`]).
     #[cfg(feature = "ycash")]
-    pub fn with_misbehavior_sender(
-        mut self,
-        sender: tokio::sync::mpsc::Sender<(PeerSocketAddr, u32)>,
-    ) -> Self {
-        self.spawner.misbehavior_sender = Some(sender);
+    pub fn with_misbehavior(mut self, reporter: zn::MisbehaviorReporter) -> Self {
+        self.spawner.misbehavior = Some(reporter);
         self
     }
 
@@ -1242,7 +1239,7 @@ where
 
         let task_admission = self.admission.clone();
         #[cfg(feature = "ycash")]
-        let misbehavior_sender = self.misbehavior_sender.clone();
+        let misbehavior = self.misbehavior.clone();
         let task = tokio::spawn(async move {
             // Prefer the cancel handle if both are ready.
             let result = tokio::select! {
@@ -1256,9 +1253,9 @@ where
             };
 
             #[cfg(feature = "ycash")]
-            if let (Some(sender), Err((err, _, advertiser_addr))) = (&misbehavior_sender, &result) {
-                if let Some(update) = super::block_misbehavior(err, *advertiser_addr) {
-                    let _ = sender.try_send(update);
+            if let (Some(misbehavior), Err((err, _, advertiser_addr))) = (&misbehavior, &result) {
+                if let Some((addr, score)) = super::block_misbehavior(err, *advertiser_addr) {
+                    misbehavior.report(addr, score);
                 }
             }
 
