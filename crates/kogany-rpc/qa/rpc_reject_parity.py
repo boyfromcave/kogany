@@ -24,6 +24,8 @@ the vault rules (W6) and the YED module is registered (W5-f):
   `bad-txns-nonfinal` (a lock time and a BIP68 lock), `bad-txns-vault-timelock`, a script failure
   (`rejected`: ycashd checks a block's scripts in parallel, without a reason), the vault act rules
   (`bad-vault-act-version`, `bad-vault-act-type`, W4-d) and `-22 Block decode failed`;
+- `getblocktemplate` in proposal mode: a valid block, one with other bytes after it, and blocks with
+  one or two of a time too far ahead, a wrong Merkle root and a second coinbase;
 - `setmocktime`: `getblocktemplate.curtime` follows it on both nodes.
 
 The answers must be equal: the error code and message of `sendrawtransaction`, the result of
@@ -37,8 +39,10 @@ imports ycash6's `qa/rpc-tests/test_framework` (`--ycash6-qa`, default the harne
 """
 
 import argparse
+import copy
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -56,6 +60,13 @@ VAULT_BRANCH = '6d5b7a31'
 COIN = mp.COIN
 SEQUENCE_TYPE_FLAG = 1 << 22      # BIP68's time-based flag, invalid from Vault (bad-txns-vault-timelock)
 OP_CSV, OP_CHECKSETSIG = b'\xb2', b'\xc0'
+
+# kogany's proposal text (its error's name in kebab case) and ycashd's reason.
+PROPOSAL_REASONS = [
+    (r'invalidblocktime', 'time-too-new'),
+    (r'badmerkleroot', 'bad-txnmrklroot'),
+    (r'coinbaseafterfirst|multiplecoinbase', 'bad-cb-multiple'),
+]
 
 
 def push(data):
@@ -98,7 +109,21 @@ class Cases:
         b = self.answer(self.z.call('submitblock', block_hex))
         self.record('block/' + case, a, b, lambda r: r.get('result') not in (None, 'duplicate'))
 
-    def solve(self, txs_hex):
+    def proposal(self, case, want, after='', **faults):
+        """The reason both nodes give in `getblocktemplate`'s proposal mode for a block with
+        `faults` (see `solve`). kogany names its error in its own words: `PROPOSAL_REASONS`."""
+        params = {'mode': 'proposal', 'data': self.solve([], **faults) + after}
+        a = self.answer(self.y.call('getblocktemplate', params))
+        b = self.answer(self.z.call('getblocktemplate', params))
+        text = b.get('result')
+        for pattern, reason in PROPOSAL_REASONS:
+            if text and re.search(pattern, text):
+                b = {'result': reason}
+                print('    kogany says: %s' % text)
+                break
+        self.record('proposal/' + case, a, b, lambda r: r == {'result': want})
+
+    def solve(self, txs_hex, time_offset=0, second_coinbase=False, wrong_root=False):
         """A block on the common tip carrying `txs_hex`: ycashd's template header and coinbase
         (less the template transactions' fees), solved for regtest Equihash (48, 5)."""
         from test_framework.mininode import CBlock, CTransaction
@@ -110,14 +135,19 @@ class Cases:
         block.nVersion = gbt['version']
         block.hashPrevBlock = int(gbt['previousblockhash'], 16)
         block.hashBlockCommitments = int(gbt['blockcommitmentshash'], 16)
-        block.nTime = gbt['curtime']
+        block.nTime = gbt['curtime'] + time_offset
         block.nBits = int(gbt['bits'], 16)
         block.vtx = [cb]
+        if second_coinbase:
+            other = copy.deepcopy(cb)     # not equal: ycashd names a repeated transaction first
+            other.vout[0].nValue -= 1
+            other.sha256 = None
+            block.vtx.append(other)
         for h in txs_hex:
             tx = CTransaction()
             tx.deserialize(BytesIO(bytes.fromhex(h)))
             block.vtx.append(tx)
-        block.hashMerkleRoot = block.calc_merkle_root()
+        block.hashMerkleRoot = block.calc_merkle_root() ^ int(wrong_root)
         block.solve()
         return block.serialize().hex()
 
@@ -223,6 +253,17 @@ def run_cases(c, clock_base):
     a = c.answer(y.call('submitblock', '00'))
     b = c.answer(z.call('submitblock', '00'))
     c.record('block/decode-failed', a, b, lambda r: r.get('code') == -22)
+
+    # Proposals: a block is judged by its time, then its Merkle root, then its coinbase, and bytes
+    # after it that are no proof sidecar are ignored.
+    hours_ahead = 3 * 60 * 60
+    c.proposal('valid', None)
+    c.proposal('trailing-bytes', None, after='ff')
+    c.proposal('time', 'time-too-new', time_offset=hours_ahead)
+    c.proposal('merkle-root', 'bad-txnmrklroot', wrong_root=True)
+    c.proposal('coinbase', 'bad-cb-multiple', second_coinbase=True)
+    c.proposal('time+merkle-root', 'time-too-new', time_offset=hours_ahead, wrong_root=True)
+    c.proposal('merkle-root+coinbase', 'bad-txnmrklroot', wrong_root=True, second_coinbase=True)
 
     # setmocktime moves getblocktemplate.curtime on both nodes.
     mock = clock_base + 1801
