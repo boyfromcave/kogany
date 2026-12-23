@@ -49,7 +49,6 @@ use zakura_chain::{
     amount::NegativeOrZero,
     block::{self, Height},
     parameters::Network,
-    serialization::ZcashDeserializeInto,
     transaction::{self, Transaction, VerifiedUnminedTx},
     transparent,
 };

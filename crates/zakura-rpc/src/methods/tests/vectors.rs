@@ -7813,3 +7813,63 @@ async fn ycash_a_proposal_is_read_with_its_sidecar() {
         ));
     }
 }
+
+/// `getpeerinfo`'s `banscore`: a loopback peer's own score, so nodes of one host do not share it, and
+/// for any other peer the score of its IP address.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn ycash_banscore_is_a_local_peers_own_and_else_its_addresses() {
+    use zakura_network::{types::MetaAddr, AddressBook};
+
+    let _init_guard = zakura_test::init();
+    let peers = [
+        ("127.0.0.1:18344", 100),
+        ("127.0.0.1:18345", 0),
+        ("1.2.3.4:8833", 30),
+        ("1.2.3.4:8834", 30),
+        ("1.2.3.5:8833", 0),
+    ]
+    .map(|(addr, score)| (addr.parse::<PeerSocketAddr>().expect("an address"), score));
+    let mut book = AddressBook::new(
+        "0.0.0.0:0".parse().expect("an address"),
+        &Mainnet,
+        2,
+        tracing::Span::none(),
+    );
+    for (addr, _) in peers {
+        book.update(MetaAddr::new_initial_peer(addr));
+        book.update(MetaAddr::new_responded(addr, None));
+    }
+    let reporter = book.misbehavior_reporter();
+    reporter.report(peers[0].0, 100);
+    reporter.report(peers[2].0, 10);
+    reporter.report(peers[3].0, 20);
+
+    let (_tx, rx) = tokio::sync::watch::channel(None);
+    let mempool: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    let state: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    let read_state: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    let verifier: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    let (rpc, _) = RpcImpl::new(
+        Mainnet,
+        Default::default(),
+        Default::default(),
+        "0.0.1",
+        "RPC test",
+        Buffer::new(mempool, 1),
+        Buffer::new(state, 1),
+        Buffer::new(read_state, 1),
+        Buffer::new(verifier, 1),
+        MockSyncStatus::default(),
+        NoChainTip,
+        Arc::new(std::sync::Mutex::new(book)),
+        rx,
+        None,
+    );
+    let info = rpc.get_peer_info().await.expect("answers");
+    assert_eq!(info.len(), peers.len());
+    for (addr, score) in peers {
+        let peer = info.iter().find(|peer| peer.addr == addr);
+        assert_eq!(peer.expect("listed").banscore, score, "{addr}");
+    }
+}
