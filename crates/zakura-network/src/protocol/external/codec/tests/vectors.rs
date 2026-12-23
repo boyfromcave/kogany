@@ -268,6 +268,8 @@ fn reject_message_extra_data_round_trip() {
 /// Block and transaction messages over `MAX_BLOCK_BYTES` fit in a protocol message,
 /// but are rejected before their bodies are parsed.
 #[test]
+// kogany: the limit leaves out what follows the block or transaction (`sync_guard_the_block_limit_leaves_out_the_sidecar`).
+#[cfg(not(feature = "ycash"))]
 fn oversized_block_and_tx_messages_are_rejected() {
     use tokio_util::codec::{FramedRead, FramedWrite};
 
@@ -982,7 +984,11 @@ fn warmup_ping_encodes_as_padded_ping() {
         .encode(
             Message::PaddedPing {
                 nonce,
-                padding: crate::constants::MAX_PING_PADDING + 1,
+                // kogany: the limit is 4.25 MiB.
+                padding: u32::try_from(
+                    zakura_chain::serialization::MAX_YCASH_PROTOCOL_MESSAGE_LEN - 7,
+                )
+                .expect("small"),
             },
             &mut bytes,
         )

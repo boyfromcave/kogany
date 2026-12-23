@@ -100,7 +100,8 @@ fn a_claimed_body_length_does_not_allocate_the_body() {
 /// One byte over the protocol's limit stops at the header, before any allocation.
 #[test]
 fn an_oversized_claim_stops_at_the_header() {
-    let over = u32::try_from(MAX_PROTOCOL_MESSAGE_LEN + 1).unwrap();
+    let over =
+        u32::try_from(zakura_chain::serialization::MAX_YCASH_PROTOCOL_MESSAGE_LEN + 1).unwrap();
     let mut codec = full_codec();
     let mut src = BytesMut::from(&header(UNKNOWN_COMMAND, &[], over)[..]);
     assert!(codec.decode(&mut src).is_err());

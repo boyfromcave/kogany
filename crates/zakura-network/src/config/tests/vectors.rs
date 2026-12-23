@@ -1242,6 +1242,8 @@ fn zakura_nat_traversal_fails_and_names_the_transport_spec() {
 /// Each native stream kind receives one stream window, so a window below a
 /// block-sync frame fails config validation instead of the endpoint's startup.
 #[test]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 fn zakura_stream_window_below_the_largest_native_frame_fails_for_v2_stacks() {
     let _init_guard = zakura_test::init();
     let largest = crate::zakura::MAX_BS_FRAME_BYTES;
@@ -2095,6 +2097,8 @@ fn unconditional_peers_parse_dns_names_and_roundtrip() {
 /// A DNS name can be pinned to a node ID. The pin round-trips, makes the entry differ
 /// from the same name without a pin, and needs a node that runs both P2P stacks.
 #[test]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 fn unconditional_peers_parse_pinned_dns_names_and_roundtrip() {
     let (node_id, _addr) = DEFAULT_ZAKURA_BOOTSTRAP_PEERS[0]
         .split_once('@')
@@ -2150,6 +2154,8 @@ fn unconditional_peers_parse_pinned_dns_names_and_roundtrip() {
 
 /// A node ID can only pin a DNS name with a port, and must be a valid node ID.
 #[test]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 fn unconditional_peers_reject_invalid_pins() {
     let (node_id, _addr) = DEFAULT_ZAKURA_BOOTSTRAP_PEERS[0]
         .split_once('@')

@@ -9434,6 +9434,8 @@ mod tests {
     /// than the dial reserve (8 at the defaults), counting only the
     /// addresses the bound endpoint would dial.
     #[tokio::test]
+    // kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn startup_refuses_a_bootstrap_dial_wider_than_the_reserve() {
         let _guard = zakura_test::init();
         let remote = NodeSecretKey::generate().public();
@@ -9477,6 +9479,8 @@ mod tests {
     /// Config load checks only native kinds, so startup must refuse a custom
     /// kind whose frame exceeds its share.
     #[tokio::test]
+    // kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn a_custom_frame_above_its_share_fails_startup_and_names_the_kind() {
         const CUSTOM_STREAM: Stream = Stream {
             kind: 64,
@@ -9842,6 +9846,8 @@ mod tests {
     /// node ID alone is unauthenticated, so the same ID at other addresses
     /// still dials.
     #[tokio::test]
+    // kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn alpn_mismatched_upgrade_dial_ends_and_holds_the_hint_floor() -> Result<(), BoxError> {
         let _guard = zakura_test::init();
         let (endpoint, _other_cohort, hint) =
@@ -9890,6 +9896,8 @@ mod tests {
     /// A hand-off cancelled while a silent address delays the dial still
     /// starts the floor when another address of the hint mismatches.
     #[tokio::test]
+    // kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn cancelled_upgrade_dial_still_holds_a_delayed_alpn_floor() -> Result<(), BoxError> {
         let _guard = zakura_test::init();
         let mut config = Config::for_test(P2pStack::Dual);

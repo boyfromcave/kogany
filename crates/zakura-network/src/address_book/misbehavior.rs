@@ -257,9 +257,9 @@ mod tests {
     #[test]
     fn scores_add_up_per_ip_until_the_ban() {
         let reporter = reporter();
-        let first_port = peer_addr([127, 0, 0, 1], 8233);
-        let second_port = peer_addr([127, 0, 0, 1], 51234);
-        let other_ip = peer_addr([127, 0, 0, 2], 8233);
+        let first_port = peer_addr([1, 0, 0, 1], 8233);
+        let second_port = peer_addr([1, 0, 0, 1], 51234);
+        let other_ip = peer_addr([1, 0, 0, 2], 8233);
 
         reporter.report(first_port, 40);
         reporter.report(second_port, 40);
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn reports_after_the_ban_do_not_ban_again() {
         let reporter = reporter();
-        let addr = peer_addr([127, 0, 0, 1], 8233);
+        let addr = peer_addr([1, 0, 0, 1], 8233);
         let mut ban_changes = reporter.bans().subscribe();
 
         reporter.report(addr, constants::MAX_PEER_MISBEHAVIOR_SCORE);
@@ -307,15 +307,15 @@ mod tests {
     fn ipv4_mapped_reports_score_the_canonical_ip() {
         let reporter = reporter();
         let mapped = PeerSocketAddr::from(SocketAddr::new(
-            Ipv4Addr::LOCALHOST.to_ipv6_mapped().into(),
+            Ipv4Addr::new(1, 0, 0, 1).to_ipv6_mapped().into(),
             8233,
         ));
 
         reporter.report(mapped, 1);
-        assert_eq!(reporter.score(Ipv4Addr::LOCALHOST.into()), 1);
+        assert_eq!(reporter.score(Ipv4Addr::new(1, 0, 0, 1).into()), 1);
 
         reporter.report(mapped, constants::MAX_PEER_MISBEHAVIOR_SCORE);
-        assert!(reporter.is_banned(Ipv4Addr::LOCALHOST.into()));
+        assert!(reporter.is_banned(Ipv4Addr::new(1, 0, 0, 1).into()));
     }
 
     /// Score lookups match the canonical IP of a scored address, and miss IPs whose
@@ -323,10 +323,10 @@ mod tests {
     #[test]
     fn with_scores_looks_up_canonical_scored_ips() {
         let reporter = reporter();
-        let localhost = Ipv4Addr::new(127, 0, 0, 1);
+        let localhost = Ipv4Addr::new(1, 0, 0, 1);
         let mapped = PeerSocketAddr::from(SocketAddr::new(localhost.to_ipv6_mapped().into(), 8233));
-        let banned = peer_addr([127, 0, 0, 2], 8233);
-        let unscored = peer_addr([127, 0, 0, 3], 8233);
+        let banned = peer_addr([1, 0, 0, 2], 8233);
+        let unscored = peer_addr([1, 0, 0, 3], 8233);
 
         reporter.report(mapped, 1);
         reporter.report(banned, constants::MAX_PEER_MISBEHAVIOR_SCORE);
@@ -348,7 +348,7 @@ mod tests {
         const _: () = assert!(THREADS * REPORTS_PER_THREAD < constants::MAX_PEER_MISBEHAVIOR_SCORE);
 
         let reporter = reporter();
-        let addr = peer_addr([127, 0, 0, 1], 8233);
+        let addr = peer_addr([1, 0, 0, 1], 8233);
 
         std::thread::scope(|scope| {
             for _ in 0..THREADS {

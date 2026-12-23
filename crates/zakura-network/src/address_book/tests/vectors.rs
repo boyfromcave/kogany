@@ -160,7 +160,7 @@ fn pruned_peers_remain_dialable_cacheable_and_gossipable() {
         DEFAULT_MAX_CONNS_PER_IP,
         Span::none(),
     );
-    let addr = "192.0.2.1:8233".parse().unwrap();
+    let addr = "1.2.3.4:9000".parse().unwrap();
     let services = PeerServices::NODE_NETWORK | PeerServices::NODE_PRUNED;
     book.update(MetaAddr::new_connected(addr, &services, false));
     book.update(MetaAddr::new_responded(addr, None));
@@ -372,7 +372,7 @@ fn address_metrics_count_peers_by_state() {
     let _init_guard = zakura_test::init();
 
     let addr = |last_octet: u8| -> crate::PeerSocketAddr {
-        std::net::SocketAddr::from(([127, 0, 0, last_octet], 8233)).into()
+        std::net::SocketAddr::from(([1, 0, 0, last_octet], 9000)).into()
     };
     let [pending, responded_a, responded_b, failed, gossiped] = [1, 2, 3, 4, 5].map(addr);
 
@@ -658,11 +658,11 @@ fn address_book_with_unconditional_peers(
 /// score at zero and does not ban it, while other peers are still banned.
 #[test]
 fn unconditional_peer_misbehavior_is_ignored() {
-    let unconditional_addr: crate::PeerSocketAddr = "127.0.0.1:8233".parse().unwrap();
-    let other_addr: crate::PeerSocketAddr = "127.0.0.2:8233".parse().unwrap();
+    let unconditional_addr: crate::PeerSocketAddr = "1.0.0.1:9000".parse().unwrap();
+    let other_addr: crate::PeerSocketAddr = "1.0.0.2:9000".parse().unwrap();
 
     let mut address_book =
-        address_book_with_unconditional_peers(&["127.0.0.1/32"], &[unconditional_addr, other_addr]);
+        address_book_with_unconditional_peers(&["1.0.0.1/32"], &[unconditional_addr, other_addr]);
     let bans = address_book.bans();
 
     report_misbehavior(
@@ -721,12 +721,12 @@ fn unconditional_peer_misbehavior_does_not_accumulate() {
 /// that use the IPv4-mapped IPv6 form, and do not cover outer addresses.
 #[test]
 fn unconditional_peer_ranges_match_inner_and_mapped_addresses() {
-    let inner_addr: crate::PeerSocketAddr = "127.0.0.3:8233".parse().unwrap();
-    let mapped_inner_addr: crate::PeerSocketAddr = "[::ffff:127.0.0.3]:8233".parse().unwrap();
-    let outer_addr: crate::PeerSocketAddr = "127.0.0.4:8233".parse().unwrap();
+    let inner_addr: crate::PeerSocketAddr = "1.0.0.3:9000".parse().unwrap();
+    let mapped_inner_addr: crate::PeerSocketAddr = "[::ffff:1.0.0.3]:9000".parse().unwrap();
+    let outer_addr: crate::PeerSocketAddr = "1.0.0.4:9000".parse().unwrap();
 
     let mut address_book =
-        address_book_with_unconditional_peers(&["127.0.0.0/30"], &[inner_addr, outer_addr]);
+        address_book_with_unconditional_peers(&["1.0.0.0/30"], &[inner_addr, outer_addr]);
     let bans = address_book.bans();
 
     report_misbehavior(&mut address_book, inner_addr, MAX_PEER_MISBEHAVIOR_SCORE);
@@ -906,7 +906,7 @@ fn report_misbehavior(address_book: &mut AddressBook, addr: crate::PeerSocketAdd
 fn scored_peers_are_not_gossiped() {
     let _init_guard = zakura_test::init();
 
-    let addr: crate::PeerSocketAddr = "1.2.3.4:8233".parse().unwrap();
+    let addr: crate::PeerSocketAddr = "1.2.3.4:9000".parse().unwrap();
     let mut address_book = AddressBook::new(
         "0.0.0.0:0".parse().unwrap(),
         &Mainnet,
@@ -937,8 +937,8 @@ fn scored_peers_are_not_gossiped() {
 fn banned_peers_are_not_gossiped_or_cached_before_the_next_update() {
     let _init_guard = zakura_test::init();
 
-    let banned: crate::PeerSocketAddr = "192.0.2.1:8233".parse().unwrap();
-    let other: crate::PeerSocketAddr = "192.0.2.2:8233".parse().unwrap();
+    let banned: crate::PeerSocketAddr = "1.2.3.1:9000".parse().unwrap();
+    let other: crate::PeerSocketAddr = "1.2.3.2:9000".parse().unwrap();
     let mut address_book = AddressBook::new(
         "0.0.0.0:0".parse().unwrap(),
         &Mainnet,
@@ -992,8 +992,8 @@ fn banned_peers_are_not_gossiped_or_cached_before_the_next_update() {
 fn next_update_removes_addresses_banned_by_a_report() {
     let _init_guard = zakura_test::init();
 
-    let banned: crate::PeerSocketAddr = "1.2.3.4:8233".parse().unwrap();
-    let other: crate::PeerSocketAddr = "1.2.3.5:8233".parse().unwrap();
+    let banned: crate::PeerSocketAddr = "1.2.3.4:9000".parse().unwrap();
+    let other: crate::PeerSocketAddr = "1.2.3.5:9000".parse().unwrap();
     let mut address_book = AddressBook::new(
         "0.0.0.0:0".parse().unwrap(),
         &Mainnet,

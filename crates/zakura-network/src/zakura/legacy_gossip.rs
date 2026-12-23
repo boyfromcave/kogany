@@ -5922,6 +5922,8 @@ mod tests {
     /// Each successive request also proves that stopping one response leaves
     /// the connection available for the next exchange.
     #[tokio::test]
+    // kogany: a v5 transaction and its MSG_WTX id, which Ycash refuses; not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn singleton_inventory_completes_without_fin() -> Result<(), BoxError> {
         let _guard = zakura_test::init();
         let node = ZakuraTestNode::builder(300).spawn().await?;
@@ -6016,6 +6018,8 @@ mod tests {
     /// Returning before FIN must preserve both requested-inventory binding and
     /// the decoder's rejection of bytes trailing within an item.
     #[tokio::test]
+    // kogany: a v5 transaction and its MSG_WTX id, which Ycash refuses; not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn singleton_inventory_rejects_invalid_items_without_fin() -> Result<(), BoxError> {
         let _guard = zakura_test::init();
         let block = Arc::new(Block::zcash_deserialize(
@@ -6105,6 +6109,8 @@ mod tests {
 
     /// Multi-item inventory still uses FIN to delimit the complete response.
     #[tokio::test]
+    // kogany: a v5 transaction and its MSG_WTX id, which Ycash refuses; not run on Ycash.
+    #[cfg(not(feature = "ycash"))]
     async fn multi_item_inventory_still_waits_for_fin() -> Result<(), BoxError> {
         let _guard = zakura_test::init();
         let node = ZakuraTestNode::builder(304).spawn().await?;

@@ -432,10 +432,10 @@ const MIN_INBOUND_PEER_CONNECTION_INTERVAL_FOR_TESTS: Duration = Duration::from_
 async fn address_book_updater_ignores_unconditional_peer_misbehavior() {
     let _init_guard = zakura_test::init();
 
-    let unconditional_addr: PeerSocketAddr = "127.0.0.1:8233".parse().unwrap();
-    let other_addr: PeerSocketAddr = "127.0.0.2:8233".parse().unwrap();
+    let unconditional_addr: PeerSocketAddr = "1.0.0.1:8233".parse().unwrap();
+    let other_addr: PeerSocketAddr = "1.0.0.2:8233".parse().unwrap();
 
-    let config: Config = toml::from_str("unconditional_peers = ['127.0.0.1']")
+    let config: Config = toml::from_str("unconditional_peers = ['1.0.0.1']")
         .expect("unconditional peer config parses");
     let (_address_book, misbehavior, _address_book_updater, _address_metrics, _updater_guard) =
         AddressBookUpdater::spawn(&config, config.listen_addr, PeerServices::NODE_NETWORK);
@@ -457,6 +457,8 @@ async fn address_book_updater_ignores_unconditional_peer_misbehavior() {
 /// Zakura dials every single-address unconditional peer at startup, and leaves it alone
 /// while its connection stays open. Ranges are never dialed.
 #[tokio::test(start_paused = true)]
+// kogany: Zcash's default ports, and a local peer is dialled on any port; not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn unconditional_peers_are_dialed_once_while_they_stay_connected() {
     let _init_guard = zakura_test::init();
 
@@ -806,6 +808,8 @@ async fn unconditional_peer_dials_respect_the_per_ip_connection_limit() {
 /// connections. A wildcard listener is only reached by loopback addresses of its own
 /// address family.
 #[test]
+// kogany: Zcash's default ports, and a local peer is dialled on any port; not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 fn unconditional_peer_dial_addrs_skip_own_listener_and_invalid_addresses() {
     let _init_guard = zakura_test::init();
 
@@ -856,6 +860,8 @@ fn unconditional_peer_dial_addrs_skip_own_listener_and_invalid_addresses() {
 /// names the node's own external address: the startup dials and the crawler still reach
 /// another node on that IP, and the entry adds no slots. It stays exempt from bans.
 #[tokio::test]
+// kogany: Zcash's default ports, and a local peer is dialled on any port; not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn undialable_unconditional_peers_keep_no_room() {
     let _init_guard = zakura_test::init();
 
@@ -1113,6 +1119,8 @@ async fn unconditional_peer_name_keeps_an_address_that_reconnects_during_a_looku
 /// proves the name's node ID. While one does, the peer is connected, so Zakura neither
 /// dials nor looks up the name.
 #[tokio::test(start_paused = true)]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn pinned_unconditional_peer_name_is_exempt_only_while_its_node_id_is_proven() {
     let _init_guard = zakura_test::init();
 
@@ -1173,6 +1181,8 @@ async fn pinned_unconditional_peer_name_is_exempt_only_while_its_node_id_is_prov
 /// exemption, and does not stop Zakura from following the name: Zakura dials the next
 /// address in the answer.
 #[tokio::test(start_paused = true)]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn pinned_unconditional_peer_name_is_not_held_by_another_peer_at_its_address() {
     let _init_guard = zakura_test::init();
 
@@ -1207,6 +1217,8 @@ async fn pinned_unconditional_peer_name_is_not_held_by_another_peer_at_its_addre
 /// A pinned peer that proves its node ID from an address its name doesn't give is
 /// connected there, and that address is the one exempt.
 #[tokio::test(start_paused = true)]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn pinned_unconditional_peer_is_followed_to_the_address_that_proves_it() {
     let _init_guard = zakura_test::init();
     let ip = |ip: &str| ip.parse::<IpAddr>().unwrap();
@@ -1244,6 +1256,8 @@ async fn pinned_unconditional_peer_is_followed_to_the_address_that_proves_it() {
 /// real peer's node ID and P2P v2 address, gains nothing. The exempt address is the one
 /// the P2P v2 connection that proved the node ID comes from.
 #[tokio::test(start_paused = true)]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn pinned_unconditional_peer_exempts_the_address_of_the_connection_that_proves_it() {
     let _init_guard = zakura_test::init();
     let ip = |ip: &str| ip.parse::<IpAddr>().unwrap();
@@ -1287,6 +1301,8 @@ async fn pinned_unconditional_peer_exempts_the_address_of_the_connection_that_pr
 /// address on its next attempt. A name whose addresses never prove the ID holds no
 /// connections open.
 #[tokio::test(start_paused = true)]
+// kogany: the Zakura P2P v2 stack, which is off on Ycash (K-11); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn pinned_unconditional_peer_name_closes_legacy_connections() {
     let _init_guard = zakura_test::init();
 
