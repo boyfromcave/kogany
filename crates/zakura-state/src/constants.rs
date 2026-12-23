@@ -100,6 +100,11 @@ pub const MAX_PRUNE_HEIGHTS_PER_COMMIT: u32 = 100;
 ///
 /// Instead of using this constant directly, use [`constants::state_database_format_version_in_code()`]
 /// or [`config::database_format_version_on_disk()`] to get the full semantic format version.
+// Ycash: major 31 says that Sprout tree updates can stop in place. The `ycash` build always keeps
+// the Sprout tree, so it stays at 30 and opens the directories of earlier koganyd releases.
+#[cfg(feature = "ycash")]
+const DATABASE_FORMAT_VERSION: u64 = 30;
+#[cfg(not(feature = "ycash"))]
 const DATABASE_FORMAT_VERSION: u64 = 31;
 
 /// The database format minor version, incremented each time the on-disk database format has a
@@ -114,7 +119,7 @@ const DATABASE_FORMAT_VERSION: u64 = 31;
 // Ycash (beta3 items 2 and 11): 3 adds the transparent pools by type and the chain transaction
 // count, in the `ycash` build only.
 #[cfg(not(feature = "ycash"))]
-const DATABASE_FORMAT_MINOR_VERSION: u64 = 2;
+const DATABASE_FORMAT_MINOR_VERSION: u64 = 0;
 // kogany (Yugen M5, Y6): 4 adds the Yugen pool state column families, in the `yugen` build only;
 // 8 (beta5) is the same layout under the free-movement rules: a database holding Yugen pool
 // state written under the earlier rules is refused with a resync (5 to 7 were never released:
