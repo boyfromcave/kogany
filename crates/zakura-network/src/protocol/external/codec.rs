@@ -352,7 +352,14 @@ impl Codec {
     /// hashed that block, and is remembered there otherwise. Every other body is hashed.
     fn body_checksum(&self, msg: &Message, body: &[u8]) -> sha256d::Checksum {
         let block = match msg {
-            Message::Block(block) if body.len() >= MIN_SHARED_CHECKSUM_BODY_LEN => block,
+            // kogany (Yugen): the block hash does not commit to the sidecar, so two bodies of one
+            // hash and length can differ.
+            Message::Block(block)
+                if body.len() >= MIN_SHARED_CHECKSUM_BODY_LEN
+                    && block.yugen_proofs().is_empty() =>
+            {
+                block
+            }
             _ => return message_checksum(body),
         };
 

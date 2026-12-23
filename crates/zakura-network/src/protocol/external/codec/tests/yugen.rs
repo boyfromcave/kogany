@@ -196,3 +196,27 @@ async fn tx_messages_carry_a_bundles_proofs_as_ycashd() {
     };
     assert!(ignored.yugen_bundle_proofs().is_none());
 }
+
+/// Two bodies of one block hash and one length, with different sidecars, each get their own
+/// checksum from codecs that share remembered checksums.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sidecar_is_never_sent_with_another_bodys_checksum() {
+    let _init_guard = zakura_test::init();
+    let (_, body) = vector_blocks().remove(2);
+    let block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
+    let mut codec = full_codec();
+    for fill in [1, 2] {
+        let mut block = block.clone();
+        block.yugen_proofs = YugenSidecar {
+            entries: vec![YugenProofEntry {
+                txid: block.transactions[0].hash(),
+                proofs: vec![vec![fill; MIN_SHARED_CHECKSUM_BODY_LEN]],
+            }],
+        };
+        let mut out = BytesMut::new();
+        codec
+            .encode(Message::Block(Arc::new(block).into()), &mut out)
+            .expect("encodes");
+        assert_eq!(out[20..24], sha256d::Checksum::from(&out[24..]).0);
+    }
+}
