@@ -298,7 +298,11 @@ fn advertised_services_describe_storage_mode_with_or_without_zcashd_compat() {
             (StorageMode::Archive, PeerServices::NODE_NETWORK),
             (
                 StorageMode::Pruned(PruningConfig::default()),
-                PeerServices::NODE_NETWORK | PeerServices::NODE_PRUNED,
+                if cfg!(feature = "ycash") {
+                    PeerServices::empty()
+                } else {
+                    PeerServices::NODE_NETWORK | PeerServices::NODE_PRUNED
+                },
             ),
         ] {
             let mut config = ZakuradConfig::default();

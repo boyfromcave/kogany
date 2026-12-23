@@ -516,6 +516,11 @@ impl StartCmd {
     fn advertised_services(config: &ZakuradConfig) -> PeerServices {
         let mut services = PeerServices::NODE_NETWORK;
         if matches!(config.state.storage_mode, StorageMode::Pruned(_)) {
+            // Ycash: a pruned node advertises no service, and `NODE_PRUNED` is never sent:
+            // ycashd reads that bit as another service.
+            if cfg!(feature = "ycash") {
+                return PeerServices::empty();
+            }
             services |= PeerServices::NODE_PRUNED;
         }
         services
