@@ -9,6 +9,7 @@ pub mod generate;
 mod preallocate;
 #[cfg(test)]
 mod prop;
+#[cfg(test)]
 mod sync_guard;
 #[cfg(test)]
 mod vectors;
