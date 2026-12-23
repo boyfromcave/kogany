@@ -25,13 +25,21 @@ use zakura_node_services::mempool::TransactionDependencies;
 
 use crate::methods::types::transaction::{CoinbaseResourceUsage, TransactionTemplate};
 
+#[cfg(not(feature = "ycash"))]
 mod indexed;
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "ycash")))]
 mod selection_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "ycash")))]
 mod selection_variants;
+
+// Ycash: ycashd's selection replaces the one of this file.
+#[cfg(feature = "ycash")]
+#[path = "ycash_select.rs"]
+pub mod ycash_select;
+#[cfg(feature = "ycash")]
+pub use ycash_select::{select_mempool_transactions, select_mempool_transactions_filtered};
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +49,7 @@ use crate::methods::types::get_block_template::InBlockTxDependenciesDepth;
 
 use super::MinerParams;
 
+#[cfg(not(feature = "ycash"))]
 use indexed::IndexedSelector;
 
 /// Used in the return type of [`select_mempool_transactions()`] for test compilations.
@@ -89,6 +98,7 @@ fn block_template_overhead_bytes(net: &Network) -> usize {
 /// resource usage cannot be calculated from the parent balance.
 ///
 /// [ZIP-317]: https://zips.z.cash/zip-0317#block-production
+#[cfg(not(feature = "ycash"))]
 #[allow(clippy::too_many_arguments, clippy::unwrap_in_result)]
 pub fn select_mempool_transactions(
     net: &Network,

@@ -526,9 +526,6 @@ mod zip218_template_limits {
             remaining_sapling_ios: SAPLING_BLOCK_IO_LIMIT,
             remaining_sprout_joinsplits: SPROUT_BLOCK_JOINSPLIT_LIMIT,
             remaining_shielded_cost: GLOBAL_SHIELDED_BUDGET,
-            // Ycash (kogany W8-a): no template filter.
-            #[cfg(feature = "ycash")]
-            filter: None,
         }
     }
 
@@ -563,5 +560,8 @@ mod zip218_template_limits {
 #[cfg(feature = "ycash")]
 #[test]
 fn ycash_templates_have_no_unpaid_action_limit() {
-    assert_eq!(super::BLOCK_UNPAID_ACTION_LIMIT_FOR_TEMPLATES, u32::MAX);
+    let miner = MinerParams::from(MinerAddress::from(TransparentAddress::PublicKeyHash(
+        [0x7e; 20],
+    )));
+    assert_eq!(miner.block_unpaid_action_limit(), u32::MAX);
 }
