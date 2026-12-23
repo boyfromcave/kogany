@@ -5,6 +5,8 @@
 exclude = [
     # The coverage dashboard repeatedly fails TLS handshakes from CI.
     "^https://codecov\\.io/gh/zakura-core/zakura/?$",
+    # Zcash's NU7 staging network, not one of ours: unreachable on 2026-12-23.
+    "^https://api\\.nu7\\.valargroup\\.dev/",
     # GitHub compare links (often temporary)
     "^https://github.com/.*/compare/",
     # Local development URLs
