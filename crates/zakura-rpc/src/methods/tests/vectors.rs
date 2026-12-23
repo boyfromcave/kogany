@@ -4366,10 +4366,9 @@ async fn long_poll_from_old_tip_does_not_wait_for_mempool() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            ).into()),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -4485,10 +4484,9 @@ async fn template_trace_records_the_tip_to_template_path() {
     let (rpc, _queue) = TestRpcImpl::new_for_tests(
         Mainnet,
         mining::Config {
-            miner_address: Some(ZcashAddress::from_transparent_p2pkh(
-                NetworkType::Main,
-                [0x7e; 20],
-            ).into()),
+            miner_address: Some(
+                ZcashAddress::from_transparent_p2pkh(NetworkType::Main, [0x7e; 20]).into(),
+            ),
             ..Default::default()
         },
         false,
@@ -7730,5 +7728,74 @@ fn sapling_no_deposit_info_matches_ycashd() {
             serde_json::json!({"height": 50, "nextblock": next_block}),
             "tip {tip}"
         );
+    }
+}
+
+/// `getblocktemplate`'s proposal mode reads a block as `submitblock` does (ycash6 `DecodeHexBlk` in
+/// `src/rpc/mining.cpp` for both): with its Yugen proof sidecar, which the block's size limit leaves
+/// out. Bytes that are no sidecar are ignored.
+#[cfg(feature = "yugen")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ycash_a_proposal_is_read_with_its_sidecar() {
+    use zakura_chain::block::{YugenProofEntry, YugenSidecar};
+
+    let _init_guard = zakura_test::init();
+    let mut block: Block = zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES
+        .zcash_deserialize_into()
+        .expect("the genesis test vector is valid");
+    let plain = block.clone();
+    let mut with_junk = plain.zcash_serialize_to_vec().expect("serializes");
+    with_junk.push(0xff);
+    block.yugen_proofs = YugenSidecar {
+        entries: vec![YugenProofEntry {
+            txid: transaction::Hash([7; 32]),
+            proofs: vec![vec![1; 1_000_000], vec![2; 1_000_000]],
+        }],
+    };
+    let bytes = block.zcash_serialize_to_vec().expect("serializes");
+
+    for (bytes, expected) in [(bytes, block), (with_junk, plain)] {
+        let mut verifier: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+        let (_tx, rx) = tokio::sync::watch::channel(None);
+        let (rpc, _) = TestRpcImpl::new_for_tests(
+            testnet::Parameters::build()
+                .to_network()
+                .expect("the default testnet parameters are valid"),
+            Default::default(),
+            Default::default(),
+            "0.0.1",
+            "RPC test",
+            MockService::build().for_unit_tests(),
+            MockService::build().for_unit_tests(),
+            MockService::build().for_unit_tests(),
+            verifier.clone(),
+            MockSyncStatus::default(),
+            NoChainTip,
+            MockAddressBookPeers::default(),
+            rx,
+            None,
+        );
+        let hash = expected.hash();
+        let proposal = rpc.get_block_template(Some(GetBlockTemplateParameters {
+            mode: GetBlockTemplateRequestMode::Proposal,
+            data: Some(HexData(bytes)),
+            ..Default::default()
+        }));
+        let prepare = async move {
+            verifier
+                .expect_request_that(|request| {
+                    matches!(
+                        request,
+                        zakura_consensus::Request::Prepare { block, .. } if **block == expected
+                    )
+                })
+                .await
+                .respond(hash);
+        };
+        let (proposal, ()) = tokio::join!(proposal, prepare);
+        assert!(matches!(
+            proposal,
+            Ok(GetBlockTemplateResponse::ProposalMode(response)) if response.is_valid()
+        ));
     }
 }
