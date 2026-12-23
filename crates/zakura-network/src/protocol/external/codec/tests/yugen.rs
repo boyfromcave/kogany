@@ -199,7 +199,11 @@ async fn tx_messages_carry_a_bundles_proofs_as_ycashd() {
 async fn a_sidecar_is_never_sent_with_another_bodys_checksum() {
     let _init_guard = zakura_test::init();
     let (_, body) = vector_blocks().remove(2);
-    let block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
+    let mut block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
+    // Inline proofs alone keep a block from the shared checksum (the test below).
+    block
+        .transactions
+        .retain(|tx| !tx.yugen().is_some_and(|yugen| yugen.has_inline_proofs()));
     let mut codec = full_codec();
     for fill in [1, 2] {
         let mut block = block.clone();
