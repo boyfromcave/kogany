@@ -623,7 +623,7 @@ pub async fn verify_bundle_proofs(
 #[cfg(test)]
 mod tests {
     use zakura_chain::{
-        block::{Height, YugenProofEntry, YugenSidecar},
+        block::{Block, Height, YugenProofEntry, YugenSidecar},
         parameters::testnet::{ConfiguredActivationHeights, RegtestParameters},
     };
     use zakura_header_chain::{BodyCommitmentKind, BodyVerificationClass};

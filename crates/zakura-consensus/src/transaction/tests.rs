@@ -3133,10 +3133,15 @@ async fn block_transaction_with_parent_utxos_skips_state_lookups() {
 
     for retained_indices in [&[][..], &[0][..], &[0, 1][..], &[0, 1, 2][..], &[1][..]] {
         let network = Network::new_default_testnet();
-        let network_upgrade = NetworkUpgrade::Nu5;
+        // kogany: Ycash has no NU5 and no version 5.
+        let network_upgrade = if cfg!(feature = "ycash") {
+            NetworkUpgrade::Canopy
+        } else {
+            NetworkUpgrade::Nu5
+        };
         let transaction_block_height = (network_upgrade
             .activation_height(&network)
-            .expect("NU5 activation height is specified")
+            .expect("the activation height is specified")
             + 10)
             .expect("transaction block height is valid");
         let source_height = (transaction_block_height - 1).expect("source block height is valid");
@@ -3167,6 +3172,17 @@ async fn block_transaction_with_parent_utxos_skips_state_lookups() {
                     .map(|(outpoint, utxo)| (outpoint, utxo.utxo)),
             );
         }
+        #[cfg(feature = "ycash")]
+        let transaction = Transaction::V4 {
+            inputs,
+            outputs: vec![transparent_output(1)],
+            lock_time: LockTime::Height(block::Height(0)),
+            expiry_height: (transaction_block_height + 1).expect("expiry height is valid"),
+            joinsplit_data: None,
+            sapling_shielded_data: None,
+            yugen: None,
+        };
+        #[cfg(not(feature = "ycash"))]
         let transaction = Transaction::V5 {
             inputs,
             outputs: vec![transparent_output(1)],

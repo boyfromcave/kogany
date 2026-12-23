@@ -12,7 +12,7 @@ use tower::{layer::Layer, timeout::TimeoutLayer};
 
 use zakura_chain::{
     block::Block,
-    serialization::{ZcashDeserialize, ZcashDeserializeInto, ZcashSerialize},
+    serialization::{ZcashDeserialize, ZcashDeserializeInto},
 };
 use zakura_state as zs;
 use zakura_test::transcript::{ExpectedTranscriptError, Transcript};
@@ -595,7 +595,9 @@ async fn semantic_child_cannot_end_checkpoint_sync_early() {
         };
         let request = if mined {
             Request::CommitMined {
-                size: candidate.zcash_serialized_size(),
+                size: zakura_chain::serialization::ZcashSerialize::zcash_serialized_size(
+                    &candidate,
+                ),
                 block: candidate.into(),
                 admission: zs::BlockAdmission::pending(),
             }

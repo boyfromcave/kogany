@@ -250,6 +250,7 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::tests::mixed_shapes:
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::mixed_shapes::recorded_rejects_get_the_cxx_verdict_in_a_block
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_a_block_may_spend_from_sprout_at_every_height
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_sprout_proofs_and_signatures_are_verified
+zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_the_chain_context_is_checked_before_the_proofs
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::sync_guard::sync_guard_the_mempool_verifier_accepts_a_sprout_spend
 zakura-consensus ycash+yugen zakura_consensus::transaction::tests::vault::v4_is_valid_and_v5_is_refused_under_vault
 zakura-consensus ycash+yugen zakura_consensus::transaction::vault_mempool::tests::byte_level_act_failures_need_an_oversized_act_output

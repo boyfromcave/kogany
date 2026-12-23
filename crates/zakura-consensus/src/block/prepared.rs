@@ -352,6 +352,8 @@ mod tests {
         for bytes in [
             &zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES[..],
             &zakura_test::vectors::BLOCK_MAINNET_347499_BYTES[..],
+            // kogany: a Zcash NU5 block, which a Ycash build does not read.
+            #[cfg(not(feature = "ycash"))]
             &zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES[..],
         ] {
             let block = Block::zcash_deserialize(bytes).unwrap();

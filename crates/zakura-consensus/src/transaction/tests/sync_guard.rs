@@ -12,6 +12,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
+use ed25519_zebra as ed25519;
 use tower::{service_fn, ServiceExt};
 use zakura_chain::{
     amount::Amount,
@@ -20,7 +21,7 @@ use zakura_chain::{
         testnet::{ConfiguredActivationHeights, RegtestParameters},
         Network, NetworkUpgrade,
     },
-    primitives::{ed25519, Groth16Proof},
+    primitives::Groth16Proof,
     serialization::ZcashDeserializeInto,
     sprout::JoinSplit,
     transaction::{HashType, JoinSplitData, LockTime, Transaction},
@@ -59,7 +60,7 @@ fn sprout_spend(
     let mut data = JoinSplitData {
         first: joinsplits.next().expect("a JoinSplit"),
         rest: joinsplits.collect(),
-        pub_key: (&key).into(),
+        pub_key: <[u8; 32]>::from(ed25519::VerificationKeyBytes::from(&key)).into(),
         sig: [0; 64].into(),
     };
     let unsigned = |data: &JoinSplitData<Groth16Proof>| Transaction::V4 {
@@ -82,7 +83,7 @@ fn sprout_spend(
         )
         .expect("a v4 sighash")
         .sighash(HashType::ALL, None);
-    data.sig = key.sign(sighash.as_ref());
+    data.sig = <[u8; 64]>::from(key.sign(sighash.as_ref())).into();
     unsigned(&data)
 }
 
@@ -182,7 +183,9 @@ fn sync_guard_sprout_proofs_and_signatures_are_verified() {
         let other_branch = sprout_spend(&network, Height(600_000), vec![js]);
         assert_eq!(
             verify_in_block(&network, other_branch, height).await,
-            Err(TransactionError::Ed25519(ed25519::Error::InvalidSignature))
+            Err(TransactionError::Ed25519(
+                ed25519::Error::InvalidSignature.to_string()
+            ))
         );
     })
 }
@@ -216,5 +219,57 @@ fn sync_guard_the_mempool_verifier_accepts_a_sprout_spend() {
             response,
             crate::transaction::Response::Mempool { .. }
         ));
+    })
+}
+
+/// `e159ef55b`: a refusal by the chain context, or no answer, ends the verification before a proof
+/// is checked. The transaction's proof is wrong, so a verifier that checks it first says so.
+#[test]
+fn sync_guard_the_chain_context_is_checked_before_the_proofs() {
+    use zakura_state::{BoxError, DuplicateNullifierError};
+
+    let _init_guard = zakura_test::init();
+    zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
+        let (mut js, _) = joinsplit();
+        js.vpub_new = Amount::try_from(1_000_001).expect("an amount");
+        let spent = js.nullifiers[0].duplicate_nullifier_error(true);
+        let (network, height) = (Network::Mainnet, Height(3_100_000));
+        let tx = sprout_spend(&network, height, vec![js]);
+
+        let verify = |answer: Option<fn(&zakura_state::ValidateContextError) -> BoxError>| {
+            let spent = spent.clone();
+            let state = service_fn(move |request| {
+                let answer = answer.map(|answer| answer(&spent));
+                async move {
+                    assert!(matches!(
+                        request,
+                        zakura_state::Request::CheckBestChainTipNullifiersAndAnchors(_)
+                    ));
+                    match answer {
+                        Some(error) => Err(error),
+                        None => Ok(zakura_state::Response::ValidBestChainTipNullifiersAndAnchors),
+                    }
+                }
+            });
+            Verifier::new_for_tests(&network, state).oneshot(Request::Mempool {
+                transaction: tx.clone().into(),
+                height,
+            })
+        };
+
+        assert_eq!(
+            verify(Some(|spent| spent.clone().into())).await,
+            Err(spent.clone().into())
+        );
+        assert_eq!(
+            verify(Some(|_| "no answer".into())).await,
+            Err(TransactionError::from(BoxError::from("no answer")))
+        );
+        assert_eq!(
+            verify(None).await,
+            Err(TransactionError::Groth16(
+                "proof verification failed".to_string()
+            ))
+        );
     })
 }

@@ -451,11 +451,18 @@ fn nu5_prepared_test_block(network: &Network, lock_time: Option<LockTime>) -> Bl
     let mut block =
         Block::zcash_deserialize(&zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES[..])
             .expect("the genesis block deserializes");
-    block.transactions = vec![Arc::new(v5_coinbase_transaction(
-        NetworkUpgrade::Nu5,
-        height,
-        network,
-    ))];
+    let mut coinbase = v5_coinbase_transaction(NetworkUpgrade::Nu5, height, network);
+    // kogany: the coinbase pays the fund at this height.
+    #[cfg(feature = "ycash")]
+    {
+        use zakura_chain::parameters::ycash::ydf;
+        let fund = ydf::ydf_reward(network, height);
+        let address = ydf::ydf_address(network, height).expect("a Ycash network");
+        let outputs = coinbase.outputs_mut();
+        outputs[0].value = (outputs[0].value - fund).expect("the fund takes a part");
+        outputs.push(transparent::Output::new(fund, address.script()));
+    }
+    block.transactions = vec![Arc::new(coinbase)];
     if let Some(lock_time) = lock_time {
         block.transactions.push(Arc::new(Transaction::V5 {
             network_upgrade: NetworkUpgrade::Nu5,
@@ -674,8 +681,13 @@ async fn quick_header_time_failure_keeps_committed_merkle_binding() {
     let network = librustzcash_conversion_test_network(NetworkUpgrade::Nu5);
     let mut block = nu5_prepared_test_block(&network, None);
     Arc::make_mut(&mut block.header).time = Utc::now()
-        .checked_add_signed(chrono::Duration::hours(3))
-        .expect("three hours fits in the supported time range");
+        // kogany: Ycash allows a header 4 hours ahead.
+        .checked_add_signed(chrono::Duration::hours(if cfg!(feature = "ycash") {
+            5
+        } else {
+            3
+        }))
+        .expect("the time is in the supported range");
 
     for matching_root in [false, true] {
         let mut block = block.clone();
@@ -812,7 +824,8 @@ async fn quick_body_failures_preserve_committed_merkle_binding() {
                 .oneshot(request)
                 .await
                 .expect_err("the invalid body is rejected");
-                if !proposal && !matching_root {
+                // kogany: ycashd judges a proposal's Merkle root first too.
+                if !matching_root && (!proposal || cfg!(feature = "ycash")) {
                     assert_eq!(
                         error.body_verification_class(),
                         BodyVerificationClass::PayloadMismatch(
@@ -3194,6 +3207,8 @@ async fn zip234_block_verification_checks_the_reissuance_bonus() {
 }
 
 #[tokio::test]
+// kogany: ZIP 234 is no rule of Ycash.
+#[cfg(not(feature = "ycash"))]
 async fn zip234_custom_interval_block_verification() {
     let network = zip234_test_network_builder()
         .with_halving_interval(144)

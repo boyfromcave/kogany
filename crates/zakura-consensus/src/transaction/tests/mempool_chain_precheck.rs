@@ -196,6 +196,9 @@ pub(super) async fn check_chain_gate(
 }
 
 #[test]
+// kogany: the fixture is a Zcash Orchard transaction. Ycash:
+// `sync_guard_the_chain_context_is_checked_before_the_proofs`.
+#[cfg(not(feature = "ycash"))]
 fn state_timeout_does_not_dispatch_proofs() {
     let _init_guard = zakura_test::init();
     let mut tx = cacheable_mainnet_orchard_transaction();
