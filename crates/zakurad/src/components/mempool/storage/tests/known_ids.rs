@@ -17,9 +17,13 @@ fn with_expiry(mut tx: VerifiedUnminedTx, height: Height) -> VerifiedUnminedTx {
     tx
 }
 
+/// The first tip that removes a transaction expiring at `height`: on Ycash one block later, as
+/// ycashd does.
+fn removes(height: u32) -> Height {
+    Height(height + u32::from(cfg!(feature = "ycash")))
+}
+
 #[test]
-// kogany: ycashd removes a transaction one block after its expiry height.
-#[cfg(not(feature = "ycash"))]
 fn expiry_tracks_boundaries_removal_and_clear() {
     let mut factory = TxFactory::new();
     let mut storage = Storage::new(&Config::default());
@@ -33,29 +37,33 @@ fn expiry_tracks_boundaries_removal_and_clear() {
     for tx in [removed_early, due, future, no_expiry] {
         storage.insert(tx, Vec::new(), None).unwrap();
     }
-    assert!(storage.remove_expired_transactions(Height(9)).is_empty());
+    assert!(storage.remove_expired_transactions(removes(9)).is_empty());
     assert_eq!(storage.remove_exact(&HashSet::from([early_id])), 1);
     assert_eq!(
-        storage.remove_expired_transactions(Height(10)),
+        storage.remove_expired_transactions(removes(10)),
         HashSet::from([due_id]),
     );
-    assert!(storage.remove_expired_transactions(Height(10)).is_empty());
+    assert!(storage.remove_expired_transactions(removes(10)).is_empty());
     assert_eq!(storage.tx_ids().collect::<HashSet<_>>(), survivors);
 
     storage.clear();
-    let last = with_expiry(factory.tx(10_000), Height::MAX);
-    let last_id = last.transaction.id();
-    storage.insert(last, Vec::new(), None).unwrap();
-    assert_eq!(
-        storage.remove_expired_transactions(Height::MAX),
-        HashSet::from([last_id]),
-    );
+    // Ycash: no tip is past the last height, so nothing expires there.
+    #[cfg(not(feature = "ycash"))]
+    {
+        let last = with_expiry(factory.tx(10_000), Height::MAX);
+        let last_id = last.transaction.id();
+        storage.insert(last, Vec::new(), None).unwrap();
+        assert_eq!(
+            storage.remove_expired_transactions(Height::MAX),
+            HashSet::from([last_id]),
+        );
+        assert_eq!(storage.transaction_count(), 0);
+    }
+    #[cfg(feature = "ycash")]
     assert_eq!(storage.transaction_count(), 0);
 }
 
 #[test]
-// kogany: ycashd removes a transaction one block after its expiry height.
-#[cfg(not(feature = "ycash"))]
 fn expiry_removes_later_expiring_descendants_from_the_index() {
     let mut factory = TxFactory::new();
     let mut storage = Storage::new(&Config::default());
@@ -72,17 +80,15 @@ fn expiry_removes_later_expiring_descendants_from_the_index() {
         )
         .unwrap();
     assert_eq!(
-        storage.remove_expired_transactions(Height(10)),
+        storage.remove_expired_transactions(removes(10)),
         HashSet::from([parent_id, child_id]),
     );
-    assert!(storage.remove_expired_transactions(Height(20)).is_empty());
+    assert!(storage.remove_expired_transactions(removes(20)).is_empty());
     assert!(storage.rejection_error(&child_id).is_none());
     storage.verified.assert_dependency_groups_are_bounded();
 }
 
 #[test]
-// kogany: ycashd removes a transaction one block after its expiry height.
-#[cfg(not(feature = "ycash"))]
 fn expiry_removes_overlapping_roots_and_reports_each_transaction_once() {
     let mut factory = TxFactory::new();
     let mut storage = Storage::new(&Config::default());
@@ -99,7 +105,7 @@ fn expiry_removes_overlapping_roots_and_reports_each_transaction_once() {
     storage.insert(survivor, Vec::new(), None).unwrap();
 
     assert_eq!(
-        storage.remove_expired_transactions(Height(1)),
+        storage.remove_expired_transactions(removes(1)),
         HashSet::from([parent_id, child_id])
     );
     assert_eq!(

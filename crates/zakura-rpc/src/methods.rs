@@ -55,9 +55,6 @@ use tokio::{
 use tower::{Service, ServiceExt};
 use tracing::Instrument;
 
-// kogany (Yugen M5, Y10): `submit_block` reads the sidecar with its own decoder under `yugen`.
-#[cfg_attr(feature = "yugen", allow(unused_imports))]
-use zakura_chain::serialization::ZcashDeserializeInto;
 use zakura_chain::{
     amount::{Amount, NegativeAllowed},
     block::{self, Block, Commitment, Header, Height, SerializedBlock, TryIntoHeight},
