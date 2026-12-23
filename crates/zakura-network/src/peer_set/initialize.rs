@@ -701,6 +701,10 @@ where
 /// counts against the limit of its IP, so a startup dial never takes the room it needs.
 /// Skipped addresses do not consume a startup slot; later candidates can fill it.
 ///
+/// kogany: on Ycash several seed nodes may share an IP address. The slots that are left go to the
+/// addresses over the per-IP limit, unless an unconditional peer needs the room on that IP: if one
+/// node is down, another is dialled at once, and the peer set keeps the limit.
+///
 /// Also sends every initial peer to the `address_book_updater`.
 async fn limit_initial_peers(
     config: &Config,
@@ -715,6 +719,9 @@ async fn limit_initial_peers(
     for addr in &unconditional_dial_addrs {
         *selected_per_ip.entry(addr.ip()).or_insert(0) += 1;
     }
+
+    #[cfg(feature = "ycash")]
+    let mut over_ip_limit = Vec::new();
 
     // Config has validated and interleaved cached peers with shuffled seeds.
     // Feed every candidate to discovery, even beyond the startup dial limit.
@@ -731,8 +738,24 @@ async fn limit_initial_peers(
             if *count < config.max_connections_per_ip {
                 initial_peers.insert(peer);
                 *count += 1;
+                continue;
             }
         }
+        #[cfg(feature = "ycash")]
+        if !unconditional_dial_addrs
+            .iter()
+            .any(|addr| addr.ip() == canonical_peer.ip())
+        {
+            over_ip_limit.push(peer);
+        }
+    }
+
+    #[cfg(feature = "ycash")]
+    {
+        let free_slots = config
+            .peerset_initial_target_size
+            .saturating_sub(initial_peers.len());
+        initial_peers.extend(over_ip_limit.into_iter().take(free_slots));
     }
 
     initial_peers

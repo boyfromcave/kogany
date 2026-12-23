@@ -295,6 +295,39 @@ async fn startup_dial_limit_counts_ip_diversity_before_truncation() {
     }
 }
 
+/// Ycash: seed nodes that share an IP address are all dialled at startup when there are slots left,
+/// after the addresses within the per-IP limit.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn startup_dials_every_seed_on_a_shared_ip() {
+    let _init_guard = zakura_test::init();
+    let seeds = [
+        "1.0.0.1:9000",
+        "1.0.0.1:9001",
+        "1.0.0.1:9002",
+        "1.0.0.2:9000",
+    ];
+    for (peerset_initial_target_size, expected) in [(4, 4), (3, 3), (2, 2)] {
+        let config = Config {
+            cache_dir: CacheDir::disabled(),
+            peerset_initial_target_size,
+            max_connections_per_ip: 1,
+            initial_mainnet_peers: seeds.into_iter().map(String::from).collect(),
+            ..test_defaults()
+        };
+        let (book_tx, _book_rx) = tokio::sync::mpsc::channel(10);
+        let selected = tokio::time::timeout(
+            PEER_CACHE_TEST_TIMEOUT,
+            super::super::limit_initial_peers(&config, book_tx),
+        )
+        .await
+        .expect("startup peer selection finishes within the test deadline");
+        assert_eq!(selected.len(), expected);
+        let first_two: IndexSet<_> = selected.iter().take(2).map(|peer| peer.ip()).collect();
+        assert_eq!(first_two.len(), 2, "another IP comes before a second port");
+    }
+}
+
 /// Startup dials leave out the addresses of dialed unconditional peers, which have
 /// outbound slots of their own. A peer that is only in a listed range is still dialed,
 /// and discovery still learns every address.
