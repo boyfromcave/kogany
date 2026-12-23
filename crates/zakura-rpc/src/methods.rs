@@ -359,6 +359,9 @@ pub trait RpcServer {
     /// height this release supports in `end_of_service.block_height`; the node
     /// halts when the tip goes past it.
     ///
+    /// koganyd (the `ycash` feature) has no end-of-support height, so its response never has
+    /// `end_of_service`.
+    ///
     /// Some fields from the zcashd response are missing from Zakura's response:
     /// `version` and `subversion` are available from `getinfo`,
     /// `deprecationheight` is deprecated in zcashd, and Zakura does not have

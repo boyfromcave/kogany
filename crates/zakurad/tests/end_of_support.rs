@@ -35,6 +35,8 @@ const EOS_BLOCKS_PER_DAY: u32 = 24 * 60 * 60 / POST_NU7_POW_TARGET_SPACING;
 /// Test that the `end_of_support` function is working as expected.
 #[test]
 #[should_panic(expected = "Zakura refuses to run past the last supported Mainnet height")]
+// kogany: a `ycash` build has no end-of-support height (tests/sync_guard.rs); not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 fn end_of_support_panic() {
     // We are in panic
     let panic = last_supported_height().0 + 1;
@@ -205,6 +207,8 @@ async fn end_of_support_task() -> Result<()> {
 
     assert!(logs.contains("Checking if Zakura release is inside support range ..."));
 
+    // kogany: a `ycash` build has no end-of-support height (tests/sync_guard.rs).
+    #[cfg(not(feature = "ycash"))]
     assert!(logs.contains("Zakura release is supported"));
 
     Ok(())
