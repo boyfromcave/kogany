@@ -13,7 +13,6 @@ use zakura_chain::{
     amount::Amount,
     block::{Block, Height},
     history_tree::HistoryTree,
-    orchard,
     parameters::Network,
     sapling::TransferData,
     serialization::ZcashDeserializeInto,
@@ -214,47 +213,69 @@ fn assert_live_double_spends_rejected(
         .transactions()
         .nth(SHIELDED_TX_INDEX)
         .unwrap();
-    let Transaction::V5 {
-        sapling_shielded_data: Some(sapling),
-        orchard_shielded_data: Some(orchard),
-        ..
-    } = live_transaction
-    else {
-        panic!("the live fixture includes both shielded pools");
+    let sapling_error = ValidateContextError::DuplicateSaplingNullifier {
+        nullifier: *live_transaction.sapling_nullifiers().next().unwrap(),
+        in_finalized_state: false,
     };
-    for (sapling, orchard, error) in [
-        (
-            Some(sapling.clone()),
-            None,
-            ValidateContextError::DuplicateSaplingNullifier {
-                nullifier: *live_transaction.sapling_nullifiers().next().unwrap(),
-                in_finalized_state: false,
+    let candidate = Transaction::clone(&valid.transactions[SHIELDED_TX_INDEX]);
+    #[cfg(feature = "ycash")]
+    let conflicts = {
+        let mut conflict = candidate;
+        let (
+            Transaction::V4 {
+                sapling_shielded_data: Some(sapling),
+                ..
             },
-        ),
-        (
-            None,
-            Some(orchard.clone()),
-            ValidateContextError::DuplicateOrchardNullifier {
-                nullifier: *live_transaction.orchard_nullifiers().next().unwrap(),
-                in_finalized_state: false,
+            Transaction::V4 {
+                sapling_shielded_data,
+                ..
             },
-        ),
-    ] {
-        let mut duplicate = valid.clone();
-        let Transaction::V5 {
-            sapling_shielded_data,
-            orchard_shielded_data,
-            ..
-        } = Arc::make_mut(&mut duplicate.transactions[SHIELDED_TX_INDEX])
+        ) = (live_transaction, &mut conflict)
         else {
-            unreachable!("the valid candidate has a V5 shielded transaction");
+            panic!("the Ycash fixtures are V4 transactions with Sapling data");
         };
-        if let Some(sapling) = sapling {
-            *sapling_shielded_data = Some(sapling);
-        }
-        if let Some(orchard) = orchard {
-            *orchard_shielded_data = Some(orchard);
-        }
+        *sapling_shielded_data = Some(sapling.clone());
+        [(conflict, sapling_error)]
+    };
+    #[cfg(not(feature = "ycash"))]
+    let conflicts = {
+        let (mut sapling_conflict, mut orchard_conflict) = (candidate.clone(), candidate);
+        let (
+            Transaction::V5 {
+                sapling_shielded_data: Some(sapling),
+                orchard_shielded_data: Some(orchard),
+                ..
+            },
+            Transaction::V5 {
+                sapling_shielded_data,
+                ..
+            },
+            Transaction::V5 {
+                orchard_shielded_data,
+                ..
+            },
+        ) = (
+            live_transaction,
+            &mut sapling_conflict,
+            &mut orchard_conflict,
+        )
+        else {
+            panic!("the fixtures include both shielded pools");
+        };
+        *sapling_shielded_data = Some(sapling.clone());
+        *orchard_shielded_data = Some(orchard.clone());
+        let orchard_error = ValidateContextError::DuplicateOrchardNullifier {
+            nullifier: *live_transaction.orchard_nullifiers().next().unwrap(),
+            in_finalized_state: false,
+        };
+        [
+            (sapling_conflict, sapling_error),
+            (orchard_conflict, orchard_error),
+        ]
+    };
+    for (transaction, error) in conflicts {
+        let mut duplicate = valid.clone();
+        duplicate.transactions[SHIELDED_TX_INDEX] = Arc::new(transaction);
         set_merkle_root(&mut duplicate);
         let prepared = Arc::new(duplicate).prepare();
         let contextual = ContextuallyVerifiedBlock::with_block_and_spent_utxos(
@@ -309,10 +330,29 @@ fn assert_membership(chain: &Chain, record: &ContextuallyVerifiedBlock, present:
 }
 
 /// Returns an empty NU5 chain, its finalized tip, and a mixed shielded template.
+///
+/// Ycash: a `ycash` build cannot read Zcash's blocks from NU5 on, and Ycash has no Orchard: the
+/// chain is a Canopy one and the template a version 4 Sapling transaction.
 fn fixtures(skip_address_index: bool) -> (Chain, Arc<Block>, Transaction) {
-    let mut template: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1687118_BYTES
-        .zcash_deserialize_into()
-        .unwrap();
+    #[cfg(feature = "ycash")]
+    let bytes = &zakura_test::vectors::BLOCK_MAINNET_1180900_BYTES;
+    #[cfg(not(feature = "ycash"))]
+    let bytes = &zakura_test::vectors::BLOCK_MAINNET_1687118_BYTES;
+    let mut template: Arc<Block> = bytes.zcash_deserialize_into().unwrap();
+    #[cfg(feature = "ycash")]
+    let shielded = Network::Mainnet
+        .block_map()
+        .values()
+        .filter_map(|bytes| bytes.zcash_deserialize_into::<Block>().ok())
+        .flat_map(|block| block.transactions)
+        .find(|transaction| {
+            matches!(**transaction, Transaction::V4 { .. })
+                && transaction.sapling_nullifiers().next().is_some()
+        })
+        .expect("a block vector contains a Sapling spend")
+        .as_ref()
+        .clone();
+    #[cfg(not(feature = "ycash"))]
     let shielded = template
         .transactions
         .iter()
@@ -356,31 +396,57 @@ fn mixed_child(
     let mut block = parent.make_fake_child();
     let height = block.coinbase_height().unwrap();
     let mut shielded = shielded.clone();
-    let Transaction::V5 {
-        inputs,
-        outputs,
-        expiry_height,
-        sapling_shielded_data: Some(sapling),
-        orchard_shielded_data: Some(orchard),
-        ..
-    } = &mut shielded
-    else {
-        panic!("the mixed fixture is a V5 transaction with both shielded pools");
-    };
-    inputs.clear();
-    outputs.clear();
-    *expiry_height = Height(height.0 + branch);
-    sapling.value_balance = Amount::zero();
-    orchard.value_balance = Amount::zero();
-    let TransferData::SpendsAndMaybeOutputs { spends, .. } = &mut sapling.transfers else {
-        panic!("the mixed fixture includes Sapling spends");
-    };
-    for (index, spend) in spends.iter_mut().enumerate() {
-        spend.nullifier = nullifier_bytes(seed, index).into();
+    #[cfg(feature = "ycash")]
+    {
+        let Transaction::V4 {
+            inputs,
+            outputs,
+            expiry_height,
+            sapling_shielded_data: Some(sapling),
+            ..
+        } = &mut shielded
+        else {
+            panic!("the Ycash fixture is a V4 transaction with Sapling data");
+        };
+        inputs.clear();
+        outputs.clear();
+        *expiry_height = Height(height.0 + branch);
+        sapling.value_balance = Amount::zero();
+        let TransferData::SpendsAndMaybeOutputs { spends, .. } = &mut sapling.transfers else {
+            panic!("the Ycash fixture includes Sapling spends");
+        };
+        for (index, spend) in spends.iter_mut().enumerate() {
+            spend.nullifier = nullifier_bytes(seed, index).into();
+        }
     }
-    for (index, action) in orchard.actions.iter_mut().enumerate() {
-        action.action.nullifier =
-            orchard::Nullifier::try_from(nullifier_bytes(seed, index)).unwrap();
+    #[cfg(not(feature = "ycash"))]
+    {
+        let Transaction::V5 {
+            inputs,
+            outputs,
+            expiry_height,
+            sapling_shielded_data: Some(sapling),
+            orchard_shielded_data: Some(orchard),
+            ..
+        } = &mut shielded
+        else {
+            panic!("the mixed fixture is a V5 transaction with both shielded pools");
+        };
+        inputs.clear();
+        outputs.clear();
+        *expiry_height = Height(height.0 + branch);
+        sapling.value_balance = Amount::zero();
+        orchard.value_balance = Amount::zero();
+        let TransferData::SpendsAndMaybeOutputs { spends, .. } = &mut sapling.transfers else {
+            panic!("the mixed fixture includes Sapling spends");
+        };
+        for (index, spend) in spends.iter_mut().enumerate() {
+            spend.nullifier = nullifier_bytes(seed, index).into();
+        }
+        for (index, action) in orchard.actions.iter_mut().enumerate() {
+            action.action.nullifier =
+                zakura_chain::orchard::Nullifier::try_from(nullifier_bytes(seed, index)).unwrap();
+        }
     }
 
     let mut hash = [0xee; 32];
@@ -413,12 +479,15 @@ fn mixed_child(
     };
     let body = Arc::make_mut(&mut block);
     body.transactions.truncate(1);
-    // NU5 coinbase IDs commit to the expiry height rather than the coinbase
-    // script. Keep it at the block height so every coinbase has a distinct ID.
-    let Transaction::V5 { expiry_height, .. } = Arc::make_mut(&mut body.transactions[0]) else {
-        panic!("the NU5 fixture has a V5 coinbase");
-    };
-    *expiry_height = height;
+    #[cfg(not(feature = "ycash"))]
+    {
+        // NU5 coinbase IDs commit to the expiry height rather than the coinbase
+        // script. Keep it at the block height so every coinbase has a distinct ID.
+        let Transaction::V5 { expiry_height, .. } = Arc::make_mut(&mut body.transactions[0]) else {
+            panic!("the NU5 fixture has a V5 coinbase");
+        };
+        *expiry_height = height;
+    }
     body.transactions
         .extend([Arc::new(transparent), Arc::new(shielded)]);
     set_merkle_root(body);

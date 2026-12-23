@@ -207,6 +207,45 @@ fn finalized(height: Height, hash: block::Hash, block: &Arc<Block>) -> Finalized
     )
 }
 
+/// Puts `b` with `delta` on `chain`, for what the chain reads from its blocks: the record
+/// outputs. `update_chain_tip_with` pushes the rest of the delta.
+fn hold_block(
+    network: &Network,
+    chain: &mut Chain,
+    b: &(Height, block::Hash, Arc<Block>),
+    delta: &YugenDelta,
+) {
+    // The value balance needs a coinbase, which `block_of` has not. No one reads this body.
+    let body: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1_BYTES
+        .zcash_deserialize_into()
+        .expect("the vector is a block");
+    let semantic = SemanticallyVerifiedBlock {
+        block: body.into(),
+        hash: b.1,
+        height: b.0,
+        new_outputs: Default::default(),
+        transaction_hashes: hashes(&b.2).into(),
+        deferred_pool_balance_change: None,
+        auth_data_root: None,
+        receipt_order: None,
+        origin: crate::BlockOrigin::Network,
+        yugen_leaf_proofs: crate::request::YugenLeafProofs::Trusted,
+    };
+    let mut contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
+        network,
+        semantic,
+        Default::default(),
+    )
+    .expect("the value balance computes");
+    contextual.yugen_delta = Arc::new(delta.clone());
+    for (index, txid) in hashes(&b.2).into_iter().enumerate() {
+        chain
+            .tx_loc_by_hash
+            .insert(txid, crate::TransactionLocation::from_usize(b.0, index));
+    }
+    chain.blocks.insert(b.0, Arc::new(contextual));
+}
+
 /// The block's strict transition on `chain`, pushed onto it.
 fn push(
     network: &Network,
@@ -1208,6 +1247,7 @@ fn a_bundle_moves_its_coins_and_a_reorg_restores_them() {
     );
     let before = chain.yugen_state.clone();
     chain.update_chain_tip_with(&delta).expect("pushes");
+    hold_block(&network, &mut chain, &block, &delta);
     for (outpoint, utxo) in &bc.created {
         assert_eq!(chain.created_utxo(outpoint), Some(utxo.utxo.clone()));
     }
@@ -1215,6 +1255,7 @@ fn a_bundle_moves_its_coins_and_a_reorg_restores_them() {
         assert!(chain.spent_utxos.contains_key(outpoint));
     }
     chain.revert_chain_with(&delta, RevertPosition::Tip);
+    chain.blocks.remove(&block.0);
     assert_eq!(chain.yugen_state, before);
     for (outpoint, _) in &bc.created {
         assert_eq!(chain.created_utxo(outpoint), None);
@@ -1420,6 +1461,7 @@ fn a_deposit_naming_a_coin_ycashd_never_holds_is_skipped() {
         .expect("the record output is created here");
     let delta = YugenDelta(mined.yugen.map(Arc::new), Arc::new(mined.bundles));
     chain.update_chain_tip_with(&delta).expect("pushes");
+    hold_block(&network, &mut chain, &first_block, &delta);
     assert!(chain.created_utxo(&op_return).is_some());
 
     let (mut second, second_coins) = {

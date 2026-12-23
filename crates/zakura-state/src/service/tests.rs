@@ -3277,9 +3277,12 @@ async fn unpublished_writer_transitions_block_optimistic_relay_and_bound_bodies(
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_parent_commit_waits_until_state_shutdown() {
     let _guard = zakura_test::init();
-    let block: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES
-        .zcash_deserialize_into()
-        .unwrap();
+    // Ycash: a `ycash` build cannot read Zcash's blocks from NU5 on.
+    #[cfg(feature = "ycash")]
+    let bytes = &zakura_test::vectors::BLOCK_MAINNET_1180900_BYTES;
+    #[cfg(not(feature = "ycash"))]
+    let bytes = &zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES;
+    let block: Arc<Block> = bytes.zcash_deserialize_into().unwrap();
     let parent = block.header.previous_block_hash;
     let crate::InitializedState { mut state, .. } =
         StateService::new(Config::ephemeral(), &Network::Mainnet, Height::MAX, 0)
@@ -4046,7 +4049,7 @@ async fn writer_traces_committed_blocks_that_become_the_best_tip() {
     // `side` has the same work as `best`, but arrived later and has a lower hash, so it loses
     // every tie-break and the tip stays at `best`.
     let side = best
-        .make_fake_siblings(8)
+        .make_fake_siblings(64)
         .into_iter()
         .find(|sibling| sibling.hash().0 < best.hash().0)
         .expect("a sibling nonce gives a lower hash");

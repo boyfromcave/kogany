@@ -3031,6 +3031,10 @@ mod derived_allocation_tests {
             &zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES[..],
             &zakura_test::vectors::BLOCK_MAINNET_1_BYTES[..],
             &zakura_test::vectors::BLOCK_MAINNET_347499_BYTES[..],
+            // Ycash: a `ycash` build cannot read Zcash's blocks from NU5 on.
+            #[cfg(feature = "ycash")]
+            &zakura_test::vectors::BLOCK_MAINNET_1180900_BYTES[..],
+            #[cfg(not(feature = "ycash"))]
             &zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES[..],
         ] {
             let block: Arc<Block> = bytes.zcash_deserialize_into().unwrap();

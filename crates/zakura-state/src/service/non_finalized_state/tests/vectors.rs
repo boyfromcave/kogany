@@ -1770,6 +1770,13 @@ fn assert_backup_restores_chains(
 fn backup_restores_both_branches_after_reorg() {
     let _init_guard = zakura_test::init();
     for network in Network::iter() {
+        // Ycash: its test network has Heartwood at this height, and the fixture's root has no
+        // history tree below it.
+        if !network.is_mainnet()
+            && NetworkUpgrade::current(&network, Height(583999)) >= NetworkUpgrade::Heartwood
+        {
+            continue;
+        }
         let root = Arc::new(network.test_block(653599, 583999).unwrap());
         let shared = root.make_fake_child().set_work(1);
         let a = shared.make_fake_child().set_work(10);
@@ -1805,6 +1812,13 @@ fn backup_restores_both_branches_after_reorg() {
 fn backup_restores_retained_branches_after_fork_limit_pruning() {
     let _init_guard = zakura_test::init();
     for network in Network::iter() {
+        // Ycash: its test network has Heartwood at this height, and the fixture's root has no
+        // history tree below it.
+        if !network.is_mainnet()
+            && NetworkUpgrade::current(&network, Height(583999)) >= NetworkUpgrade::Heartwood
+        {
+            continue;
+        }
         let root = Arc::new(network.test_block(653599, 583999).unwrap());
         let weak = root.make_fake_child().set_work(1);
         let strong = root.make_fake_child().set_work(10);

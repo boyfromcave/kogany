@@ -240,7 +240,7 @@ impl<V: Clone> HeightMap<V> {
         let chunk = self.chunks.entry(chunk_id(height)).or_default();
         Arc::make_mut(chunk).insert(height, value)
     }
-    pub(super) fn remove(&mut self, height: &Height) -> Option<V> {
+    pub(in crate::service) fn remove(&mut self, height: &Height) -> Option<V> {
         let id = chunk_id(*height);
         let chunk = self.chunks.get_mut(&id)?;
         chunk.get(height)?;
