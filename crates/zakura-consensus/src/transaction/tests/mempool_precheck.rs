@@ -27,7 +27,8 @@ use crate::{
     error::TransactionError,
     transaction::{
         check::ycash_standard::{
-            mempool_sig_op_count, mempool_sig_op_limit, mempool_standard_checks,
+            configure_relay_policy, mempool_sig_op_count, mempool_sig_op_limit,
+            mempool_standard_checks,
         },
         Request, Verifier,
     },
@@ -39,6 +40,10 @@ const HEIGHT: Height = Height(20);
 
 /// `OP_CHECKPQSIG` inputs at 20 policy signature operations each: 4,000, and one input more.
 const INPUTS_AT_LIMIT: u32 = 200;
+
+/// The signature operations of the record outputs of `bundle-records`: two P2PKH scripts.
+#[cfg(feature = "yugen")]
+const RECORD_SIGOPS: u32 = 2;
 
 /// Counts the script checks the verifier starts: `script::Verifier` opens one span named
 /// `script` for each input.
@@ -282,4 +287,119 @@ fn a_second_fault_keeps_its_place() {
         mempool_standard_checks(&tx, &spent, &network, HEIGHT),
         Err(TransactionError::NonStandardInputs)
     );
+}
+
+/// A transaction of version 1 to 3 has no verifier: over the limit as well, it is refused for its
+/// version, as one at the limit is.
+#[tokio::test]
+async fn an_old_version_comes_before_the_sig_op_limit() {
+    for inputs in [INPUTS_AT_LIMIT, INPUTS_AT_LIMIT + 1] {
+        let (tx, _) = pq_spend(inputs, &[], output(1_000_000, &p2sh()));
+        let (inputs, outputs, lock_time) = (
+            tx.inputs().to_vec(),
+            tx.outputs().to_vec(),
+            LockTime::unlocked(),
+        );
+        let old = [
+            Transaction::V1 {
+                inputs: inputs.clone(),
+                outputs: outputs.clone(),
+                lock_time,
+            },
+            Transaction::V2 {
+                inputs: inputs.clone(),
+                outputs: outputs.clone(),
+                lock_time,
+                joinsplit_data: None,
+            },
+            Transaction::V3 {
+                inputs,
+                outputs,
+                lock_time,
+                expiry_height: Height(0),
+                joinsplit_data: None,
+            },
+        ];
+        for tx in old {
+            let version = tx.version();
+            assert_eq!(
+                verify(tx).await,
+                (Err(TransactionError::WrongVersion), 0),
+                "version {version}"
+            );
+        }
+    }
+}
+
+/// An output is judged by the node's own data carrier limit: raised, an output within it is no
+/// second fault; at the default it is, and is named first.
+#[test]
+fn the_configured_data_carrier_limit_decides_the_second_fault() {
+    let network = standard_testnet();
+    // `OP_RETURN` and a push of 100 bytes: 103 bytes, over the default of 83.
+    let mut data = vec![0x6a, 0x4c, 100];
+    data.extend([1; 100]);
+    let (tx, spent) = pq_spend(INPUTS_AT_LIMIT + 1, &[], output(0, &data));
+
+    configure_relay_policy(true, 83);
+    assert_eq!(
+        mempool_sig_op_limit(&tx, &spent, &network, HEIGHT),
+        Err(non_standard("scriptpubkey"))
+    );
+    configure_relay_policy(true, 103);
+    let raised = mempool_sig_op_limit(&tx, &spent, &network, HEIGHT);
+    configure_relay_policy(true, 83);
+    assert_eq!(raised, Err(non_standard("bad-txns-too-many-sigops")));
+}
+
+/// The outputs of a Yugen bundle's records count as the transaction's own do: `bundle-records` of
+/// the shared vectors has two, and one more signature operation than the rest leaves room for is
+/// refused.
+#[cfg(feature = "yugen")]
+#[test]
+fn the_sig_op_count_holds_the_outputs_of_a_bundles_records() {
+    use zakura_chain::serialization::ZcashDeserializeInto;
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/yugen/yv/transactions.json");
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).expect("the vectors are there")).expect("JSON");
+    let bundle = |name: &str| -> Transaction {
+        let vectors = doc["transactions"].as_array().expect("transactions");
+        let vector = vectors.iter().find(|v| v["name"] == name).expect(name);
+        hex::decode(vector["encoding"].as_str().expect("hex"))
+            .expect("hex")
+            .zcash_deserialize_into()
+            .expect("the vector parses")
+    };
+    // The bundle alone: its records' outputs only.
+    assert_eq!(mempool_sig_op_count(&bundle("bundle-plain"), &[]), 0);
+    assert_eq!(
+        mempool_sig_op_count(&bundle("bundle-records"), &[]),
+        RECORD_SIGOPS
+    );
+
+    // 199 `OP_CHECKPQSIG` inputs and outputs of its own for the rest.
+    let rest = 20 - RECORD_SIGOPS as usize;
+    for (own, ok) in [(rest, true), (rest + 1, false)] {
+        let (spend, spent) = pq_spend(199, &[], output(1_000, &vec![0xac; own]));
+        let mut tx = bundle("bundle-records");
+        let Transaction::V4 {
+            inputs, outputs, ..
+        } = &mut tx
+        else {
+            panic!("a bundle is version 4");
+        };
+        *inputs = spend.inputs().to_vec();
+        *outputs = spend.outputs().to_vec();
+        assert_eq!(
+            mempool_sig_op_limit(&tx, &spent, &regtest(), HEIGHT).is_ok(),
+            ok
+        );
+        // Without the records there is room.
+        assert_eq!(
+            mempool_sig_op_limit(&spend, &spent, &regtest(), HEIGHT),
+            Ok(())
+        );
+    }
 }

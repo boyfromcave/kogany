@@ -668,9 +668,16 @@ where
                 yugen::check(&tx, &network, req.height(), true)?;
             }
             // Ycash: the signature operation limit, before the fee rules and every script, as in
-            // ycashd's `AcceptToMemoryPool`; the mempool storage checks it again.
+            // ycashd's `AcceptToMemoryPool`; the mempool storage checks it again. Versions 1 to 3
+            // have no verifier: they go on to `WrongVersion` below, as ycashd refuses the version
+            // before it counts.
             #[cfg(feature = "ycash")]
-            if req.is_mempool() {
+            if req.is_mempool()
+                && !matches!(
+                    tx.as_ref(),
+                    Transaction::V1 { .. } | Transaction::V2 { .. } | Transaction::V3 { .. }
+                )
+            {
                 check::ycash_standard::mempool_sig_op_limit(
                     &tx,
                     &spent_outputs,

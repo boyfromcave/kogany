@@ -38,7 +38,7 @@
 //! runs them through [`standard_script_check`].
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,
 };
 
@@ -118,12 +118,25 @@ const OP_CHECKPQSIG: u8 = 0xc2;
 /// mempool was configured with `accept_non_standard = false`.
 static REGTEST_ACCEPT_NON_STANDARD: AtomicBool = AtomicBool::new(true);
 
-/// Records the mempool's `accept_non_standard` for the transaction verifier, which checks
-/// standard inputs before script verification where [`require_standard`] holds (ycashd's
-/// `fRequireStandard` is process-wide too). Called when the mempool storage is created for its
-/// network.
-pub fn configure_relay_policy(regtest_accept_non_standard: bool) {
+/// `nMaxDatacarrierBytes`: the mempool's configured `max_datacarrier_bytes`.
+static MAX_DATACARRIER_BYTES: AtomicUsize = AtomicUsize::new(MAX_OP_RETURN_RELAY);
+
+/// Records the mempool's `accept_non_standard` and `max_datacarrier_bytes` for the transaction
+/// verifier, which checks standard inputs before script verification where [`require_standard`]
+/// holds, and names a non-standard output before some of its own refusals (ycashd's
+/// `fRequireStandard` and `nMaxDatacarrierBytes` are process-wide too). Called when the mempool
+/// storage is created for its network.
+pub fn configure_relay_policy(regtest_accept_non_standard: bool, max_datacarrier_bytes: usize) {
     REGTEST_ACCEPT_NON_STANDARD.store(regtest_accept_non_standard, Ordering::Relaxed);
+    MAX_DATACARRIER_BYTES.store(max_datacarrier_bytes, Ordering::Relaxed);
+}
+
+/// The node's relay knobs, as [`configure_relay_policy`] recorded them; ycashd's defaults before.
+pub fn configured_relay_policy() -> RelayPolicy {
+    RelayPolicy {
+        max_datacarrier_bytes: MAX_DATACARRIER_BYTES.load(Ordering::Relaxed),
+        ..RelayPolicy::default()
+    }
 }
 
 /// `chainparams.RequireStandard()`: always on mainnet and testnet; on regtest only when the
@@ -230,21 +243,29 @@ pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
 
 /// `GetPQSigOpCount(tx, view)`: the policy sigops of `OP_CHECKPQSIG` in what each input
 /// executes: its scriptSig, the spent scriptPubKey and, for P2SH, the redeem script (the
-/// scriptSig's last push, when the scriptSig is push-only). `spent_outputs` is in input order.
+/// scriptSig's last push, when the scriptSig is push-only). `spent_outputs` is in input order;
+/// an input without its spent output counts its scriptSig only.
+///
+/// The one place where a new kind of post-quantum signature check adds its policy cost: the
+/// verifier's limit ([`mempool_sig_op_count`]), the mempool storage's limit (`zakurad`
+/// `ycash_policy.rs`) and the block template (`zakura-rpc` `get_block_template/ycash.rs`,
+/// `pq_sigops`) all call it. A block's consensus count is another function and holds none of it.
 pub fn pq_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) -> u32 {
     if tx.is_coinbase() {
         return 0;
     }
     let mut n: u32 = 0;
-    for (input, spent) in tx.inputs().iter().zip(spent_outputs) {
+    for (i, input) in tx.inputs().iter().enumerate() {
         let transparent::Input::PrevOut { unlock_script, .. } = input else {
             continue;
         };
         let script_sig = unlock_script.as_raw_bytes();
+        n = n.saturating_add(pq_sig_op_count_script(script_sig));
+        let Some(spent) = spent_outputs.get(i) else {
+            continue;
+        };
         let prev = spent.lock_script.as_raw_bytes();
-        n = n
-            .saturating_add(pq_sig_op_count_script(script_sig))
-            .saturating_add(pq_sig_op_count_script(prev));
+        n = n.saturating_add(pq_sig_op_count_script(prev));
         if is_pay_to_script_hash(prev) {
             if let Some(redeem) = last_push_if_push_only(script_sig) {
                 n = n.saturating_add(pq_sig_op_count_script(redeem));
@@ -842,7 +863,8 @@ pub fn mempool_standard_checks(
 /// `GetPQSigOpCount`), and as the mempool storage counts them again. `spent_outputs` is in input
 /// order, one for each input.
 ///
-/// A new kind of signature check adds its own cost here.
+/// A new kind of post-quantum signature check adds its cost in [`pq_sig_op_count`], which the
+/// storage and the block template use too.
 pub fn mempool_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) -> u32 {
     let legacy = tx.sigops();
     #[cfg(feature = "yugen")]
