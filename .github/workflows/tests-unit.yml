@@ -396,8 +396,8 @@ jobs:
     name: network-dependent acceptance tests
     needs: changes
     # kogany (2026-12-23): on workflow_dispatch only. Its one test, restart_stop_at_height, syncs a node
-    # without the `ycash` feature from Zcash's public mainnet peers. They reset this version's connections
-    # (it last passed on 2026-12-15), so the job fails on every branch and says nothing about a change.
+    # without the `ycash` feature from Zcash's public mainnet peers. Since 2026-12-15, when it last
+    # passed, those connections are closed, reset or time out, so the job fails on every branch.
     if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
