@@ -699,6 +699,7 @@ DECISION_ROWS = (
     "4b890507f",
     "crates/zakurad/src/components/sync/end_of_support.rs",
     "Cargo.lock",
+    "crates/zakura-consensus/src/checkpoint.rs",
     "519381522", "da148cf0a", "a42e3ccc8",
     "6ca556225",
     "022cdb9be",
