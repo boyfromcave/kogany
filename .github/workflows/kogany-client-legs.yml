@@ -162,7 +162,7 @@ jobs:
         with:
           name: kogany-client-leg-lightwalletd-dd
           path: kogany-client-legs
-          retention-days: 30
+          retention-days: 2
           if-no-files-found: ignore
 
   chain-viz:
@@ -249,7 +249,7 @@ jobs:
         with:
           name: kogany-client-leg-chain-viz
           path: kogany-client-legs
-          retention-days: 30
+          retention-days: 2
           if-no-files-found: ignore
 
   yolo:

@@ -49,4 +49,4 @@ jobs:
         with:
           name: code-scanning-alerts
           path: open-alerts.json
-          retention-days: 14
+          retention-days: 2
