@@ -481,6 +481,8 @@ pub struct BlockSyncBodyMetadata {
     pub blocks: Vec<(block::Height, block::Hash, Option<u32>)>,
 }
 
+// kogany: accepted for the same reason as in `Response`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// A response to a read-only
 /// [`ReadStateService`](crate::service::ReadStateService)'s [`ReadRequest`].
