@@ -204,43 +204,42 @@ dependent-version = "fix"
 
 # Ycash: the zakura-core/common crates come from the Ycash developers' fork,
 # boyfromcave/zakura-common-ycash (Yellowback plan K-2, section 4.2 rule 8).
-# Every crate of the published 5.0.0-rc.4 closure is patched, all to one exact
+# Every crate of the published 5.4.0 closure is patched, all to one exact
 # rev: a git crate's in-repository dependencies resolve inside that repository,
 # so patching only some of them would put two copies of the rest in the graph.
 # At the fork's -legacy base each patched crate packages file for file to the
 # crates.io tarball this lock pinned before (fork scripts/verify_crates_io.py).
 [patch.crates-io]
-zakura-address          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-bellman          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-bls12-381        = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-equihash         = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-halo2-gadgets    = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-halo2-poseidon   = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-halo2-proofs     = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-jubjub           = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-note-encryption  = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-orchard          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-orchard-legacy   = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-pairing          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-pasta-curves     = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-primitives       = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-protocol         = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-reddsa           = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-redjubjub        = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-sapling-crypto   = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-sensei           = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-sensei-artifacts = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-sensei-macros    = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-sensei-shared    = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-sinsemilla       = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-transparent      = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
-zakura-zcash-script     = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "b4ab34e0d23b53bd7f695081c66e5883bf8cf92d" }
+zakura-address          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-bellman          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-bls12-381        = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-equihash         = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-halo2-gadgets    = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-halo2-poseidon   = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-halo2-proofs     = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-jubjub           = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-note-encryption  = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-orchard          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-orchard-legacy   = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-pairing          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-pasta-curves     = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-primitives       = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-protocol         = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-reddsa           = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-redjubjub        = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-sapling-crypto   = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-sensei           = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-sensei-artifacts = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-sensei-macros    = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-sensei-shared    = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-sinsemilla       = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-transparent      = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
+zakura-zcash-script     = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "e390b0ca80cbfc4e7da195cdd60a23b18dff34f8" }
 
-# udon 0.2.0 and bento 0.1.0 were published from earlier commits than the
-# fork base, which changed them without a version bump; keep the crates.io
-# packages so they stay byte-identical to what upstream Zakura builds.
+# udon and bento keep the crates.io packages, so they stay byte-identical to what
+# upstream Zakura builds.
 [patch."https://github.com/boyfromcave/zakura-common-ycash"]
-zakura-udon         = { version = "=0.2.0" }
+zakura-udon         = { version = "=0.3.0" }
 zakura-bento        = { version = "=0.1.0" }
 zakura-bento-core   = { version = "=0.1.0" }
 zakura-bento-macros = { version = "=0.1.0" }
