@@ -752,11 +752,6 @@ impl AddressBook {
                 .filter(|meta_addr| !scores.is_scored(meta_addr.addr.ip()))
                 .collect()
         });
-        #[cfg(feature = "ycash")]
-        let unscored = unscored.into_iter().filter(|meta_addr| {
-            !crate::ycash::is_local(meta_addr.addr.ip())
-                || self.misbehavior.peer_score(meta_addr.addr) == 0
-        });
         let mut peers: Vec<MetaAddr> = unscored
             .into_iter()
             .filter_map(|meta_addr| meta_addr.sanitize(&self.network))
