@@ -76,6 +76,8 @@ zakura-chain ycash+yugen vault_boundary::history_tree_resets_at_the_vault_activa
 zakura-chain ycash+yugen vault_sighash::vault_vector_sighashes_replay_under_the_vault_branch_id
 zakura-chain ycash+yugen yugen_vectors::yugen_blocks_replay_byte_for_byte
 zakura-chain ycash+yugen yugen_vectors::yugen_transactions_replay_byte_for_byte
+zakura-chain ycash+yugen zakura_chain::block::tests::sync_guard::sync_guard_the_limit_covers_only_what_precedes_the_trailing_bytes
+zakura-chain ycash+yugen zakura_chain::block::tests::sync_guard::sync_guard_the_measured_size_counts_the_sidecar
 zakura-chain ycash+yugen zakura_chain::block::tests::vectors::ycash_time_check_bound_is_four_hours
 zakura-chain ycash+yugen zakura_chain::block::yugen::relay_proofs_tests::relay_proofs_round_trip_and_refusals
 zakura-chain ycash+yugen zakura_chain::parameters::checkpoint::list::ycash_tests::ycash_mainnet_list_carries_the_pins

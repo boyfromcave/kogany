@@ -79,3 +79,13 @@ fn sync_guard_the_limit_covers_only_what_precedes_the_trailing_bytes() {
         }
     }
 }
+
+/// `4b890507f`: every memory budget measures a block with this function.
+#[test]
+fn sync_guard_the_measured_size_counts_the_sidecar() {
+    let mut block = block();
+    let without = block.attributed_memory_size_bytes();
+    block.yugen_proofs = sidecar(2_000_000);
+    let with = block.attributed_memory_size_bytes();
+    assert!(with - without >= 2_000_000, "{without} against {with}");
+}

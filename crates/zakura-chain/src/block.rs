@@ -199,7 +199,7 @@ impl BlockRef {
     /// Rust-visible object-graph payload.
     ///
     /// This includes the inline [`Block`], the [`Header`] pointee, the transaction
-    /// vector's capacity, each [`Transaction`] pointee, and all nested heap
+    /// vector's capacity, each [`Transaction`] pointee, the proof sidecar, and all nested heap
     /// allocation capacities. Shared `Arc` pointees are charged in full per
     /// logical block/reference, so this is not a unique-allocation or exact RSS
     /// measurement.
@@ -218,7 +218,8 @@ impl BlockRef {
             .fold(
                 inline_size_bytes::<Block>()
                     .saturating_add(inline_size_bytes::<Header>())
-                    .saturating_add(vec_capacity_bytes(&self.0.transactions)),
+                    .saturating_add(vec_capacity_bytes(&self.0.transactions))
+                    .saturating_add(self.0.yugen_proofs.attributed_memory_size_bytes()),
                 u64::saturating_add,
             )
     }
