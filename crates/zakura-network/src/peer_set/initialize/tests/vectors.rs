@@ -1637,7 +1637,7 @@ fn peer_addr(addr: &str) -> PeerSocketAddr {
 fn misbehavior_reports_at_the_ban_threshold_flush_at_once() {
     let peer_addr: PeerSocketAddr = "1.0.0.1:8833".parse().unwrap();
     let banned_addr: PeerSocketAddr = "1.0.0.2:8833".parse().unwrap();
-    let reporter = MisbehaviorReporter::new(BannedIps::default(), Default::default());
+    let reporter = crate::MisbehaviorReporter::new(crate::BannedIps::default(), Default::default());
 
     for (addr, score) in [
         (peer_addr, 40),

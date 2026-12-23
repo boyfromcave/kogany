@@ -61,7 +61,7 @@ async fn block_messages_read_and_write_the_sidecar_as_ycashd() {
         let Some(Message::Block(block)) = codec.decode(&mut bytes).expect("decodes") else {
             panic!("{name}: a block message");
         };
-        let sidecar_entries = block.yugen_proofs.entries.len();
+        let sidecar_entries = block.yugen_proofs().entries.len();
         match name.as_str() {
             "block-leaves-and-bundles" => assert_eq!(sidecar_entries, 2),
             _ => assert_eq!(sidecar_entries, 0, "{name}"),
@@ -85,11 +85,9 @@ async fn a_w3_sized_block_message_fits_the_ycash_limit() {
     let _init_guard = zakura_test::init();
     let (_, body) = vector_blocks().remove(2);
     let mut codec = full_codec();
-    let Some(Message::Block(block)) = codec.decode(&mut frame(&body)).expect("decodes") else {
-        panic!("a block message");
-    };
+    let block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
     // A sidecar that takes the message past upstream's 2 MiB, inside ycashd's 4.25 MiB.
-    let mut big = (*block).clone();
+    let mut big = block.clone();
     big.yugen_proofs = YugenSidecar {
         entries: vec![YugenProofEntry {
             txid: block.transactions[1].hash(),
@@ -100,7 +98,7 @@ async fn a_w3_sized_block_message_fits_the_ycash_limit() {
     assert!(size > 2 * 1024 * 1024 && size < MAX_YCASH_PROTOCOL_MESSAGE_LEN);
     let mut out = BytesMut::new();
     codec
-        .encode(Message::Block(Arc::new(big.clone())), &mut out)
+        .encode(Message::Block(Arc::new(big.clone()).into()), &mut out)
         .expect("a W3-sized block encodes");
     let Some(Message::Block(back)) = codec.decode(&mut out).expect("decodes") else {
         panic!("a block message");
@@ -136,9 +134,7 @@ async fn tx_messages_carry_a_bundles_proofs_as_ycashd() {
         .find(|(name, _)| name == "block-leaves-and-bundles")
         .expect("the vector with bundles");
     let mut codec = full_codec();
-    let Some(Message::Block(block)) = codec.decode(&mut frame(&body)).expect("decodes") else {
-        panic!("a block message");
-    };
+    let block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
     let bundle = block
         .transactions
         .iter()
