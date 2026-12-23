@@ -59,6 +59,7 @@ use zakura_chain::{
     transaction::Transaction,
     transparent::{self, PqKeyId},
 };
+use zakura_script::Sigops;
 use zcash_script::{
     interpreter,
     script::{self, Evaluable as _},
@@ -834,6 +835,47 @@ pub fn mempool_standard_checks(
         return Err(TransactionError::NonStandardInputs);
     }
     Ok(())
+}
+
+/// The policy signature operations of a non-coinbase mempool transaction, as ycashd's
+/// `AcceptToMemoryPool` sums them (`GetLegacySigOpCount`, `GetP2SHSigOpCount` and
+/// `GetPQSigOpCount`), and as the mempool storage counts them again. `spent_outputs` is in input
+/// order, one for each input.
+///
+/// A new kind of signature check adds its own cost here.
+pub fn mempool_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) -> u32 {
+    let legacy = tx.sigops();
+    #[cfg(feature = "yugen")]
+    let legacy = legacy.saturating_add(crate::transaction::yugen::record_output_sigops(tx));
+    legacy
+        .saturating_add(zakura_script::p2sh_sigop_count(tx, spent_outputs))
+        .saturating_add(pq_sig_op_count(tx, spent_outputs))
+}
+
+/// ycashd's `bad-txns-too-many-sigops` for a mempool transaction, before any of its scripts
+/// runs: more than [`MAX_STANDARD_TX_SIGOPS`] by [`mempool_sig_op_count`], whether or not
+/// [`require_standard`] holds. The mempool storage keeps its own check of the same limit.
+///
+/// Call it where `AcceptToMemoryPool` does: after the input standardness rules
+/// ([`mempool_standard_checks`]) and before the fee rules. ycashd has checked the outputs by
+/// then too (`IsStandardTx`), and here the storage does so later, so a transaction with both
+/// faults is refused for its outputs, as there.
+pub fn mempool_sig_op_limit(
+    tx: &Transaction,
+    spent_outputs: &[transparent::Output],
+    network: &Network,
+    height: Height,
+) -> Result<(), crate::error::TransactionError> {
+    if mempool_sig_op_count(tx, spent_outputs) <= MAX_STANDARD_TX_SIGOPS {
+        return Ok(());
+    }
+    Err(
+        crate::transaction::vault_mempool::non_standard_first(network, tx, height).unwrap_or_else(
+            || crate::error::TransactionError::NonStandardTransaction {
+                reason: "bad-txns-too-many-sigops".to_owned(),
+            },
+        ),
+    )
 }
 
 // ---- STANDARD_SCRIPT_VERIFY_FLAGS -------------------------------------------------------------

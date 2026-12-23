@@ -63,6 +63,9 @@ mod bip68;
 #[cfg(feature = "ycash")]
 mod mixed_shapes;
 
+#[cfg(feature = "ycash")]
+mod mempool_precheck;
+
 /// Returns the timeout duration for tests, extended when running under coverage
 /// instrumentation to account for the performance overhead.
 fn test_timeout() -> std::time::Duration {

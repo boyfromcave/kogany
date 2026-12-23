@@ -667,6 +667,17 @@ where
             if mempool_transaction.is_some() {
                 yugen::check(&tx, &network, req.height(), true)?;
             }
+            // Ycash: the signature operation limit, before the fee rules and every script, as in
+            // ycashd's `AcceptToMemoryPool`; the mempool storage checks it again.
+            #[cfg(feature = "ycash")]
+            if req.is_mempool() {
+                check::ycash_standard::mempool_sig_op_limit(
+                    &tx,
+                    &spent_outputs,
+                    &network,
+                    req.height(),
+                )?;
+            }
             if let Some(unmined_tx) = mempool_transaction.as_ref() {
                 // Apply ZIP-317 policy before expensive cryptographic verification.
                 // VerifiedUnminedTx::new() repeats this check to preserve its constructor

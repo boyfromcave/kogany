@@ -712,6 +712,9 @@ const STORAGE_CACHED_CONSENSUS: &str =
 /// The prefix `TransactionError::YugenRejected` renders before ycashd's reason.
 const YUGEN_RULE_VIOLATION: &str = "yugen rule violation: ";
 
+/// The prefix `TransactionError::NonStandardTransaction` renders before ycashd's reason.
+const NON_STANDARD_TRANSACTION: &str = "mempool transaction is non-standard: ";
+
 /// A storage text without a row (beta4, REPORT item 7): a cached consensus failure says that the
 /// transaction is invalid, as the downloader's first answer did, instead of upstream's "will be
 /// rejected ... until the next chain tip block", which read as an invitation to retry; every other
@@ -725,6 +728,14 @@ fn unmapped_storage_text(text: String) -> CxxReject {
         .filter(|reason| !reason.is_empty())
     {
         return CxxReject::invalid(reason.to_owned());
+    }
+    // A cached policy refusal of the verifier likewise.
+    if let Some(reason) = text
+        .strip_prefix(STORAGE_CACHED_CONSENSUS)
+        .and_then(|rest| rest.strip_prefix(NON_STANDARD_TRANSACTION))
+        .filter(|reason| !reason.is_empty())
+    {
+        return CxxReject::reject(REJECT_NONSTANDARD, reason.to_owned());
     }
     match text.strip_prefix(STORAGE_CACHED_CONSENSUS) {
         Some(rest) => CxxReject::Unmapped(format!(
