@@ -788,8 +788,7 @@ fn disconnected_inbound_endpoint_is_not_dialed_or_cached() {
 }
 
 /// Ycash (S5): a local peer that reaches the ban threshold is not banned (ycashd's
-/// `src/main.cpp:9508`): it stays in the book, and its score starts again, as ycashd's does
-/// with the next connection.
+/// `src/main.cpp:9508`): its IP stays dialable and its score stays.
 #[cfg(feature = "ycash")]
 #[test]
 fn misbehaving_local_peer_is_not_banned() {
@@ -800,21 +799,61 @@ fn misbehaving_local_peer_is_not_banned() {
         AddressBook::new("0.0.0.0:0".parse().unwrap(), &Mainnet, 2, Span::current());
     address_book.update(MetaAddr::new_reconnect(local_addr));
     address_book.update(MetaAddr::new_responded(local_addr, None));
-    let reporter = address_book.misbehavior_reporter();
-    reporter.report(local_addr, MAX_PEER_MISBEHAVIOR_SCORE - 1);
-    assert_eq!(
-        reporter.score(local_addr.ip()),
-        MAX_PEER_MISBEHAVIOR_SCORE - 1
+    report_misbehavior(
+        &mut address_book,
+        local_addr,
+        crate::constants::MAX_PEER_MISBEHAVIOR_SCORE,
     );
-    reporter.report(local_addr, 1);
-    address_book.update(MetaAddr::new_initial_peer(local_addr));
 
     assert!(!address_book.bans().contains(local_addr.ip()));
     assert!(address_book.get(local_addr).is_some());
-    assert_eq!(reporter.score(local_addr.ip()), 0);
+    assert_eq!(
+        crate::AddressBookPeers::misbehavior_score(&address_book, local_addr),
+        crate::constants::MAX_PEER_MISBEHAVIOR_SCORE
+    );
     assert!(crate::ycash::is_local("0.1.2.3".parse().unwrap()));
     assert!(crate::ycash::is_local("::1".parse().unwrap()));
     assert!(!crate::ycash::is_local("1.0.0.1".parse().unwrap()));
+}
+
+/// Ycash: a new connection of a local peer whose score is at the ban threshold is closed at the
+/// book's next update of its address; another local peer keeps its connection.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn a_local_peer_over_the_threshold_is_disconnected_again() {
+    let registry = crate::peer_registry::PeerRegistry::default();
+    let mut address_book =
+        AddressBook::new("0.0.0.0:0".parse().unwrap(), &Mainnet, 2, Span::current())
+            .with_peer_registry(registry.clone());
+    let bad: crate::PeerSocketAddr = "127.0.0.1:18233".parse().unwrap();
+    let good: crate::PeerSocketAddr = "127.0.0.1:18234".parse().unwrap();
+    report_misbehavior(&mut address_book, bad, MAX_PEER_MISBEHAVIOR_SCORE);
+
+    for addr in [bad, good] {
+        let (guard, updater) = registry.register_legacy(crate::ConnectedPeer {
+            addr,
+            user_agent: "/peer/".into(),
+            version: crate::protocol::external::types::Version(270_013),
+            start_height: zakura_chain::block::Height(0),
+            is_inbound: false,
+            rtt: None,
+            ping_sent_at: None,
+        });
+        let connection = tokio::spawn(async move {
+            let _guard = guard;
+            std::future::pending::<()>().await
+        });
+        updater.attach_connection_task(connection.abort_handle());
+        address_book.update(MetaAddr::new_initial_peer(addr));
+    }
+    tokio::task::yield_now().await;
+    tokio::task::yield_now().await;
+    let connected: Vec<_> = registry
+        .connected_peers()
+        .into_iter()
+        .map(|peer| peer.addr)
+        .collect();
+    assert_eq!(connected, [good]);
 }
 
 /// A peer whose long-lived outbound connection ended is the next reconnection candidate

@@ -20,8 +20,9 @@ pub trait AddressBookPeers {
         None
     }
 
-    /// Ycash: the misbehavior score of `ip` (`getpeerinfo`'s `banscore`).
-    fn misbehavior_score(&self, _ip: std::net::IpAddr) -> u32 {
+    /// Ycash: the misbehavior score of `peer` (`getpeerinfo`'s `banscore`).
+    #[cfg(feature = "ycash")]
+    fn misbehavior_score(&self, _peer: PeerSocketAddr) -> u32 {
         0
     }
 

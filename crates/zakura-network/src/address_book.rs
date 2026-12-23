@@ -752,6 +752,11 @@ impl AddressBook {
                 .filter(|meta_addr| !scores.is_scored(meta_addr.addr.ip()))
                 .collect()
         });
+        #[cfg(feature = "ycash")]
+        let unscored = unscored.into_iter().filter(|meta_addr| {
+            !crate::ycash::is_local(meta_addr.addr.ip())
+                || self.misbehavior.peer_score(meta_addr.addr) == 0
+        });
         let mut peers: Vec<MetaAddr> = unscored
             .into_iter()
             .filter_map(|meta_addr| meta_addr.sanitize(&self.network))
@@ -999,6 +1004,9 @@ impl AddressBook {
         );
 
         if let Some(updated) = updated {
+            #[cfg(feature = "ycash")]
+            self.misbehavior.recheck_local_peer(updated.addr);
+
             // Ignore invalid outbound addresses.
             // (Inbound connections can be monitored via Zebra's metrics.)
             if !updated.address_is_valid_for_outbound(&self.network) {
@@ -1448,8 +1456,9 @@ impl AddressBookPeers for AddressBook {
             .map(PeerRegistry::connected_peers)
     }
 
-    fn misbehavior_score(&self, ip: IpAddr) -> u32 {
-        self.misbehavior.score(ip)
+    #[cfg(feature = "ycash")]
+    fn misbehavior_score(&self, peer: PeerSocketAddr) -> u32 {
+        self.misbehavior.peer_score(peer)
     }
 
     fn try_peer_now(&mut self, peer: PeerSocketAddr) -> bool {
@@ -1513,10 +1522,11 @@ impl AddressBookPeers for Arc<Mutex<AddressBook>> {
             .add_peer(peer)
     }
 
-    fn misbehavior_score(&self, ip: IpAddr) -> u32 {
+    #[cfg(feature = "ycash")]
+    fn misbehavior_score(&self, peer: PeerSocketAddr) -> u32 {
         self.lock()
             .expect("panic in a previous thread that was holding the mutex")
-            .misbehavior_score(ip)
+            .misbehavior_score(peer)
     }
 
     fn disconnect_peer(&mut self, peer: PeerSocketAddr) -> bool {

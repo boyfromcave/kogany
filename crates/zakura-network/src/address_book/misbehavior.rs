@@ -6,6 +6,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[cfg(feature = "ycash")]
+use crate::protocol::external::canonical_peer_addr;
 use crate::{
     config::UnconditionalPeers, constants, protocol::external::canonical_ip, BannedIps,
     PeerSocketAddr,
@@ -36,7 +38,11 @@ pub struct MisbehaviorReporter {
     /// Peers that are never scored or banned.
     unconditional_peers: UnconditionalPeers,
 
-    /// kogany: closes the connection of a local peer, which is never banned.
+    /// kogany: the scores of local peers, which are never banned.
+    #[cfg(feature = "ycash")]
+    local_scores: Arc<Mutex<LocalScores>>,
+
+    /// kogany: closes the connection of a local peer.
     #[cfg(feature = "ycash")]
     peer_registry: Option<crate::peer_registry::PeerRegistry>,
 }
@@ -49,6 +55,8 @@ impl MisbehaviorReporter {
             scores: Default::default(),
             bans,
             unconditional_peers,
+            #[cfg(feature = "ycash")]
+            local_scores: Default::default(),
             #[cfg(feature = "ycash")]
             peer_registry: None,
         }
@@ -94,12 +102,16 @@ impl MisbehaviorReporter {
             .expect("score table lock should not be poisoned")
             .add(ip, score_increment);
 
+        #[cfg(feature = "ycash")]
+        if crate::ycash::is_local(ip) {
+            self.report_local_peer(addr, score_increment);
+            return;
+        }
+
         // Ycash (S5): ycashd's line for the same event (`src/main.cpp:2720` `Misbehaving`), which
-        // the shared regtest scripts read from the log; and its refusal to ban a local peer
-        // (`src/main.cpp:9508`, `CNetAddr::IsLocal`), which it still disconnects (`:9507`).
+        // the shared regtest scripts read from the log.
         #[cfg(feature = "ycash")]
         let reached_ban_threshold = {
-            let addr = crate::protocol::external::canonical_peer_addr(*addr);
             let (previous, reached) = {
                 let mut scores = self
                     .scores
@@ -109,21 +121,9 @@ impl MisbehaviorReporter {
             };
             // Late reports on an IP that is banned already are no new event.
             if reached && !self.bans.contains(ip) {
-                tracing::info!(
-                    "Misbehaving: {} ({} -> {}) BAN THRESHOLD EXCEEDED",
-                    addr,
-                    previous,
-                    previous.saturating_add(score_increment),
-                );
+                log_ban_threshold(addr, previous, previous.saturating_add(score_increment));
             }
-            let local = crate::ycash::is_local(ip);
-            if reached && local {
-                tracing::info!("Warning: not banning local peer {}!", addr);
-                if let Some(registry) = self.peer_registry.as_ref() {
-                    registry.disconnect(addr);
-                }
-            }
-            reached && !local
+            reached
         };
 
         // The ban list is the record of a banned IP from now on.
@@ -134,6 +134,54 @@ impl MisbehaviorReporter {
                 "banned the IP address of a misbehaving peer"
             );
         }
+    }
+
+    /// Ycash: ycashd disconnects a local peer at the ban threshold and does not ban it
+    /// (`src/main.cpp:9507-9508`, `CNetAddr::IsLocal`). Its score is its address's own, since the
+    /// nodes of one host share an IP address, and is kept.
+    #[cfg(feature = "ycash")]
+    fn report_local_peer(&self, addr: PeerSocketAddr, score_increment: u32) {
+        let previous = self
+            .local_scores
+            .lock()
+            .expect("local score lock should not be poisoned")
+            .add(addr, score_increment);
+        self.disconnect_local_peer(addr, previous, previous.saturating_add(score_increment));
+    }
+
+    /// Ycash: closes a new connection of a local peer whose score is at the ban threshold.
+    #[cfg(feature = "ycash")]
+    pub(crate) fn recheck_local_peer(&self, addr: PeerSocketAddr) {
+        if crate::ycash::is_local(addr.ip()) {
+            let score = self.peer_score(addr);
+            self.disconnect_local_peer(addr, score, score);
+        }
+    }
+
+    #[cfg(feature = "ycash")]
+    fn disconnect_local_peer(&self, addr: PeerSocketAddr, previous: u32, score: u32) {
+        if score < constants::MAX_PEER_MISBEHAVIOR_SCORE {
+            return;
+        }
+        let addr = canonical_peer_addr(addr);
+        log_ban_threshold(addr, previous, score);
+        tracing::info!("Warning: not banning local peer {}!", addr);
+        if let Some(registry) = self.peer_registry.as_ref() {
+            registry.disconnect(addr);
+        }
+    }
+
+    /// Ycash: the misbehavior score of the peer at `addr`: a local peer's own, or its IP's.
+    #[cfg(feature = "ycash")]
+    pub fn peer_score(&self, addr: PeerSocketAddr) -> u32 {
+        if crate::ycash::is_local(addr.ip()) {
+            return self
+                .local_scores
+                .lock()
+                .expect("local score lock should not be poisoned")
+                .get(addr);
+        }
+        self.score(addr.ip())
     }
 
     /// Returns the misbehavior score of `ip`, or zero if it has none.
@@ -180,6 +228,40 @@ impl Scores<'_> {
     /// Returns whether `ip` has a misbehavior score.
     pub(crate) fn is_scored(&self, ip: IpAddr) -> bool {
         self.table.get(canonical_ip(ip)) != 0
+    }
+}
+
+#[cfg(feature = "ycash")]
+fn log_ban_threshold(addr: PeerSocketAddr, previous: u32, score: u32) {
+    tracing::info!(
+        "Misbehaving: {} ({} -> {}) BAN THRESHOLD EXCEEDED",
+        canonical_peer_addr(addr),
+        previous,
+        score,
+    );
+}
+
+/// Ycash: a bounded table of the scores of local peers, by address and port. It forgets the
+/// address that was scored first when it is full.
+#[cfg(feature = "ycash")]
+#[derive(Debug, Default)]
+struct LocalScores(indexmap::IndexMap<PeerSocketAddr, u32>);
+
+#[cfg(feature = "ycash")]
+impl LocalScores {
+    /// Adds `score_increment` to the score of `addr`, and returns the score before it.
+    fn add(&mut self, addr: PeerSocketAddr, score_increment: u32) -> u32 {
+        let score = self.0.entry(canonical_peer_addr(addr)).or_insert(0);
+        let previous = *score;
+        *score = previous.saturating_add(score_increment);
+        if self.0.len() > constants::MAX_BANNED_IPS {
+            self.0.shift_remove_index(0);
+        }
+        previous
+    }
+
+    fn get(&self, addr: PeerSocketAddr) -> u32 {
+        self.0.get(&canonical_peer_addr(addr)).copied().unwrap_or(0)
     }
 }
 
@@ -380,5 +462,28 @@ mod tests {
         assert_eq!(table.insertion_order.len(), constants::MAX_BANNED_IPS);
         assert_eq!(table.get(ip(0)), 0, "the first scored IP is forgotten");
         assert_eq!(table.get(ip(constants::MAX_BANNED_IPS)), 1);
+    }
+
+    /// Ycash: the nodes of one host share an IP address and no score, and a local peer keeps its
+    /// score at the threshold.
+    #[cfg(feature = "ycash")]
+    #[test]
+    fn local_peers_have_their_own_scores() {
+        let reporter = reporter();
+        let first = peer_addr([127, 0, 0, 1], 18344);
+        let second = peer_addr([127, 0, 0, 1], 18345);
+
+        reporter.report(first, 60);
+        reporter.report(second, 60);
+        assert_eq!(reporter.peer_score(first), 60);
+        assert_eq!(reporter.peer_score(second), 60);
+
+        reporter.report(first, 60);
+        assert_eq!(reporter.peer_score(first), 120);
+        assert_eq!(reporter.peer_score(second), 60);
+        assert!(!reporter.is_banned(first.ip()));
+
+        let mapped = SocketAddr::new(Ipv4Addr::LOCALHOST.to_ipv6_mapped().into(), 18345);
+        assert_eq!(reporter.peer_score(mapped.into()), 60);
     }
 }
