@@ -47,6 +47,9 @@ use crate::{
     RollbackFinalizedStateOptions, SemanticallyVerifiedBlock,
 };
 
+#[cfg(feature = "ycash")]
+mod sync_guard;
+
 /// One recorded block.
 struct FixtureBlock {
     height: Height,

@@ -525,10 +525,18 @@ zakura-state ycash+yugen zakura_state::service::check::tests::vault::vault_netwo
 zakura-state ycash+yugen zakura_state::service::check::tests::vectors::header_wrong_in_target_and_time_reports_the_ycashd_reason
 zakura-state ycash+yugen zakura_state::service::finalized_state::disk_format::chain::tests::ycash_upstream_block_info_row_is_still_60_bytes
 zakura-state yugen zakura_state::service::finalized_state::disk_format::upgrade::yugen_free_movement::tests::the_upgrade_refuses_a_database_with_a_yugen_tip
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::commit::sync_guard_yugen_a_commit_refuses_a_deposit_of_a_coin_the_fork_spent
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::commit::sync_guard_yugen_a_commit_refuses_a_deposit_the_transparent_pool_cannot_pay
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::commit::sync_guard_yugen_a_commit_refuses_a_deposit_with_a_wrong_signature
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::commit::sync_guard_yugen_a_commit_refuses_a_record_output_the_bundle_did_not_create
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::commit::sync_guard_yugen_a_validated_block_is_never_written_without_a_refused_transfer
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::commit::sync_guard_yugen_address_answers_count_deposits_and_record_outputs
+zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::sync_guard_no_checkpoint_reaches_the_yugen_height
 zakura-state ycash+yugen zakura_state::service::finalized_state::tests::sync_guard::sync_guard_the_sprout_tree_grows_with_every_joinsplit
 zakura-state ycash+yugen zakura_state::service::finalized_state::tests::sync_guard::sync_guard_the_state_format_and_its_steps
 zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::sync_guard_yugen_a_deposit_is_finalized_through_the_contextual_path
 zakura-state yugen zakura_state::service::finalized_state::tests::transparent::applied_bundle_coins_in_finalized_balance_pass
+zakura-state yugen zakura_state::service::finalized_state::zakura_db::block::tests::sync_guard::sync_guard_yugen_the_memory_budgets_count_the_sidecar
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::transparent_pools::tests::a_block_above_an_unknown_parent_stays_unknown
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::transparent_pools::tests::a_database_in_the_previous_format_is_upgraded_at_startup
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::transparent_pools::tests::finalized_rows_equal_the_oracle_and_survive_restart
@@ -545,6 +553,9 @@ zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vaul
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vault::tests::overlay_memory_at_the_reorg_window
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vault::tests::pruned_reorg_at_the_retention_edge_equals_archive_and_ycash6
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vault::tests::rollback_refuses_past_vault
+zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vault::tests::sync_guard::sync_guard_a_commit_refuses_a_block_yed_judges_invalid
+zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vault::tests::sync_guard::sync_guard_a_commit_refuses_a_vault_act_with_a_wrong_signature
+zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::vault::tests::sync_guard::sync_guard_a_commit_refuses_an_unsatisfied_relative_lock
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::yed::tests::apply_undo_identity_over_sequences
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::yed::tests::cannot_evaluate_is_a_failure_not_a_skip
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::yed::tests::config_maps_to_params_as_params_from_args
@@ -588,6 +599,7 @@ zakura-state yugen zakura_state::service::non_finalized_state::chain::yugen::tes
 zakura-state yugen zakura_state::service::non_finalized_state::chain::yugen::tests::the_sweep_after_a_block_reads_the_state_after_it
 zakura-state yugen zakura_state::service::non_finalized_state::chain::yugen::tests::the_template_tail_withholds_skipped_fees_and_leaves_refused_transactions_out
 zakura-state yugen zakura_state::service::non_finalized_state::chain::yugen::tests::the_template_trial_sees_the_inputs_of_plain_transactions
+zakura-state ycash+yugen zakura_state::service::non_finalized_state::proposal_results::tests::sync_guard_a_commit_never_reuses_a_proposals_result
 zakura-state ycash+yugen zakura_state::service::non_finalized_state::tests::vectors::backup_restore_keeps_each_block_yugen_proof_sidecar
 zakura-state ycash+yugen zakura_state::service::non_finalized_state::tests::vectors::off_chain_blocks_are_found_by_hash
 zakura-state ycash+yugen zakura_state::service::non_finalized_state::tests::vectors::receipt_fallback_and_backup_restore_ignore_replay_order
