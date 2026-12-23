@@ -18,6 +18,8 @@ fn with_expiry(mut tx: VerifiedUnminedTx, height: Height) -> VerifiedUnminedTx {
 }
 
 #[test]
+// kogany: ycashd removes a transaction one block after its expiry height.
+#[cfg(not(feature = "ycash"))]
 fn expiry_tracks_boundaries_removal_and_clear() {
     let mut factory = TxFactory::new();
     let mut storage = Storage::new(&Config::default());
@@ -52,6 +54,8 @@ fn expiry_tracks_boundaries_removal_and_clear() {
 }
 
 #[test]
+// kogany: ycashd removes a transaction one block after its expiry height.
+#[cfg(not(feature = "ycash"))]
 fn expiry_removes_later_expiring_descendants_from_the_index() {
     let mut factory = TxFactory::new();
     let mut storage = Storage::new(&Config::default());
@@ -77,6 +81,8 @@ fn expiry_removes_later_expiring_descendants_from_the_index() {
 }
 
 #[test]
+// kogany: ycashd removes a transaction one block after its expiry height.
+#[cfg(not(feature = "ycash"))]
 fn expiry_removes_overlapping_roots_and_reports_each_transaction_once() {
     let mut factory = TxFactory::new();
     let mut storage = Storage::new(&Config::default());
