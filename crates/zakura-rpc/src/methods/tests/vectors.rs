@@ -2435,6 +2435,14 @@ async fn rpc_get_block_header_missing_block_is_not_found() {
             .respond_error(Box::new(zakura_state::BlockHeaderNotFound {
                 hash_or_height,
             }));
+        // kogany: a hash is then looked up off the best chain.
+        #[cfg(feature = "ycash")]
+        if hash_or_height.hash().is_some() {
+            read_state
+                .expect_request(ReadRequest::OffChainBlock(hash))
+                .await
+                .respond(ReadResponse::OffChainBlock(None));
+        }
 
         let header_response = header_future
             .await
@@ -2592,6 +2600,12 @@ async fn rpc_get_block_state_failure_is_misc_error() {
             .respond_error(Box::new(zakura_state::BlockHeaderNotFound {
                 hash_or_height: hash.into(),
             }));
+        // kogany: a hash is then looked up off the best chain.
+        #[cfg(feature = "ycash")]
+        read_state
+            .expect_request(ReadRequest::OffChainBlock(hash))
+            .await
+            .respond(ReadResponse::OffChainBlock(None));
 
         let block_response = block_future
             .await
@@ -4313,7 +4327,7 @@ async fn long_poll_from_old_tip_does_not_wait_for_mempool() {
     let _init_guard = zakura_test::init();
     let old_tip = Hash([1; 32]);
     let new_tip = Hash([2; 32]);
-    let old_height = NetworkUpgrade::Nu5.activation_height(&Mainnet).unwrap();
+    let old_height = template_tip_height(&Mainnet);
     let new_height = old_height.next().unwrap();
 
     let (tip, tip_sender) = MockChainTip::new();
@@ -4432,7 +4446,7 @@ async fn template_trace_records_the_tip_to_template_path() {
     let _init_guard = zakura_test::init();
     let old_tip = Hash([1; 32]);
     let new_tip = Hash([2; 32]);
-    let old_height = NetworkUpgrade::Nu5.activation_height(&Mainnet).unwrap();
+    let old_height = template_tip_height(&Mainnet);
     let new_height = old_height.next().unwrap();
 
     let (tip, tip_sender) = MockChainTip::new();

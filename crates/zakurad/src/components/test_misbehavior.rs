@@ -7,13 +7,17 @@ pub(crate) fn reporter() -> zn::MisbehaviorReporter {
     zn::MisbehaviorReporter::new(zn::BannedIps::default(), zn::UnconditionalPeers::default())
 }
 
-/// Returns the total misbehavior score reported for `addr`'s IP address.
+/// Returns the total misbehavior score reported for `addr`'s IP address, on Ycash a local peer's
+/// own score.
 ///
 /// A ban clears an IP's score, so a banned IP reports the ban threshold.
 pub(crate) fn reported_score(reporter: &zn::MisbehaviorReporter, addr: PeerSocketAddr) -> u32 {
     if reporter.is_banned(addr.ip()) {
         zn::constants::MAX_PEER_MISBEHAVIOR_SCORE
     } else {
+        #[cfg(feature = "ycash")]
+        return reporter.peer_score(addr);
+        #[cfg(not(feature = "ycash"))]
         reporter.score(addr.ip())
     }
 }

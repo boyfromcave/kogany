@@ -951,7 +951,7 @@ async fn unconditional_peers_are_never_penalized() {
         let peer = address.parse().unwrap();
         for (error, expected) in [
             (
-                TransactionError::Script(zakura_script::Error::ScriptInvalid),
+                TransactionError::SaplingVerificationFailed,
                 (!trusted, false),
             ),
             (TransactionError::NoInputs, (false, !trusted)),
@@ -1967,10 +1967,14 @@ async fn mempool_expiry_follows_block_growth() -> Result<(), Report> {
     .await?;
     mempool.dummy_call().await;
 
-    let parent = expiry_fixture_transaction(1, Height(2), None);
+    // kogany: ycashd keeps a transaction while the tip is at its expiry height, so block 2 removes
+    // expiry 1 and not 2.
+    let expiry = Height(if cfg!(feature = "ycash") { 1 } else { 2 });
+    let later_expiry = expiry.next().expect("a valid height");
+    let parent = expiry_fixture_transaction(1, expiry, None);
     let outpoint = OutPoint::from_usize(parent.transaction.id().mined_id(), 0);
-    let child = expiry_fixture_transaction(2, Height(3), Some(outpoint));
-    let later = expiry_fixture_transaction(3, Height(3), None);
+    let child = expiry_fixture_transaction(2, later_expiry, Some(outpoint));
+    let later = expiry_fixture_transaction(3, later_expiry, None);
     let no_expiry = expiry_fixture_transaction(4, Height(0), None);
     let expired = HashSet::from([parent.transaction.id(), child.transaction.id()]);
     let survivors = HashSet::from([later.transaction.id(), no_expiry.transaction.id()]);
@@ -1995,8 +1999,8 @@ async fn mempool_expiry_follows_block_growth() -> Result<(), Report> {
     };
     pending_gossip_tx_ids.extend(expired.iter().chain(&survivors).copied());
 
-    // No new block: transactions remain, including the parent whose expiry is
-    // exactly the next block height.
+    // No new block: transactions remain, including the parent, which the
+    // next block expires.
     mempool.dummy_call().await;
     assert_eq!(mempool.storage().transaction_count(), 4);
 

@@ -438,6 +438,8 @@ fn config_zakura_network_expose_peer_addresses_env() {
     assert!(config.network.expose_peer_addresses);
 }
 
+// kogany: Ycash refuses the warm-up (zakura-network `ycash/sync_guard_tests.rs`).
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn config_zakura_network_tcp_warmup_env() {
     let env = EnvGuard::new();

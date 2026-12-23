@@ -64,8 +64,13 @@ fn rollback(cache_dir: &Path, extra: &[&str]) -> std::process::Output {
     std::fs::write(&config_path, "").expect("the disposable directory is writable");
 
     // Nextest supplies the relocated binary path when running tests from an archive.
+    #[cfg(not(feature = "ycash"))]
     let executable = std::env::var("CARGO_BIN_EXE_zakurad")
         .unwrap_or_else(|_| env!("CARGO_BIN_EXE_zakurad").to_owned());
+    // kogany: a `ycash` build's zakurad refuses to run.
+    #[cfg(feature = "ycash")]
+    let executable = std::env::var("CARGO_BIN_EXE_koganyd")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_koganyd").to_owned());
     let mut child = Command::new(executable)
         .arg("--config")
         .arg(&config_path)
