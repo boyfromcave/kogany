@@ -6993,13 +6993,16 @@ fn sapling_withdraw_only_info_matches_ycashd() {
     use crate::methods::SaplingWithdrawOnlyInfo;
 
     let _init_guard = zakura_test::init();
-    for network in [
-        Network::Mainnet,
-        Network::new_default_testnet(),
-        Network::new_regtest(Default::default()),
-    ] {
+    for network in [Network::Mainnet, Network::new_regtest(Default::default())] {
         assert_eq!(SaplingWithdrawOnlyInfo::of(&network, Height(1)), None);
     }
+    // The default (`fast`) Testnet has the height since 6.25.0-beta6.
+    let fast = SaplingWithdrawOnlyInfo::of(&Network::new_default_testnet(), Height(1))
+        .expect("the height is set");
+    assert_eq!(
+        serde_json::to_value(fast).expect("serializes"),
+        serde_json::json!({"height": 536_224, "nextblock": false})
+    );
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         overwinter: Some(1),
         sapling: Some(1),
