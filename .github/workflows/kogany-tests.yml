@@ -121,12 +121,30 @@ jobs:
           cargo nextest run --locked --no-fail-fast --profile kogany-ycash
           -p zakura-chain -p zakura-network -p zakura-rpc -p zakura-state
           --features zakura-chain/yugen,zakura-network/yugen,zakura-rpc/yugen,zakura-state/yugen
-          -E 'test(yugen) | test(snapshot) | test(format) | test(no_deposit)'
+          -E 'test(yugen) | test(snapshot) | test(format) | test(no_deposit) | test(sync_guard_)'
       - name: nextest the Sapling no-deposit vectors with their schedule (zakura-consensus, --features yugen)
         run: >-
           cargo nextest run --locked --no-fail-fast --profile kogany-ycash
           -p zakura-consensus --features zakura-consensus/yugen
-          -E 'test(sapling_no_deposit)'
+          -E 'test(sapling_no_deposit) | test(sync_guard_)'
+      - name: nextest the upstream-sync guards on koganyd (kogany, --features yugen)
+        run: >-
+          cargo nextest run --locked --no-fail-fast --profile kogany-ycash
+          -p kogany --features kogany/yugen --lib --test sync_guard
+          -E 'test(sync_guard_)'
+      # The same three selections, listed and compared with qa/kogany-own-tests.txt.
+      - name: audit guards (what the yugen builds hold)
+        run: |
+          list() { cargo nextest list --locked --profile kogany-ycash --message-format json "$@"; }
+          list -p zakura-chain -p zakura-network -p zakura-rpc -p zakura-state \
+            --features zakura-chain/yugen,zakura-network/yugen,zakura-rpc/yugen,zakura-state/yugen \
+            -E 'test(yugen) | test(snapshot) | test(format) | test(no_deposit) | test(sync_guard_)' > "$RUNNER_TEMP/libraries.json"
+          list -p zakura-consensus --features zakura-consensus/yugen \
+            -E 'test(sapling_no_deposit) | test(sync_guard_)' > "$RUNNER_TEMP/consensus.json"
+          list -p kogany --features kogany/yugen --lib --test sync_guard \
+            -E 'test(sync_guard_)' > "$RUNNER_TEMP/kogany.json"
+          python3 qa/kogany_audit.py guards --tests "yugen=$RUNNER_TEMP/libraries.json" \
+            --tests "yugen=$RUNNER_TEMP/consensus.json" --tests "yugen=$RUNNER_TEMP/kogany.json"
 
   upstream:
     name: ${{ matrix.crate }} (feature off)
@@ -199,6 +217,16 @@ jobs:
         env:
           CRATE: ${{ matrix.crate }}
         run: cargo nextest run --locked --profile kogany-ycash -p "$CRATE" --features "$CRATE/ycash"
+      # A test that is no longer built fails here (qa/kogany-own-tests.txt). kogany-rpc is
+      # kogany's own crate, which no upstream sync touches, and has no line in the file.
+      - name: audit guards (what the ycash build of ${{ matrix.crate }} holds)
+        if: matrix.crate != 'kogany-rpc'
+        env:
+          CRATE: ${{ matrix.crate }}
+        run: |
+          cargo nextest list --locked --profile kogany-ycash -p "$CRATE" --features "$CRATE/ycash" \
+            --message-format json > "$RUNNER_TEMP/tests.json"
+          python3 qa/kogany_audit.py guards --tests "ycash=$RUNNER_TEMP/tests.json"
       # The release build sets KOGANY_RELEASE_TAG (kogany-release.yml); this rebuilds kogany's unit
       # tests with a tag set and checks the advertised user agent against a literal.
       - name: kogany user agent with KOGANY_RELEASE_TAG set

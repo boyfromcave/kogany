@@ -17,6 +17,7 @@ name: kogany-audit
 #                   (the upstream pin: the commit qa/UPSTREAM_PIN names, see qa/kogany_audit.py)
 #                   workflows           blocking: every workflow classified, `off` ones in
 #                                       .github/workflows-off/, every trigger within the policy
+#                   decisions           blocking: every guard qa/UPSTREAM_DECISIONS.md names exists
 #   cross-line (c)  the pinned vectors equal ycash6's at YCASH6_REV              blocking
 #   vault-params (d) kogany's Vault parameters (the Rust extractor) equal ycash6's  blocking
 #
@@ -64,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [consensus-diff, frozen, greps, dormancy, workflows]
+        leg: [consensus-diff, frozen, greps, dormancy, workflows, decisions]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

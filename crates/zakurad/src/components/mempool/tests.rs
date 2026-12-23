@@ -24,6 +24,9 @@ use zakura_node_services::mempool::QueueSource;
 use zakura_state::{ChainTipBlock, ChainTipSender};
 
 mod prop;
+// kogany: decisions an upstream sync must not change (qa/UPSTREAM_DECISIONS.md).
+#[cfg(feature = "ycash")]
+mod sync_guard;
 // kogany: the Vault activation's grace period (W2-c).
 mod vault;
 mod vector;

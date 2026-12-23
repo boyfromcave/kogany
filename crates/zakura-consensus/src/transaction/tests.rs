@@ -62,6 +62,9 @@ mod bip68;
 // kogany: transactions mixing Sapling parts with PQ and vault scripts (beta2 W4.1, W4.2).
 #[cfg(feature = "ycash")]
 mod mixed_shapes;
+// kogany: decisions an upstream sync must not change (qa/UPSTREAM_DECISIONS.md).
+#[cfg(feature = "ycash")]
+mod sync_guard;
 
 #[cfg(feature = "ycash")]
 mod mempool_precheck;

@@ -11,3 +11,6 @@ mod vectors;
 mod vault;
 // kogany (Yugen M5, Y11): the `yugen` entry of `valuePools`.
 mod value_pools_yugen;
+// kogany: decisions an upstream sync must not change (qa/UPSTREAM_DECISIONS.md).
+#[cfg(feature = "ycash")]
+mod sync_guard;

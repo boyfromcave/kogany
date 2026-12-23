@@ -31,6 +31,19 @@ Legs (`all` runs every one; kogany-audit.yml runs each leg as its own job):
                   pull_request_target, workflow_run, ...); push only with a branches filter within
                   upgrade/vault, upgrade/yugen, upgrade/pqready and vaults/**; pull_request only with a branches
                   filter within upgrade/vault, upgrade/yugen, upgrade/pqready, vaults/** and kc/**; no branches-ignore, no tag pushes (except kogany-release.yml: tags v*-ycash.* only).
+  decisions       blocking. qa/UPSTREAM_DECISIONS.md, the ledger of upstream changes kogany refuses or
+                  adapts: no row of DECISION_ROWS is gone, every row is complete, and every guard it
+                  names is a file of this tree or a test of qa/kogany-own-tests.txt.
+
+Two legs need `cargo nextest list --message-format json` of a build, named --tests <feature>=<file>
+(repeatable), so `all` leaves them out:
+  guards          blocking; kogany-tests.yml runs it in the jobs that build the tests. Every test of
+                  qa/kogany-own-tests.txt that belongs to a listed package and feature is built, is
+                  not ignored, and is not filtered out (with `yugen`, whose job runs a selection, the
+                  last is asked of the sync_guard_ tests).
+  pin-tests       writes qa/kogany-own-tests.txt from the lists: kogany's own tests in upstream's
+                  crates, and the tests the ledger names. Run it after adding or renaming tests;
+                  a line it drops is a test that is gone, for the reviewer to see.
 
 The upstream pin. --upstream (or KOGANY_AUDIT_UPSTREAM) names it explicitly; by default it is
 the commit in qa/UPSTREAM_PIN, the upstream Zakura commit the tree is synced to, which an upstream
@@ -47,6 +60,7 @@ GITHUB_STEP_SUMMARY set, a summary is appended there too. Stdlib only.
 
 import argparse
 import fnmatch
+import json
 import os
 import re
 import subprocess
@@ -364,10 +378,43 @@ def rust_tests(repo, ref):
     return tests
 
 
+OWN_TESTS = "qa/kogany-own-tests.txt"
+GUARD_FEATURES = ("ycash", "yugen")
+
+
+def read_own_tests(text):
+    """{(package, `<binary>::<test>`): {feature, ...}} of qa/kogany-own-tests.txt."""
+    own = {}
+    for line in (text or "").splitlines():
+        if line.strip() and not line.startswith("#"):
+            package, features, name = line.split()
+            own[(package, name)] = set(features.split("+"))
+    return own
+
+
+def package_dir(package):
+    return "crates/zakurad" if package == "kogany" else "crates/" + package
+
+
+def test_function(name):
+    return name.rsplit("::", 1)[-1]
+
+
+def own_tests_missing(own, after):
+    """The pinned tests whose function is gone from the sources, given `rust_tests` of the tree."""
+    wanted = {}
+    for package, name in own:
+        key = (package_dir(package), test_function(name))
+        wanted[key] = wanted.get(key, 0) + 1
+    return sorted((k, n - after.get(k, 0)) for k, n in wanted.items() if after.get(k, 0) < n)
+
+
 def leg_dormancy(repo, base, upstream, out, args):
     before, after = rust_tests(repo, upstream), rust_tests(repo, "HEAD")
+    own = read_own_tests(show(repo, "HEAD", OWN_TESTS))
     missing = sorted((k, n - after.get(k, 0)) for k, n in before.items() if after.get(k, 0) < n)
-    lines = ["## dormancy: upstream tests kept (blocking)", "",
+    own_missing = own_tests_missing(own, after)
+    lines = ["## dormancy: upstream's tests and kogany's own kept (blocking)", "",
              "%d upstream test function(s) at `%s`, %d at HEAD." % (
                  sum(before.values()), upstream, sum(after.values())), ""]
     if missing:
@@ -375,11 +422,17 @@ def leg_dormancy(repo, base, upstream, out, args):
         lines += ["- `%s` `%s`%s" % (c, n, "" if k == 1 else " (x%d)" % k) for (c, n), k in missing]
     else:
         lines.append("None missing.")
+    lines += ["", "%d of kogany's own test(s) in %s." % (len(own), OWN_TESTS), ""]
+    if own_missing:
+        lines += ["%d of kogany's own test(s) missing at HEAD:" % len(own_missing), ""]
+        lines += ["- `%s` `%s`%s" % (c, n, "" if k == 1 else " (x%d)" % k) for (c, n), k in own_missing]
+    else:
+        lines.append("None missing.")
     report = "\n".join(lines) + "\n"
     write(out, "dormancy.md", report)
     print(report)
     summary(report)
-    return 1 if missing else 0
+    return 1 if missing or own_missing else 0
 
 
 # --- workflows ----------------------------------------------------------------------------------
@@ -621,23 +674,203 @@ def leg_workflows(repo, base, upstream, out, args):
     return 1 if errors else 0
 
 
+# --- decisions ----------------------------------------------------------------------------------
+
+DECISIONS = "qa/UPSTREAM_DECISIONS.md"
+DECISION_COLUMNS = ["commit", "files", "class", "what kogany keeps", "guard test", "reopen when"]
+DECISION_CLASSES = ("REFUSE", "ADAPT", "NOT MERGED", "KOGANY")
+# The least the ledger holds: the commits of every row, and the files of a KOGANY row. A decision
+# that is dropped on purpose is dropped here too.
+DECISION_ROWS = (
+    "92525097a",
+    "1fa18828c", "07e0d81dc", "96bffdcda", "aa66c7740", "d78cfd213", "aa403617b",
+    "3216729d4",
+    "2eea5cc96",
+    "1aab17764", "e5aa2e4ce", "05e9f2eac",
+    "754079b1d",
+    "1e3755827",
+    "c6203b162", "aef7b992b", "9f2a58ebe", "8cb1351e6",
+    "41a5d9b3d",
+    "78911a2df",
+    "94ba5c418",
+    "822587946",
+    "4b890507f",
+    "crates/zakurad/src/components/sync/end_of_support.rs",
+    "Cargo.lock",
+    "519381522", "da148cf0a", "a42e3ccc8",
+    "6ca556225",
+    "022cdb9be",
+    "634d22b78",
+    "0cdd15c12", "18c4be65c",
+    "35f7babbf",
+    "eb42fe72b",
+    "bf0d8804b", "3c17926ee", "a7d844289",
+)
+
+
+def decision_problems(text, tests, files, pinned=()):
+    """(rows, problems) of the ledger `text`, given the pinned test names and the tree's files."""
+    table = [[c.strip() for c in line.strip().strip("|").split("|")]
+             for line in text.splitlines() if line.startswith("|")]
+    if len(table) < 3 or table[0] != DECISION_COLUMNS:
+        return 0, ["no table with the columns %s" % " | ".join(DECISION_COLUMNS)]
+    named = {n for cells in table[2:] for cell in cells[:2] for n in re.findall(r"`([^`]+)`", cell)}
+    problems = ["no row for `%s`" % p for p in pinned if p not in named]
+    for cells in table[2:]:
+        row = "row `%s`" % cells[0].replace("`", "")
+        if len(cells) != len(DECISION_COLUMNS) or not all(cells):
+            problems.append("%s: %d column(s), all filled" % (row, len(DECISION_COLUMNS)))
+            continue
+        commit, _, kind, _, guard, _ = cells
+        if kind not in DECISION_CLASSES:
+            problems.append("%s: class %s is not one of %s" % (row, kind, ", ".join(DECISION_CLASSES)))
+        commits = commit.split(", ")
+        if not all(re.fullmatch(r"`[0-9a-f]{9,40}`", c) for c in commits) and (
+                commit != "none" or kind != "KOGANY"):
+            problems.append("%s: not a list of backticked commits (`none` only for KOGANY)" % row)
+        section = any(line.startswith("## ") and c in line for line in text.splitlines() for c in commits)
+        if guard.startswith("none: ") and (kind == "NOT MERGED" or (kind == "ADAPT" and section)):
+            continue
+        names = re.findall(r"`([^`]+)`", guard)
+        if not names:
+            problems.append("%s: names no guard test" % row)
+        problems += ["%s: no pinned test or file `%s`" % (row, n)
+                     for n in names if n not in tests and n not in files]
+    return len(table) - 2, problems
+
+
+def leg_decisions(repo, base, upstream, out, args):
+    text = show(repo, "HEAD", DECISIONS)
+    if not text:
+        raise AuditError("%s is not in HEAD" % DECISIONS)
+    in_tree = rust_tests(repo, "HEAD")
+    own = read_own_tests(show(repo, "HEAD", OWN_TESTS))
+    tests = {test_function(name) for package, name in own
+             if (package_dir(package), test_function(name)) in in_tree}
+    files = set(git(repo, "ls-tree", "-r", "--name-only", "HEAD").splitlines())
+    rows, problems = decision_problems(text, tests, files, DECISION_ROWS)
+    lines = ["## decisions: the upstream ledger's guards (blocking)", "",
+             "%d row(s) in %s." % (rows, DECISIONS), ""]
+    lines += ["%d problem(s):" % len(problems), ""] + ["- %s" % p for p in problems] if problems else \
+        ["Every guard the ledger names exists."]
+    report = "\n".join(lines) + "\n"
+    write(out, "decisions.md", report)
+    print(report)
+    summary(report)
+    return 1 if problems else 0
+
+
+# --- guards and pin-tests -----------------------------------------------------------------------
+
+
+def read_test_lists(args):
+    """{feature: {(package, `<binary>::<test>`): (ignored, matched)}} of the --tests lists."""
+    lists = {}
+    for item in args.tests:
+        feature, _, path = item.partition("=")
+        if feature not in GUARD_FEATURES or not path:
+            raise AuditError("--tests %s: not <%s>=<file>" % (item, "|".join(GUARD_FEATURES)))
+        with open(path, encoding="utf-8") as f:
+            suites = json.load(f)["rust-suites"]
+        tests = lists.setdefault(feature, {})
+        for suite in suites.values():
+            tests.setdefault((suite["package-name"], None), (False, True))
+            for name, case in suite["testcases"].items():
+                tests[(suite["package-name"], "%s::%s" % (suite["binary-name"], name))] = (
+                    case["ignored"], case["filter-match"]["status"] == "matches")
+    if not lists:
+        raise AuditError("name the test lists: --tests <feature>=<file>")
+    return lists
+
+
+def guard_problems(own, lists):
+    """(checked, problems): the pinned tests of each listed package and feature."""
+    checked, problems = 0, []
+    for feature, tests in sorted(lists.items()):
+        packages = {package for package, _ in tests}
+        for (package, name), features in sorted(own.items()):
+            if package not in packages or feature not in features:
+                continue
+            checked += 1
+            ignored, matched = tests.get((package, name), (None, None))
+            asked = feature == "ycash" or test_function(name).startswith("sync_guard_")
+            why = "is not built" if ignored is None else "is ignored" if ignored else \
+                "is filtered out" if asked and not matched else None
+            if why:
+                problems.append("`%s` `%s` %s with `%s`" % (package, name, why, feature))
+    return checked, problems
+
+
+def leg_guards(repo, base, upstream, out, args):
+    own = read_own_tests(show(repo, "HEAD", OWN_TESTS))
+    checked, problems = guard_problems(own, read_test_lists(args))
+    if not checked:
+        problems = ["no test of %s belongs to the listed packages" % OWN_TESTS]
+    lines = ["## guards: kogany's own tests are built and run (blocking)", "",
+             "%d test(s) of %s checked." % (checked, OWN_TESTS), ""]
+    lines += ["%d problem(s):" % len(problems), ""] + ["- %s" % p for p in problems] if problems else \
+        ["All are built and run."]
+    report = "\n".join(lines) + "\n"
+    write(out, "guards.md", report)
+    print(report)
+    summary(report)
+    return 1 if problems else 0
+
+
+def own_tests_text(lists, upstream_tests, head_tests, ledger_names):
+    """qa/kogany-own-tests.txt: kogany's tests in upstream's crates and the tests the ledger names."""
+    own = {}
+    for feature, tests in lists.items():
+        for (package, name), (ignored, matched) in tests.items():
+            if name is None or ignored or (feature == "ycash" and not matched):
+                continue
+            key = (package_dir(package), test_function(name))
+            ours = key in head_tests and head_tests[key] > upstream_tests.get(key, 0)
+            if ours or test_function(name) in ledger_names:
+                own.setdefault((package, name), set()).add(feature)
+    lines = ["# kogany's own tests in upstream's crates, and the tests qa/UPSTREAM_DECISIONS.md names:",
+             "# package, the features it runs with, test. Written by `qa/kogany_audit.py pin-tests`;",
+             "# checked by the legs `dormancy` (the function exists) and `guards` (it is built and run)."]
+    lines += ["%s %s %s" % (package, "+".join(sorted(features)), name)
+              for (package, name), features in sorted(own.items())]
+    return "\n".join(lines) + "\n"
+
+
+def leg_pin_tests(repo, base, upstream, out, args):
+    lists = read_test_lists(args)
+    with open(os.path.join(repo, DECISIONS), encoding="utf-8") as f:
+        names = set(re.findall(r"`([a-z0-9_]+)`", f.read()))
+    text = own_tests_text(lists, rust_tests(repo, upstream), rust_tests(repo, "HEAD"), names)
+    with open(os.path.join(repo, OWN_TESTS), "w", encoding="utf-8") as f:
+        f.write(text)
+    print("%s: %d test(s)" % (OWN_TESTS, len(read_own_tests(text))))
+    return 0
+
+
 LEGS = {
     "consensus-diff": leg_consensus_diff,
     "frozen": leg_frozen,
     "greps": leg_greps,
     "dormancy": leg_dormancy,
     "workflows": leg_workflows,
+    "decisions": leg_decisions,
 }
+
+
+# The legs that need the test lists of a build.
+LIST_LEGS = {"guards": leg_guards, "pin-tests": leg_pin_tests}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("legs", nargs="+", choices=sorted(LEGS) + ["all"])
+    ap.add_argument("legs", nargs="+", choices=sorted(LEGS) + sorted(LIST_LEGS) + ["all"])
     ap.add_argument("--repo", default=None, help="the kogany checkout (default: this file's repository)")
     ap.add_argument("--base", default=os.environ.get("KOGANY_AUDIT_BASE"),
                     help="consensus-diff base (default: kogany-baseline, else the upstream pin)")
     ap.add_argument("--upstream", default=os.environ.get("KOGANY_AUDIT_UPSTREAM"),
                     help="the upstream pin (default: qa/UPSTREAM_PIN, else kogany-legacy)")
+    ap.add_argument("--tests", action="append", default=[], metavar="FEATURE=FILE",
+                    help="guards, pin-tests: a `cargo nextest list --message-format json` of a build")
     ap.add_argument("--out", default="kogany-audit-out")
     args = ap.parse_args(argv)
 
@@ -645,12 +878,14 @@ def main(argv=None):
     repo = git(repo, "rev-parse", "--show-toplevel").strip()
     legs = list(LEGS) if "all" in args.legs else args.legs
     try:
+        if legs == ["guards"]:  # needs no baseline, so a shallow checkout is enough
+            return leg_guards(repo, None, None, args.out, args)
         upstream = pick_upstream(repo, args.upstream)
         base = pick_ref(repo, args.base, BASE_REFS, "consensus-diff base") if args.base or any(
             resolves(repo, r) for r in BASE_REFS) else upstream
         rc = 0
         for leg in legs:
-            rc |= LEGS[leg](repo, base, upstream, args.out, args)
+            rc |= {**LEGS, **LIST_LEGS}[leg](repo, base, upstream, args.out, args)
     except AuditError as e:
         print("kogany_audit.py: %s" % e, file=sys.stderr)
         return 2

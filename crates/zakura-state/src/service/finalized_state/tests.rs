@@ -17,6 +17,9 @@ mod max_money;
 mod nsm_value_balance;
 mod prop;
 mod rollback;
+// kogany: decisions an upstream sync must not change (qa/UPSTREAM_DECISIONS.md).
+#[cfg(feature = "ycash")]
+mod sync_guard;
 mod transparent;
 mod transparent_indexes;
 mod vectors;
