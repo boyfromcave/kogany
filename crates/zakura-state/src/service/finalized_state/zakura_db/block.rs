@@ -1125,7 +1125,6 @@ impl ZakuraDb {
             .transactions()
             .flat_map(|tx| tx.inputs().iter())
             .flat_map(|input| input.outpoint())
-            .chain(deposit_outpoints)
             .collect();
 
         // Serialize the raw transaction bytes for `tx_by_loc` concurrently with the
@@ -1141,14 +1140,28 @@ impl ZakuraDb {
         ) = rayon::join(
             || {
                 if let Some(spent_outputs) = &finalized.spent_outputs {
+                    // kogany: a bundle's deposit is no transparent input, so contextual
+                    // validation does not resolve its coin: read it.
                     outpoints
                         .into_iter()
                         .map(|outpoint| resolved_spent_utxo(outpoint, spent_outputs))
+                        .chain(deposit_outpoints.into_iter().map(|outpoint| {
+                            read_spent_utxo(
+                                db,
+                                finalized.height,
+                                outpoint,
+                                &tx_hash_indexes,
+                                &finalized.new_outputs,
+                            )
+                        }))
                         .collect()
-                } else if outpoints.len() >= super::PARALLEL_BLOCK_READ_THRESHOLD {
+                } else if outpoints.len() + deposit_outpoints.len()
+                    >= super::PARALLEL_BLOCK_READ_THRESHOLD
+                {
                     use rayon::prelude::*;
                     outpoints
                         .into_par_iter()
+                        .chain(deposit_outpoints)
                         .map(|outpoint| {
                             read_spent_utxo(
                                 db,
@@ -1162,6 +1175,7 @@ impl ZakuraDb {
                 } else {
                     outpoints
                         .into_iter()
+                        .chain(deposit_outpoints)
                         .map(|outpoint| {
                             read_spent_utxo(
                                 db,
