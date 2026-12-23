@@ -135,6 +135,13 @@ impl Deref for Block {
     }
 }
 
+/// kogany: compares a lent block, sidecar included, with an owned one.
+impl PartialEq<Block> for BlockRef {
+    fn eq(&self, other: &Block) -> bool {
+        self.0 == *other
+    }
+}
+
 impl crate::serialization::ZcashSerialize for BlockRef {
     fn zcash_serialize<W: std::io::Write + ?Sized>(
         &self,
