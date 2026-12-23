@@ -1767,6 +1767,13 @@ impl<'de> Deserialize<'de> for Config {
         )
         .map_err(de::Error::custom)?;
         tcp_warmup.validate().map_err(de::Error::custom)?;
+        // kogany: padded pings are not tested with ycashd peers (`qa/UPSTREAM_DECISIONS.md`).
+        #[cfg(feature = "ycash")]
+        if tcp_warmup.enabled {
+            return Err(de::Error::custom(
+                "network.tcp_warmup is off on Ycash: leave network.tcp_warmup.enabled unset",
+            ));
+        }
 
         let network = match (dnetwork, testnet_parameters) {
             (DNetwork::ConfiguredTestnet(params), None) => {
