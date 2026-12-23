@@ -123,12 +123,11 @@ where
         }
         // An intersection other than the cached block (a reorganisation dropped it) answers
         // from another height: start again from genesis.
-        if headers[0].header.previous_block_hash != cache.hash {
+        if headers[0].previous_block_hash != cache.hash {
             cache = genesis_work(read_state.clone(), genesis).await?;
             continue;
         }
-        for counted in &headers {
-            let header = &counted.header;
+        for header in &headers {
             if header.previous_block_hash != cache.hash {
                 return None;
             }

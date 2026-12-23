@@ -308,3 +308,17 @@ fn checked_add_transaction_weighted_random(
 
     new_tx_weights
 }
+
+/// Chooses a random transaction from `candidate_txs` using the weighted index `weighted_index`,
+/// and returns it with the weights of the others, or `None` if it was the last.
+fn choose_transaction_weighted_random(
+    candidate_txs: &mut Vec<VerifiedUnminedTx>,
+    weighted_index: WeightedIndex<f32>,
+) -> (Option<WeightedIndex<f32>>, VerifiedUnminedTx) {
+    let candidate_position = weighted_index.sample(&mut thread_rng());
+    let candidate_tx = candidate_txs.swap_remove(candidate_position);
+
+    // The index is built again each time: a floating-point error in its sums could leave a chosen
+    // transaction a small weight and choose it twice.
+    (setup_fee_weighted_index(candidate_txs), candidate_tx)
+}

@@ -85,7 +85,7 @@ impl From<MetaAddr> for PeerInfo {
             pingtime: meta_addr.rtt().map(|d| d.as_secs_f64()),
             pingwait: meta_addr.ping_sent_at().map(|t| t.elapsed().as_secs_f64()),
             #[cfg(feature = "ycash")]
-            banscore: meta_addr.misbehavior(),
+            banscore: 0,
         }
     }
 }
