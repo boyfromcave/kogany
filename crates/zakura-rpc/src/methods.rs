@@ -164,6 +164,15 @@ where
     service.oneshot(request).await.map_misc_error()
 }
 
+/// The answer to a read refused for lack of memory: it says nothing about the data, so the caller
+/// can retry.
+pub(crate) fn read_refused() -> ErrorObject {
+    ErrorObject::new(
+        server::error::LegacyCode::OutOfMemory,
+        "state read capacity is temporarily exhausted, retry later",
+    )
+}
+
 /// The protocol version this node sends in its `version` message on `network`, which `getinfo`
 /// and `getnetworkinfo` report (ycashd `AdvertisedProtocolVersion`).
 fn advertised_protocol_version(network: &Network) -> u32 {
@@ -1515,9 +1524,10 @@ where
     /// hold in one mempool request (an unconfirmed parent of a mempool transaction). A
     /// transaction off the best chain, or an input whose parent is not found, keeps its input
     /// as it is; so does every input of the call when it has more distinct parents than the
-    /// cap ([`types::ycash_inputs::InsightExplorer::over_cap`]).
+    /// cap ([`types::ycash_inputs::InsightExplorer::over_cap`]). A read refused for lack of
+    /// memory fails the call: an answer without the names would look complete.
     #[cfg(feature = "ycash")]
-    async fn ycash_name_inputs(&self, objects: Vec<&mut TransactionObject>) {
+    async fn ycash_name_inputs(&self, objects: Vec<&mut TransactionObject>) -> Result<()> {
         let objects: Vec<&mut TransactionObject> = objects
             .into_iter()
             .filter(|object| object.in_active_chain == Some(true) || object.block_hash.is_none())
@@ -1536,9 +1546,10 @@ where
             .map(|(hash, _)| hash)
             .collect();
         if wanted.is_empty() || self.ycash_insight.over_cap(wanted.len()) {
-            return;
+            return Ok(());
         }
-        let mut parents = types::ycash_inputs::read_parents(self.read_state.clone(), wanted).await;
+        let mut parents =
+            types::ycash_inputs::read_parents(self.read_state.clone(), wanted).await?;
         let unconfirmed: HashSet<transaction::Hash> = parents
             .iter()
             .filter(|(_, parent)| parent.is_none())
@@ -1573,6 +1584,7 @@ where
                 }
             }
         }
+        Ok(())
     }
 
     /// kogany (Yugen, beta6): the `yugen` object of `tx` with what the node knows
@@ -1587,9 +1599,11 @@ where
         height: Option<Height>,
         best: bool,
         block: Option<&block::BlockRef>,
-    ) -> Option<serde_json::Value> {
+    ) -> Result<Option<serde_json::Value>> {
         use types::ycash_yugen::{yugen_object, YugenContext};
-        let field = tx.yugen()?;
+        let Some(field) = tx.yugen() else {
+            return Ok(None);
+        };
         let network = &self.network;
         let mut ctx = YugenContext::default();
         let activation = network.yugen_activation_height().map(|h| h.0);
@@ -1601,10 +1615,10 @@ where
             ctx.anchors = Some((act, at));
         }
         if !field.is_bundle() {
-            return yugen_object(tx, network, &ctx);
+            return Ok(yugen_object(tx, network, &ctx));
         }
         let Ok(bundle) = kogany_yugen::bundle::decode(&field.transfer) else {
-            return yugen_object(tx, network, &ctx);
+            return Ok(yugen_object(tx, network, &ctx));
         };
         let txid = tx.hash();
         if let (Some(h), true) = (height, best) {
@@ -1653,6 +1667,7 @@ where
                 .await
             {
                 Ok(zakura_state::ReadResponse::Block(b)) => b,
+                Err(error) if is_read_capacity_refusal(&*error) => return Err(read_refused()),
                 _ => None,
             },
             _ => None,
@@ -1676,7 +1691,8 @@ where
             .flat_map(|r| r.vin.iter().map(|i| transaction::Hash(i.prevout.txid)))
             .collect();
         if !wanted.is_empty() {
-            let parents = types::ycash_inputs::read_parents(self.read_state.clone(), wanted).await;
+            let parents =
+                types::ycash_inputs::read_parents(self.read_state.clone(), wanted).await?;
             for r in &bundle.records {
                 for i in &r.vin {
                     let parent = parents
@@ -1698,12 +1714,17 @@ where
                 }
             }
         }
-        types::ycash_yugen::bundle_object(tx, network, &bundle, &ctx)
+        Ok(types::ycash_yugen::bundle_object(
+            tx, network, &bundle, &ctx,
+        ))
     }
 
     /// A verbose `getrawtransaction` answer; under `ycash`, with ycashd's insight input fields
     /// where this node names them ([`Self::ycash_name_inputs`]).
-    async fn raw_transaction_object(&self, object: TransactionObject) -> GetRawTransactionResponse {
+    async fn raw_transaction_object(
+        &self,
+        object: TransactionObject,
+    ) -> Result<GetRawTransactionResponse> {
         #[cfg(feature = "ycash")]
         let object = {
             let mut object = object;
@@ -1712,7 +1733,7 @@ where
                 .iter()
                 .any(|input| matches!(input, types::transaction::Input::NonCoinbase { .. }));
             if has_spends && self.ycash_inputs_named().await {
-                self.ycash_name_inputs(vec![&mut object]).await;
+                self.ycash_name_inputs(vec![&mut object]).await?;
             }
             object
         };
@@ -1726,20 +1747,20 @@ where
                         && object.height.is_some_and(|h| h >= 0);
                     if best || object.block_hash.is_none() {
                         let height = object.height.filter(|h| *h >= 0).map(|h| Height(h as u32));
-                        object.yugen = self.ycash_yugen_object(&tx, height, best, None).await;
+                        object.yugen = self.ycash_yugen_object(&tx, height, best, None).await?;
                     } else if let Some(hash) = object.block_hash {
                         // A side-chain block: anchors at its height, its sidecar; no mask.
                         if let Some((block, h)) = self.ycash_off_chain_block(hash).await {
                             object.yugen = self
                                 .ycash_yugen_object(&tx, Some(h), false, Some(&block))
-                                .await;
+                                .await?;
                         }
                     }
                 }
             }
             object
         };
-        GetRawTransactionResponse::Object(Box::new(object))
+        Ok(GetRawTransactionResponse::Object(Box::new(object)))
     }
 
     /// Create a new instance of the RPC handler.
@@ -3156,7 +3177,7 @@ where
                                 if t.is_yugen() {
                                     object.yugen = self
                                         .ycash_yugen_object(t, Some(height), false, Some(&block))
-                                        .await;
+                                        .await?;
                                 }
                             }
                         }
@@ -3394,7 +3415,7 @@ where
                             GetBlockTransaction::Hash(_) => None,
                         })
                         .collect();
-                    self.ycash_name_inputs(objects).await;
+                    self.ycash_name_inputs(objects).await?;
                 }
                 tx
             };
@@ -3414,7 +3435,7 @@ where
                                         confirmations >= 0,
                                         Some(block),
                                     )
-                                    .await;
+                                    .await?;
                             }
                         }
                     }
@@ -3471,6 +3492,9 @@ where
                         {
                             Ok(zakura_state::ReadResponse::Transaction(Some(mined))) => {
                                 Some(mined.tx)
+                            }
+                            Err(error) if is_read_capacity_refusal(&*error) => {
+                                return Err(read_refused());
                             }
                             _ => None,
                         }
@@ -3576,11 +3600,7 @@ where
         let response = match best_chain_header {
             Ok(response) => response,
             Err(error) if is_read_capacity_refusal(&*error) => {
-                // A capacity refusal says nothing about the block, so the caller can retry.
-                return Err(ErrorObject::new(
-                    server::error::LegacyCode::OutOfMemory,
-                    "state read capacity is temporarily exhausted, retry later",
-                ));
+                return Err(read_refused());
             }
             Err(error) if error.is::<zakura_state::BlockHeaderNotFound>() => {
                 return Err("block height not in best chain").map_error(
@@ -3901,7 +3921,7 @@ where
                                 Some(false),
                                 txid,
                             ))
-                            .await
+                            .await?
                         } else {
                             let hex = tx.transaction().clone().into();
                             GetRawTransactionResponse::Raw(hex)
@@ -3997,7 +4017,7 @@ where
                         Some(in_best_chain),
                         txid,
                     ))
-                    .await
+                    .await?
                 } else {
                     match tx {
                         AnyTx::Mined(tx) => {
@@ -4030,7 +4050,7 @@ where
                                     txid,
                                 ),
                             )
-                            .await
+                            .await?
                         }
                         AnyTx::Side((tx, block_hash)) => GetRawTransactionResponse::Object(
                             Box::new(TransactionObject::from_serialized_transaction(

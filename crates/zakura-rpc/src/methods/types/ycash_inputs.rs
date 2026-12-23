@@ -29,7 +29,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use futures::StreamExt;
+use futures::{StreamExt, TryStreamExt};
 use tower::ServiceExt;
 
 use zakura_chain::{
@@ -41,8 +41,10 @@ use zakura_chain::{
     value_balance::ValueBalance,
 };
 
+use crate::server::jsonrpc::ErrorObject;
+
 use super::{transaction::Input, zec::Zec};
-use zakura_node_services::block_memory::TransactionHandle;
+use zakura_node_services::block_memory::{is_read_capacity_refusal, TransactionHandle};
 
 /// The parents read during one RPC call, by transaction id (`None`: not found, not read again),
 /// so the inputs of a block or a transaction that share a parent read it once (ycash6
@@ -127,7 +129,11 @@ impl InsightExplorer {
 
 /// Reads each of `wanted` from the best chain's transaction index (`ReadRequest::Transaction`),
 /// [`PARENT_READ_CONCURRENCY`] at a time; a parent the chain does not hold maps to `None`.
-pub(crate) async fn read_parents<S>(read_state: S, wanted: HashSet<transaction::Hash>) -> Parents
+/// Fails when a read is refused for lack of memory.
+pub(crate) async fn read_parents<S>(
+    read_state: S,
+    wanted: HashSet<transaction::Hash>,
+) -> Result<Parents, ErrorObject>
 where
     S: zakura_state::ReadState,
 {
@@ -140,13 +146,16 @@ where
                     .await
                 {
                     Ok(zakura_state::ReadResponse::Transaction(Some(mined))) => Some(mined.tx),
+                    Err(error) if is_read_capacity_refusal(&*error) => {
+                        return Err(crate::methods::read_refused());
+                    }
                     _ => None,
                 };
-                (hash, parent)
+                Ok((hash, parent))
             }
         })
         .buffer_unordered(PARENT_READ_CONCURRENCY)
-        .collect()
+        .try_collect()
         .await
 }
 

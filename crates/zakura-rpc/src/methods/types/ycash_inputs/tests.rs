@@ -381,7 +381,10 @@ async fn parent_reads_are_bounded_and_leave_room_for_other_callers() {
         "the other caller was served before the large call finished"
     );
 
-    let parents = large.await.expect("the large call does not panic");
+    let parents = large
+        .await
+        .expect("the large call does not panic")
+        .expect("no read is refused");
     assert_eq!(parents.len(), 2_000);
     assert!(parents.values().all(Option::is_none));
     assert!(
@@ -389,4 +392,26 @@ async fn parent_reads_are_bounded_and_leave_room_for_other_callers() {
         "at most {PARENT_READ_CONCURRENCY} parent reads in flight, saw {}",
         most.load(Ordering::SeqCst)
     );
+}
+
+/// A read refused for lack of memory fails the call: it is not a parent the chain does not hold,
+/// whose input would be left without its value and address.
+#[tokio::test]
+async fn a_refused_parent_read_fails_the_call() {
+    use zakura_node_services::{block_memory::ReadMemoryExhausted, BoxError};
+    use zakura_state::{ReadRequest, ReadResponse};
+
+    let answer = |refused: bool| {
+        read_parents(
+            tower::service_fn(move |_: ReadRequest| async move {
+                match refused {
+                    true => Err::<ReadResponse, BoxError>(ReadMemoryExhausted.into()),
+                    false => Ok(ReadResponse::Transaction(None)),
+                }
+            }),
+            [transaction::Hash([1; 32])].into(),
+        )
+    };
+    assert_eq!(answer(true).await.expect_err("refused").code(), -7);
+    assert_eq!(answer(false).await.expect("read").len(), 1);
 }

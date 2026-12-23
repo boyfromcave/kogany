@@ -37,7 +37,7 @@ use zakura_chain::{
     parameters::{subsidy::halving_block_subsidy, Network, NetworkUpgrade},
     transaction::{self, Transaction},
 };
-use zakura_node_services::block_memory::BlockHandle;
+use zakura_node_services::block_memory::{is_read_capacity_refusal, BlockHandle};
 use zakura_state::{BoxError, HashOrHeight, ReadRequest, ReadResponse};
 
 pub use super::live_index::LiveIndex;
@@ -592,6 +592,10 @@ where
                 &mined.tx,
                 &transaction::Hash(txid.0),
             )),
+            // Not the index-only row either: the transaction is stored, the read was refused.
+            Err(e) if is_read_capacity_refusal(&*e) => {
+                return Err(YedError::plain(YedErrorKind::Internal, e.to_string()))
+            }
             _ => None,
         };
         let row = s.index.tx_info_with(txid, tx.as_ref());
@@ -684,11 +688,7 @@ where
         };
         let vault = OutPoint { txid: *txid, n: 0 };
         let block = match u32::try_from(n.height) {
-            Ok(h) => match self.block(HashOrHeight::Height(Height(h)), false).await {
-                Ok(b) => b,
-                Err(e) if e == YedError::pruned() => return Err(e),
-                Err(_) => None,
-            },
+            Ok(h) => self.block(HashOrHeight::Height(Height(h)), false).await?,
             Err(_) => None,
         };
         for tx in block.iter().flat_map(|b| b.view().transactions()) {
@@ -1120,5 +1120,25 @@ mod payout_tests {
         let o = zakura_rpc::server::jsonrpc::ErrorObject::from(e);
         assert_eq!(o.code(), -8);
         assert!(s.held_quote().is_none());
+    }
+
+    /// A read refused for lack of memory is an error, not the index-only row.
+    #[tokio::test]
+    async fn a_refused_transaction_read_fails_the_call() {
+        let refused = zakura_node_services::block_memory::ReadMemoryExhausted;
+        let svc = tower::service_fn(move |_: ReadRequest| async move {
+            Err::<ReadResponse, BoxError>(refused.into())
+        });
+        let s = LiveYedState::new(NoChainTip, svc);
+        let mock = crate::yed::mock::MockYedState::new(NoChainTip);
+        let snapshot = mock.snapshot().await.expect("answers").expect("healthy");
+        let e = s
+            .tx_info(&snapshot, &Hash32([1; 32]))
+            .await
+            .expect_err("refused");
+        assert_eq!(
+            e,
+            YedError::plain(YedErrorKind::Internal, refused.to_string())
+        );
     }
 }
