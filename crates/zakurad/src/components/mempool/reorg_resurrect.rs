@@ -45,18 +45,12 @@ use zakura_chain::{
     block::{self, Height},
     transaction::Transaction,
 };
-use zakura_node_services::block_memory::{is_read_capacity_refusal, TransactionHandle};
+use zakura_node_services::block_memory::TransactionHandle;
 use zakura_state as zs;
 
 /// How many recent best-chain blocks are kept: the non-finalized state's depth
 /// (`MAX_BLOCK_REORG_HEIGHT` + 1). A block below it is finalized and cannot be disconnected.
 pub(super) const KEPT_BLOCKS: usize = zs::MAX_BLOCK_REORG_HEIGHT as usize + 1;
-
-/// How often a read the state refused for lack of capacity is sent again.
-const CAPACITY_RETRIES: usize = 50;
-
-/// The pause before such a read is sent again.
-const CAPACITY_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// One kept best-chain block.
 #[derive(Clone, Debug)]
@@ -292,24 +286,6 @@ fn own(transaction: &TransactionHandle) -> Arc<Transaction> {
     }
 }
 
-/// Reads from the state, again after a pause while it refuses for lack of read capacity, at most
-/// [`CAPACITY_RETRIES`] times. Any other error is `None`.
-async fn read<ZS>(state: ZS, request: zs::ReadRequest) -> Option<zs::ReadResponse>
-where
-    ZS: Service<zs::ReadRequest, Response = zs::ReadResponse, Error = BoxError> + Clone,
-{
-    for _ in 0..=CAPACITY_RETRIES {
-        match state.clone().oneshot(request.clone()).await {
-            Ok(response) => return Some(response),
-            Err(error) if is_read_capacity_refusal(&*error) => {
-                tokio::time::sleep(CAPACITY_RETRY_DELAY).await
-            }
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
 /// The reset task (see the module documentation).
 async fn find<ZS>(
     tip: (Height, block::Hash),
@@ -340,8 +316,10 @@ where
             if walked.len() >= KEPT_BLOCKS {
                 break;
             }
-            let Some(zs::ReadResponse::OffChainBlock(Some((block, _)))) =
-                read(read_state.clone(), zs::ReadRequest::OffChainBlock(hash)).await
+            let Ok(zs::ReadResponse::OffChainBlock(Some((block, _)))) = read_state
+                .clone()
+                .oneshot(zs::ReadRequest::OffChainBlock(hash))
+                .await
             else {
                 break;
             };
@@ -351,7 +329,7 @@ where
             if let Some(height) = block.coinbase_height() {
                 lowest_disconnected = Some(lowest_disconnected.map_or(height, |l| l.min(height)));
             }
-            // Not the block's handle: up to `KEPT_BLOCKS` of them would use up the read limit.
+            // Not the block's handle: up to `KEPT_BLOCKS` of them would hold the shared block memory.
             let transactions: Vec<_> = block
                 .transactions()
                 .filter(|transaction| !transaction.is_coinbase())
@@ -364,12 +342,15 @@ where
         }
     }
     for block in kept {
-        let depth = read(read_state.clone(), zs::ReadRequest::Depth(block.hash)).await;
+        let depth = read_state
+            .clone()
+            .oneshot(zs::ReadRequest::Depth(block.hash))
+            .await;
         match depth {
-            Some(zs::ReadResponse::Depth(Some(_))) => {
+            Ok(zs::ReadResponse::Depth(Some(_))) => {
                 highest_connected = highest_connected.max(Some(block.height));
             }
-            Some(zs::ReadResponse::Depth(None)) => {
+            Ok(zs::ReadResponse::Depth(None)) => {
                 lowest_disconnected =
                     Some(lowest_disconnected.map_or(block.height, |l| l.min(block.height)));
                 found.disconnected.push(block.hash);
@@ -383,8 +364,10 @@ where
                 // KY-36: the chain tip carries no sidecar; the state's copy of the block does.
                 #[cfg(feature = "yugen")]
                 if block.transactions.iter().any(|tx| is_bundle(tx)) {
-                    if let Some(zs::ReadResponse::OffChainBlock(Some((full, _)))) =
-                        read(read_state.clone(), zs::ReadRequest::OffChainBlock(block.hash)).await
+                    if let Ok(zs::ReadResponse::OffChainBlock(Some((full, _)))) = read_state
+                        .clone()
+                        .oneshot(zs::ReadRequest::OffChainBlock(block.hash))
+                        .await
                     {
                         found.yugen_proofs.extend(bundle_proofs(&full));
                     }
@@ -403,9 +386,12 @@ where
         .saturating_sub(u32::try_from(KEPT_BLOCKS).unwrap_or(u32::MAX) - 1);
     let start = highest_connected.map_or(lowest, |height| (height.0 + 1).max(lowest));
     for height in start..=tip.0 .0 {
-        let Some(zs::ReadResponse::Block(Some(block))) =
-            read(read_state.clone(), zs::ReadRequest::Block(Height(height).into())).await
+        let Ok(zs::ReadResponse::Block(Some(block))) = read_state
+            .clone()
+            .oneshot(zs::ReadRequest::Block(Height(height).into()))
+            .await
         else {
+            // Only a finalized block's read can be refused for capacity, and none is disconnected.
             continue;
         };
         found.filled.push(KeptBlock {
