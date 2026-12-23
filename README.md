@@ -79,23 +79,24 @@ docker run --rm --entrypoint koganyd koganyd --version
 
 ## Versioning
 
-The package is `kogany` (cargo prints `Compiling kogany v1.8.0-rc1`); its directory,
+The package is `kogany` (cargo prints `Compiling kogany v1.9.0-ycash.beta6`); its directory,
 `crates/zakurad`, and its library name, `zakurad`, stay upstream's so upstream syncs keep merging.
-The version line is Zakura's: the package version is the Zakura version kogany tracks
-(`1.8.0-rc1` now). The build metadata is kogany's own, counted from the tag
+The package version was the Zakura version kogany tracked through `1.8.0-rc1`; from
+`v1.9.0-ycash.beta6` it is kogany's release number (`1.9.0-ycash.beta6` now), since the release
+guard requires a tag's X.Y.Z to equal it. The build metadata is kogany's own, counted from the tag
 `kogany-ycash-baseline`, never from an upstream `v*` tag; for example:
 
 ```text
 $ koganyd --version
-koganyd 1.8.0-rc1+kogany.31.g4e67df4e3a1b
+koganyd 1.9.0-ycash.beta6+kogany.31.g4e67df4e3a1b
 ```
 
 `31` is the number of commits since `kogany-ycash-baseline`
 (`git describe --tags --match kogany-ycash-baseline --long`), `g…` the commit, and `.modified` is
 appended for uncommitted changes. A build without `.git` (the Docker image) has no count and
-prints `koganyd 1.8.0-rc1+kogany.g<commit>` from the commit it was given (`SHORT_SHA`). The same
+prints `koganyd 1.9.0-ycash.beta6+kogany.g<commit>` from the commit it was given (`SHORT_SHA`). The same
 version is in the startup diagnostics and the `kogany.build.info` metric. The user agent carries
-the package version only, `/koganyd:1.8.0-rc1/`: ycashd keeps only `[A-Za-z0-9 .-/:]` of a peer's
+the package version only, `/koganyd:1.9.0-ycash.beta6/`: ycashd keeps only `[A-Za-z0-9 .-/:]` of a peer's
 subversion, so a `+` would be dropped. A release build cut at a tag `v<X.Y.Z>-ycash.<beta|rc><n>`
 advertises the release name instead, e.g. `/koganyd:1.8.0-ycash.beta3/`. Upstream's `zakurad`
 (built without the `ycash` feature) keeps Zakura's scheme.
@@ -150,7 +151,7 @@ with a Zcash network's on one host.
 - Ycash mainnet and regtest share Zcash's magic. A Zcash peer is refused by its protocol version
   and by its port ([Ports](#ports)), and the Zakura P2P v2
   overlay, which identifies a chain by its genesis hash, is off (decision K-11).
-- User agent: `/koganyd:<package version>/`, e.g. `/koganyd:1.8.0-rc1/` ([Versioning](#versioning)).
+- User agent: `/koganyd:<package version>/`, e.g. `/koganyd:1.9.0-ycash.beta6/` ([Versioning](#versioning)).
 - Addresses: transparent `s1…`/`s3…` on mainnet, `sm…` on the testnets and regtest; Sapling
   `ys…`, `ytestsapling…`, `yregtestsapling…`; post-quantum `sqf…`/`sqs…`, `tqf…`/`tqs…`,
   `rqf…`/`rqs…` (the scheme in the prefix: FN-DSA-512 / SLH-DSA, D-9); Yellowback (YED) `yb…`,

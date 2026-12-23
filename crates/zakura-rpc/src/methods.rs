@@ -2731,6 +2731,8 @@ where
             transactions: block_index_info.and_then(|info| info.chain_tx_count),
             #[cfg(feature = "ycash")]
             transparent_pools: Some(TransparentPoolsInfo::new(block_index_info.as_ref(), false)),
+            #[cfg(feature = "ycash")]
+            sapling_withdraw_only: SaplingWithdrawOnlyInfo::of(network, tip_height),
             header_chain,
         };
 
@@ -6213,6 +6215,16 @@ pub struct GetBlockchainInfoResponse {
     #[getset(get = "pub")]
     upgrades: IndexMap<ConsensusBranchIdHex, NetworkUpgradeInfo>,
 
+    /// Ycash (kogany), Sapling withdraw-only (ycashd's `saplingWithdrawOnly`): present only on a
+    /// network that has the height (a height, not an upgrade, so not under `upgrades`).
+    #[cfg(feature = "ycash")]
+    #[serde(
+        default,
+        rename = "saplingWithdrawOnly",
+        skip_serializing_if = "Option::is_none"
+    )]
+    sapling_withdraw_only: Option<SaplingWithdrawOnlyInfo>,
+
     /// Branch IDs of the current and upcoming consensus rules
     #[getset(get_copy = "pub")]
     consensus: TipConsensusBranch,
@@ -6221,6 +6233,34 @@ pub struct GetBlockchainInfoResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[getset(get = "pub")]
     header_chain: Option<HeaderChainInfo>,
+}
+
+/// Ycash (kogany): the `saplingWithdrawOnly` object of `getblockchaininfo` (ycashd
+/// `src/rpc/blockchain.cpp`; ycash6 doc/yugen-node.md "Sapling withdraw-only"): the height from
+/// which no transaction may add value to the Sapling pool, and whether the next block is under
+/// the rule.
+#[cfg(feature = "ycash")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SaplingWithdrawOnlyInfo {
+    /// The Sapling withdraw-only height.
+    height: Height,
+    /// Whether the next block (the tip's + 1) is at or above the height.
+    #[serde(rename = "nextblock")]
+    next_block: bool,
+}
+
+#[cfg(feature = "ycash")]
+impl SaplingWithdrawOnlyInfo {
+    /// The object for `network` with its chain tip at `tip`; `None` on a network without a
+    /// withdraw-only height, where `getblockchaininfo` has no such key.
+    pub fn of(network: &Network, tip: Height) -> Option<Self> {
+        let height = network.sapling_withdraw_only_height()?;
+        let next = Height(tip.0.saturating_add(1));
+        Some(Self {
+            height,
+            next_block: network.is_sapling_withdraw_only_active(next),
+        })
+    }
 }
 
 /// One hash-qualified frontier in the authoritative header-chain state.
@@ -6389,6 +6429,8 @@ impl Default for GetBlockchainInfoResponse {
             transactions: None,
             #[cfg(feature = "ycash")]
             transparent_pools: None,
+            #[cfg(feature = "ycash")]
+            sapling_withdraw_only: None,
             pruned: false,
             prune_height: None,
             size_on_disk: 0,
@@ -6445,6 +6487,8 @@ impl GetBlockchainInfoResponse {
             transactions: None,
             #[cfg(feature = "ycash")]
             transparent_pools: None,
+            #[cfg(feature = "ycash")]
+            sapling_withdraw_only: None,
             pruned,
             prune_height,
             size_on_disk,

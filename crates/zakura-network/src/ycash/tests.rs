@@ -160,7 +160,7 @@ fn minimum_peer_version_never_exceeds_the_advertised_version() {
         for height in heights {
             let minimum = Version::min_remote_for_height(&network, Height(height));
             assert!(
-                minimum <= CURRENT_NETWORK_PROTOCOL_VERSION,
+                minimum <= advertised_version(&network),
                 "{minimum:?} above the advertised version at {height} on {network:?}",
             );
             assert!(minimum >= MIN_PEER_PROTO_VERSION);
@@ -177,6 +177,89 @@ fn minimum_peer_version_never_exceeds_the_advertised_version() {
         Version::min_remote_for_height(&network, Height(103)),
         Version(270_200)
     );
+}
+
+/// The PQ coinbase rule raises the minimum peer version from step 1 on the default (`fast`)
+/// testnet only (pqready plan PQ-D26, RC-3; the lead architect 2026-12-13), and only there does
+/// kogany advertise the raised version: Mainnet, the shadow-fork testnets and Regtest advertise
+/// and ask exactly what they did.
+#[test]
+fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
+    let raised = Version(PQ_COINBASE_PROTOCOL_VERSION);
+    assert_eq!(raised, Version(270_300));
+
+    let fast = Network::new_default_testnet();
+    let step1 = fast
+        .pq_coinbase_step1_height()
+        .expect("the fast testnet has a step 1 height");
+    assert_eq!(step1, Height(527_008));
+    assert_eq!(advertised_version(&fast), raised);
+    assert_eq!(
+        Version::min_remote_for_height(&fast, Height(step1.0 - 1)),
+        Version(270_200)
+    );
+    assert_eq!(Version::min_remote_for_height(&fast, step1), raised);
+    assert_eq!(
+        Version::min_remote_for_height(&fast, Height(535_072)),
+        raised
+    );
+    assert_eq!(Version::min_remote_for_height(&fast, Height::MAX), raised);
+
+    for network in [
+        Network::Mainnet,
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+        regtest(),
+        vault_regtest(103),
+    ] {
+        assert_eq!(
+            advertised_version(&network),
+            CURRENT_NETWORK_PROTOCOL_VERSION
+        );
+        for height in [0, 103, 527_007, 527_008, 535_072, 3_000_000, Height::MAX.0] {
+            assert_eq!(
+                pq_coinbase_min_version(&network, Height(height)),
+                None,
+                "{network:?} at {height}"
+            );
+        }
+    }
+}
+
+/// A configured Testnet is not the default one, so it neither enforces the `fast` step heights
+/// nor advertises or asks the raised version, whether it has a magic of its own or keeps the
+/// `fast` magic and changes another key (one predicate, `is_default_testnet()`).
+#[test]
+fn a_configured_testnet_has_no_pq_coinbase_peer_minimum() {
+    use zakura_chain::parameters::{testnet::Parameters, Magic};
+
+    let configured = [
+        Parameters::build()
+            .with_network_magic(Magic([9, 8, 7, 6]))
+            .expect("a free magic"),
+        Parameters::build()
+            .with_network_name("Renamed")
+            .expect("a valid network name"),
+        Parameters::build().with_disable_pow(true),
+        Parameters::build().with_slow_start_interval(Height(1)),
+    ];
+    for builder in configured {
+        let network = builder.to_network().expect("valid parameters");
+        assert!(!network.is_default_testnet());
+        assert_eq!(network.pq_coinbase_step1_height(), None);
+        assert_eq!(network.pq_coinbase_step2_height(), None);
+        assert_eq!(
+            advertised_version(&network),
+            CURRENT_NETWORK_PROTOCOL_VERSION
+        );
+        for height in [527_007, 527_008, 535_072, Height::MAX.0] {
+            assert_eq!(pq_coinbase_min_version(&network, Height(height)), None);
+            assert!(
+                Version::min_remote_for_height(&network, Height(height))
+                    < Version(PQ_COINBASE_PROTOCOL_VERSION)
+            );
+        }
+    }
 }
 
 #[test]
@@ -212,7 +295,9 @@ fn minimum_peer_version_is_the_ycash_floor_in_every_band() {
             "testnet height {height}",
         );
     }
-    for height in [510_400, 2_000_000] {
+    // From Vault to PQ coinbase step 1 (527,008) the minimum is Vault's; from step 1 it is raised
+    // (`pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only`).
+    for height in [510_400, 527_007] {
         assert_eq!(
             Version::min_remote_for_height(&Network::new_default_testnet(), Height(height)),
             Version(270_200),

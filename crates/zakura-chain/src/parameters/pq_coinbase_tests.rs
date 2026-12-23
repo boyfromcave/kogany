@@ -91,21 +91,180 @@ fn steps(network: &Network) -> (Option<u32>, Option<u32>) {
     )
 }
 
-/// No public network has a step height: Mainnet and every built-in testnet enforce neither
-/// step at any height.
+/// Only the default (`fast`) testnet compiles step heights (pqready plan PQ-D29): Mainnet, the
+/// shadow-fork testnets and default Regtest enforce neither step at any height.
 #[test]
-fn no_public_network_has_a_step_height() {
+fn only_the_fast_testnet_has_step_heights() {
     let networks = [
         Network::Mainnet,
-        Network::new_default_testnet(),
         Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
         Network::new_regtest(Default::default()),
     ];
     for network in networks {
         assert_eq!(steps(&network), (None, None), "{network}");
-        for height in [0, 1, 510_400, 3_200_000, u32::MAX / 2] {
+        for height in [0, 1, 510_400, 527_008, 535_072, 3_200_000, u32::MAX / 2] {
             assert_eq!(network.pq_coinbase_step(Height(height)), 0, "{network}");
         }
+    }
+
+    let fast = Network::new_default_testnet();
+    assert_eq!(steps(&fast), (Some(527_008), Some(535_072)));
+    assert_eq!(
+        (
+            super::ycash::testnet::PQ_COINBASE_STEP1_FAST,
+            super::ycash::testnet::PQ_COINBASE_STEP2_FAST
+        ),
+        (Height(527_008), Height(535_072))
+    );
+    for (height, step) in [
+        (510_400, 0),
+        (527_007, 0),
+        (527_008, 1),
+        (535_071, 1),
+        (535_072, 2),
+        (3_200_000, 2),
+    ] {
+        assert_eq!(fast.pq_coinbase_step(Height(height)), step, "{height}");
+    }
+}
+
+/// A configured Testnet never carries the `fast` testnet's compiled step heights (PQ-D29): not
+/// with no activation-height map (it inherits every other `fast` parameter), not with a map
+/// that replaces the schedule and not with one overlaid on it (`inherit_activation_heights`).
+/// So no configured Testnet enforces a step height it does not advertise: none is
+/// `is_default_testnet()`, and none is compatible with the default Testnet's peers.
+#[test]
+fn a_configured_testnet_never_inherits_the_fast_step_heights() {
+    let builder = || {
+        testnet::Parameters::build()
+            .with_network_name("ConfiguredTestnet")
+            .expect("a valid network name")
+    };
+    // The builder itself carries none; only the default Testnet's parameters add them.
+    assert!(!builder().is_compatible_with_default_parameters());
+    assert!(!testnet::Parameters::build().is_compatible_with_default_parameters());
+
+    let fast = Network::new_default_testnet();
+    let no_map = builder().to_network().expect("the fast schedule, renamed");
+    let overlaid = builder()
+        .with_activation_height_overlay(ConfiguredActivationHeights {
+            pq_falcon: Some(600_000),
+            ..Default::default()
+        })
+        .expect("an overlay that leaves the schedule alone")
+        .to_network()
+        .expect("valid parameters");
+    let replaced = builder()
+        .with_activation_heights(ConfiguredActivationHeights::from(fast.activation_list()))
+        .expect("the fast testnet's own heights")
+        .to_network()
+        .expect("valid parameters");
+    for network in [no_map, overlaid, replaced] {
+        assert_eq!(network.activation_list(), fast.activation_list());
+        assert!(!network.is_default_testnet());
+        assert_eq!(steps(&network), (None, None));
+        for height in [527_008, 535_072, 3_200_000] {
+            assert_eq!(network.pq_coinbase_step(Height(height)), 0);
+        }
+    }
+
+    // The default Testnet keeps them, however it is reached.
+    assert!(fast.is_default_testnet());
+    assert_eq!(steps(&fast), (Some(527_008), Some(535_072)));
+}
+
+/// One predicate keys both the compiled step heights and the peer minimum (PQ-D26, PQ-D29):
+/// `is_default_testnet()`. A configured Testnet that keeps the `fast` magic but changes any
+/// other key, or takes a magic of its own, has no step heights and no peer minimum; the default
+/// Testnet has both, from 527,008; no other network has either.
+#[test]
+fn the_step_heights_and_the_peer_minimum_share_one_predicate() {
+    use super::ycash::{magics, pq_coinbase_peer_min_version};
+    use crate::parameters::Magic;
+
+    let build = testnet::Parameters::build;
+    let configured = [
+        (
+            "its own magic",
+            build()
+                .with_network_magic(Magic([9, 8, 7, 6]))
+                .expect("a free magic"),
+        ),
+        (
+            "its own magic and name",
+            build()
+                .with_network_name("OwnMagic")
+                .expect("a valid network name")
+                .with_network_magic(Magic([9, 8, 7, 7]))
+                .expect("a free magic"),
+        ),
+        (
+            "the fast magic, set",
+            build()
+                .with_network_magic(magics::TESTNET_FAST)
+                .expect("the fast magic"),
+        ),
+        (
+            "name",
+            build()
+                .with_network_name("Renamed")
+                .expect("a valid network name"),
+        ),
+        ("disable_pow", build().with_disable_pow(true)),
+        (
+            "slow start interval",
+            build().with_slow_start_interval(Height(1)),
+        ),
+        (
+            "max block time start height",
+            build().with_max_block_time_start_height(Height(1)),
+        ),
+    ];
+    for (key, builder) in configured {
+        // The default magic stays the default magic: only the changed key differs.
+        let network = builder
+            .to_network()
+            .unwrap_or_else(|error| panic!("{key}: {error}"));
+        assert_eq!(steps(&network), (None, None), "{key}");
+        assert_eq!(pq_coinbase_peer_min_version(&network), None, "{key}");
+        for height in [527_007, 527_008, 535_072, 3_200_000] {
+            assert_eq!(network.pq_coinbase_step(Height(height)), 0, "{key}");
+        }
+        // A builder that changes nothing is the default Testnet's value without its compiled
+        // step heights, so it is not the default Testnet either.
+        assert!(!network.is_default_testnet(), "{key}");
+    }
+
+    // A magic set after the heights leaves the configured step heights alone.
+    let ordered = build()
+        .with_activation_heights(heights(Some(8), Some(8), Some(1_000_000)))
+        .expect("a valid schedule")
+        .with_network_magic(Magic([9, 8, 7, 6]))
+        .expect("a free magic")
+        .clear_funding_streams()
+        .to_network()
+        .expect("valid parameters");
+    assert_eq!(steps(&ordered), (Some(8), Some(1_000_000)));
+    assert_eq!(pq_coinbase_peer_min_version(&ordered), None);
+
+    let fast = Network::new_default_testnet();
+    assert!(fast.is_default_testnet());
+    assert_eq!(steps(&fast), (Some(527_008), Some(535_072)));
+    assert_eq!(
+        pq_coinbase_peer_min_version(&fast),
+        Some((270_300, Height(527_008)))
+    );
+
+    for network in [
+        Network::Mainnet,
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+        Network::new_regtest(Default::default()),
+        regtest(Some(8), Some(9), Some(20)).expect("a valid Regtest schedule"),
+    ] {
+        assert!(!network.is_default_testnet(), "{network}");
+        assert_eq!(pq_coinbase_peer_min_version(&network), None, "{network}");
     }
 }
 

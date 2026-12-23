@@ -364,6 +364,51 @@ pub fn disabled_add_to_orchard_pool(
     Ok(())
 }
 
+/// Ycash (kogany): Sapling withdraw-only (PQREADY plan PQ-D8, PQ-D13; ycash6
+/// `ContextualCheckTransaction`, doc/yugen-node.md "Sapling withdraw-only", cross-line contract
+/// rules 1 to 4).
+///
+/// At a `height` at or above the network's withdraw-only height
+/// ([`Network::is_sapling_withdraw_only_active`]) a transaction whose Sapling value balance is
+/// negative is invalid. The value balance is the signed `valueBalanceSapling` field as
+/// serialized ([`Transaction::sapling_value_balance`]): the value of the transaction's Sapling
+/// spends less the value of its Sapling outputs, not the change of the chain's Sapling value
+/// pool, which has the opposite sign. Zero (with or without Sapling outputs) and positive
+/// balances are valid, so Sapling change and Sapling-to-Sapling payments continue.
+///
+/// Keyed on the withdraw-only height alone: no network upgrade, branch ID or epoch enters it.
+/// Every transaction is examined, the coinbase included and whatever its version group; this
+/// rule adds no coinbase-specific test (from step 2 the PQ coinbase rule already refuses any
+/// Sapling output in a coinbase, and the withdraw-only height is never below step 2). Upstream
+/// Zakura's companion `coinbase_has_no_sapling_outputs` (NU8) is deliberately not ported.
+/// Below the height, or on a network without one, nothing changes.
+pub fn sapling_withdraw_only(
+    tx: &Transaction,
+    height: Height,
+    network: &Network,
+) -> Result<(), TransactionError> {
+    sapling_withdraw_only_at(tx, height, network.sapling_withdraw_only_height())
+}
+
+/// Ycash (kogany): [`sapling_withdraw_only`] for a given withdraw-only height `withdraw_only`
+/// (`None`: never) instead of a network's. The rule reads nothing else of the network, so the
+/// shared vectors (`testdata/yellowback/sapling_withdraw_only_vectors.json`, which assume a
+/// schedule that sets the height alone, one the start-up refusals do not accept) are replayed
+/// through it.
+pub fn sapling_withdraw_only_at(
+    tx: &Transaction,
+    height: Height,
+    withdraw_only: Option<Height>,
+) -> Result<(), TransactionError> {
+    if withdraw_only.is_some_and(|withdraw_only| height >= withdraw_only)
+        && tx.sapling_value_balance().sapling_amount() < Amount::<NegativeAllowed>::zero()
+    {
+        return Err(TransactionError::SaplingWithdrawOnly);
+    }
+
+    Ok(())
+}
+
 /// Check that a coinbase transaction has no Orchard shielded bundle after NU6.3.
 ///
 /// From NU6.3 onward, shielded coinbase outputs use the Ironwood pool instead
@@ -839,6 +884,8 @@ pub mod ycash_standard;
 // kogany: PQ coinbase step 2 (pqready plan PQ-D5).
 #[cfg(all(test, feature = "ycash"))]
 mod pq_coinbase_tests;
+#[cfg(test)]
+mod sapling_withdraw_only_tests;
 
 /// Ycash (kogany): a standard script kind, the `zcash_script` solver's or a TX_PQPKH (ycash6
 /// `Solver`'s `TX_PQPKH`, quantum spec §2.1).

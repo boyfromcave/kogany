@@ -12,7 +12,7 @@ Where these documents name a Zcash value, a `koganyd` uses Ycash's instead:
 | Zakura (Zcash) | kogany (Ycash) |
 | --- | --- |
 | package `zakura`, binary `zakurad`, user agent `/Zakura:<version>/` | package `kogany`, binary `koganyd`, user agent `/koganyd:<version>/` |
-| version `1.7.0+<n>.g<sha>` (`<n>` since an upstream `v*` tag) | version `1.8.0-rc1+kogany.<n>.g<sha>` (`<n>` since `kogany-ycash-baseline`; see [Versioning](../README.md#versioning)) |
+| version `1.7.0+<n>.g<sha>` (`<n>` since an upstream `v*` tag) | version `1.9.0-ycash.beta6+kogany.<n>.g<sha>` (`<n>` since `kogany-ycash-baseline`; see [Versioning](../README.md#versioning)) |
 | config `zakura.toml`, cache directory `zakura/`, identity `~/.zakura` | config `kogany.toml`, cache directory `kogany/`, identity `~/.kogany` |
 | P2P 8233 / 18233, RPC 8232 / 18232 | P2P 8833 / 18833 (`fast`) / 18933 (`slow`) / 18344 (regtest), RPC 8832 / 18832 / 18932 / 18832 ([Ports](../README.md#ports)) |
 | Zcash's DNS seeders | `seed.ycash.xyz` (mainnet) |
@@ -354,7 +354,8 @@ behaviours follow ycashd's there, each against Zakura's own:
     restart with other heights. The state database keeps the heights its chain was validated
     under, and the Falcon height its scheme test reads from step 1 (the file
     `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon>`, each a height
-    or `none`). Where a height differs and the node holds a block at or above the smaller of
+    or `none`, and a fourth field, the Sapling withdraw-only height (below), only where one is
+    set, so an earlier build still reads the record of a node without one). Where a height differs and the node holds a block at or above the smaller of
     the old and the new one (for the Falcon height, also at or above a step 1 height), the node
     does not start: "The heights of the post-quantum coinbase rule have changed (step 1: ...,
     was ...; step 2: ..., was ...; Falcon: ..., was ...) and this node's chain (height N) has
@@ -384,6 +385,31 @@ behaviours follow ycashd's there, each against Zakura's own:
     `bad-txns-premature-spend-of-coinbase` on ycashd, as before this rule.
 
   `rpcversion` is 14 with this rule.
+- **Sapling withdraw-only** (ycashd `doc/yugen-node.md`, "Sapling withdraw-only", and its
+  cross-line contract). From a height of its own, W (`sapling_withdraw_only_height` beside the
+  activation heights, on regtest only, as ycashd's `-saplingwithdrawonlyheight`; a configured
+  testnet refuses it; no public network has one yet), a transaction whose Sapling value balance
+  (the signed `valueBalanceSapling` field as serialized: its Sapling spends less its Sapling
+  outputs) is negative is invalid: `bad-txns-sapling-withdraw-only`, in a block at the block's
+  height and in the mempool at the next block's. Value may still leave Sapling, with Sapling
+  change, and move between Sapling addresses. Every transaction is examined, whatever its
+  version group; the rule is keyed on W alone, never on an upgrade or branch ID, and adds no
+  coinbase test (from step 2 the coinbase rule already refuses a Sapling coinbase output).
+  - _Schedule._ The node does not start, with ycashd's texts, with W and no step 2 height, W
+    below step 2, W and no Yugen height, or W below Yugen. W equal to either is allowed.
+  - _Mempool._ When the tip reaches the block before W, every transaction with a negative
+    Sapling value balance leaves the mempool with its descendants, each logged with its txid;
+    a reorg empties the mempool and verifies it again at the new tip, which refuses them from W.
+    A peer that relays one is given a cooldown, not a ban (ycashd scores it 10).
+  - _The calls._ `getblockchaininfo` carries `"saplingWithdrawOnly": {"height": n,
+    "nextblock": bool}` on a network that has the height, and nothing on any other.
+    `rpcversion` stays 14.
+  - _Changed height._ W is guarded as the coinbase heights are: the heights record's fourth
+    field. Where W differs from the recorded one and the node holds a block at or above the
+    smaller of the two, or the record has no W (written by a release without the rule) and the
+    chain reaches this node's W, the node does not start and names the state cache to delete.
+  - _Checkpoints._ A checkpoint-verified block is not examined; no checkpoint may be added at or
+    above W unless ycashd adds the same one.
 - **The YED payout key.** A transparent P2PKH `mining.miner_address` is also the Yellowback payout
   key the coinbase tag names, as ycashd takes `-mineraddress` when no `-yellowbackpayoutaddress`
   is set. `mining.yellowback_payout_address` (ycashd `-yellowbackpayoutaddress`) names the key

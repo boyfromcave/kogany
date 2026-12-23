@@ -143,6 +143,11 @@ proptest! {
 
             mempool.enable(&mut recent_syncs).await;
 
+            // Ycash Sapling withdraw-only: from the network's height on, chain growth removes
+            // Sapling deposits from the mempool (`Storage::remove_sapling_deposits`), which this
+            // property does not model, so keep every generated tip below that height.
+            clamp_below_sapling_withdraw_only(&mut previous_chain_tip.0, &network);
+
             // Set the initial chain tip.
             chain_tip_sender.set_best_non_finalized_tip(previous_chain_tip.0.clone());
 
@@ -151,7 +156,8 @@ proptest! {
 
             for (fake_chain_tip, transaction) in fake_chain_tips.iter().zip(transactions.iter_mut()) {
                 // Obtain a new chain tip based on the previous one.
-                let chain_tip = fake_chain_tip.to_chain_tip_block(&previous_chain_tip, &network);
+                let mut chain_tip = fake_chain_tip.to_chain_tip_block(&previous_chain_tip, &network);
+                clamp_below_sapling_withdraw_only(&mut chain_tip, &network);
 
                 // Adjust the transaction expiry height based on the new chain
                 // tip height so that the mempool does not evict the transaction
@@ -325,6 +331,8 @@ fn is_scored_but_never_bans(error: &TransactionError) -> bool {
         WrongConsensusBranchId
             | MissingConsensusBranchId
             | DisabledAddToSproutPool
+            // Sapling withdraw-only: keyed on the next block's height.
+            | SaplingWithdrawOnly
             | LockedUntilAfterBlockHeight(_)
             | LockedUntilAfterBlockTime(_)
             | ImmatureTransparentCoinbaseSpend { .. }
@@ -623,6 +631,19 @@ fn setup(
         recent_syncs,
         chain_tip_sender,
     )
+}
+
+/// Keeps `tip` far enough below the network's Sapling withdraw-only height (if it has one)
+/// that [`CHAIN_LENGTH`] growths from it never reach the height, so the mempool's
+/// withdraw-only sweep cannot remove the generated transactions.
+fn clamp_below_sapling_withdraw_only(tip: &mut ChainTipBlock, network: &Network) {
+    if let Some(withdraw_only) = network.sapling_withdraw_only_height() {
+        let limit = withdraw_only
+            .0
+            .saturating_sub(CHAIN_LENGTH as u32 + 1)
+            .max(1);
+        tip.height = block::Height(tip.height.0 % limit);
+    }
 }
 
 /// A helper enum for simulating either a chain reset or growth.

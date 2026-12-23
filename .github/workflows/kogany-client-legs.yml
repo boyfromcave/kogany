@@ -19,14 +19,15 @@ on:
       - '**'
       - '!**.md'
       - '!docs/**'
+      - '!doc/**'
       - 'docs/specs/**'
       - '!LICENSE-*'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
   schedule:
-    # Daily (CI efficiency, 2026-12-02): the `due` job dispatches this workflow on upgrade/yugen
-    # every night and runs it here, on the default branch upgrade/vault, on Sundays only; either
-    # is skipped when the branch tip already has a successful run of this workflow.
+    # Daily, on the default branch upgrade/pqready only (lead architect, 2026-12-20: no scheduled run
+    # on upgrade/yugen or upgrade/vault, which are records); the `due` job skips the night when the
+    # branch tip already has a successful run of this workflow.
     - cron: '7 6 * * *'
   workflow_dispatch:
 
@@ -66,12 +67,8 @@ jobs:
             n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kogany-client-legs.yml/runs?head_sha=$sha&status=success&per_page=1" -q .total_count)
             [ "$n" -gt 0 ]
           }
-          if green upgrade/yugen; then echo "upgrade/yugen tip already green"; else
-            gh workflow run kogany-client-legs.yml --repo "$GITHUB_REPOSITORY" --ref upgrade/yugen \
-              || echo "::warning::could not dispatch on upgrade/yugen"
-          fi
           run=false
-          if [ "$(date -u +%u)" = 7 ] && ! green "$REF"; then run=true; fi
+          if green "$REF"; then echo "$REF tip already green"; else run=true; fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   koganyd:
@@ -271,7 +268,7 @@ jobs:
       YOLO_REPO: boyfromcave/yolo
       YOLO_REV: b3abf818ba2c9f0d5234da461757efbcd96eb4a5      # yolo upgrade/vault (#17, beta3; kogany mode since W8-c)
       YCASH6_REPO: boyfromcave/ycash6
-      YCASH6_REV: d50e3b843122b46010326a4ea0bbf8cb5bd14ab1    # ycash6 upgrade/vault (#145, beta4 P1 tag v2), as kogany-mixed.yml
+      YCASH6_REV: 0517468916a80ba0adea035ce3eab4276f487bba    # ycash6 upgrade/pqready (#230 merge), as kogany-mixed.yml
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

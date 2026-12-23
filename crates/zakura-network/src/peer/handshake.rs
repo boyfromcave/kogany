@@ -833,6 +833,13 @@ where
         .single()
         .expect("in-range number of seconds and valid nanosecond");
 
+    // kogany: the default (`fast`) testnet advertises the PQ coinbase step 2 version (RC-3);
+    // every other network the crate's version.
+    #[cfg(feature = "ycash")]
+    let advertised_version = crate::ycash::advertised_version(&config.network);
+    #[cfg(not(feature = "ycash"))]
+    let advertised_version = constants::CURRENT_NETWORK_PROTOCOL_VERSION;
+
     let (their_addr, our_services, our_listen_addr) = match connected_addr {
         // Version messages require an address, so we use
         // an unspecified address for Isolated connections
@@ -868,7 +875,7 @@ where
         .unwrap_or(block::Height(0));
 
     let our_version = VersionMessage {
-        version: constants::CURRENT_NETWORK_PROTOCOL_VERSION,
+        version: advertised_version,
         services: our_services,
         timestamp,
         address_recv: AddrInVersion::new(their_addr, PeerServices::NODE_NETWORK),
