@@ -37,7 +37,8 @@
 // them into type aliases would not make the code clearer.
 #![allow(clippy::type_complexity)]
 
-// kogany: Ycash's Sprout pool is open, so a build that skips Sprout proofs accepts invalid blocks.
+// kogany: Ycash's Sprout pool is open. Without `sprout` a block with a valid JoinSplit is refused
+// (`SproutVerifierNotBuilt`).
 #[cfg(all(feature = "ycash", not(feature = "sprout")))]
 compile_error!("the `ycash` feature needs the `sprout` feature");
 
