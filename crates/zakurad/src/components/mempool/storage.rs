@@ -1377,9 +1377,9 @@ impl Storage {
         removed
     }
 
-    /// Ycash, Sapling withdraw-only (PQREADY plan PQ-D8; cross-line contract rule 6, ycashd
+    /// Ycash, Sapling no-deposit (PQREADY plan PQ-D8; cross-line contract rule 6, ycashd
     /// `CTxMemPool::removeSaplingDeposits`): where the next block, at `next`, is at or above the
-    /// withdraw-only height, removes every transaction whose Sapling value balance is negative,
+    /// no-deposit height, removes every transaction whose Sapling value balance is negative,
     /// with its descendants. Nothing removed is kept aside: such a transaction is accepted again
     /// only if it is sent again below the height. Each removal is logged at `info` with its id.
     /// Returns every removed id.
@@ -1395,7 +1395,7 @@ impl Storage {
         network: &zakura_chain::parameters::Network,
         next: zakura_chain::block::Height,
     ) -> HashSet<UnminedTxId> {
-        if !network.is_sapling_withdraw_only_active(next) {
+        if !network.is_sapling_no_deposit_active(next) {
             return HashSet::new();
         }
         let deposits: Vec<transaction::Hash> = self
@@ -1415,12 +1415,11 @@ impl Storage {
                 continue;
             }
             tracing::info!(
-                "Sapling withdraw-only: removed from the mempool a transaction that adds value to \
-                 Sapling (txid {}, {} with its descendants) at height {}; its coins return to the \
-                 sender's wallet",
+                "Sapling no-deposit: removed from the mempool a transaction that adds value to \
+                 Sapling (txid {}, {} with its descendants); it stays unmined, and its sender's \
+                 coins are spendable again once it expires or is abandoned",
                 mined_id,
-                with_descendants.len(),
-                next.0
+                with_descendants.len()
             );
             removed.extend(with_descendants);
         }
@@ -1503,7 +1502,7 @@ impl Storage {
     }
 }
 
-/// Ycash, Sapling withdraw-only: does `tx` add value to the Sapling pool, that is, is its
+/// Ycash, Sapling no-deposit: does `tx` add value to the Sapling pool, that is, is its
 /// `valueBalanceSapling` negative (cross-line contract rule 1)?
 #[cfg(feature = "ycash")]
 fn is_sapling_deposit(tx: &zakura_chain::transaction::Transaction) -> bool {

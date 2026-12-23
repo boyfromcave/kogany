@@ -2746,7 +2746,7 @@ where
             #[cfg(feature = "ycash")]
             transparent_pools: Some(TransparentPoolsInfo::new(block_index_info.as_ref(), false)),
             #[cfg(feature = "ycash")]
-            sapling_withdraw_only: SaplingWithdrawOnlyInfo::of(network, tip_height),
+            sapling_no_deposit: SaplingNoDepositInfo::of(network, tip_height),
             header_chain,
         };
 
@@ -6233,15 +6233,15 @@ pub struct GetBlockchainInfoResponse {
     #[getset(get = "pub")]
     upgrades: IndexMap<ConsensusBranchIdHex, NetworkUpgradeInfo>,
 
-    /// Ycash (kogany), Sapling withdraw-only (ycashd's `saplingWithdrawOnly`): present only on a
+    /// Ycash (kogany), Sapling no-deposit (ycashd's `saplingNoDeposit`): present only on a
     /// network that has the height (a height, not an upgrade, so not under `upgrades`).
     #[cfg(feature = "ycash")]
     #[serde(
         default,
-        rename = "saplingWithdrawOnly",
+        rename = "saplingNoDeposit",
         skip_serializing_if = "Option::is_none"
     )]
-    sapling_withdraw_only: Option<SaplingWithdrawOnlyInfo>,
+    sapling_no_deposit: Option<SaplingNoDepositInfo>,
 
     /// Branch IDs of the current and upcoming consensus rules
     #[getset(get_copy = "pub")]
@@ -6253,14 +6253,14 @@ pub struct GetBlockchainInfoResponse {
     header_chain: Option<HeaderChainInfo>,
 }
 
-/// Ycash (kogany): the `saplingWithdrawOnly` object of `getblockchaininfo` (ycashd
-/// `src/rpc/blockchain.cpp`; ycash6 doc/yugen-node.md "Sapling withdraw-only"): the height from
+/// Ycash (kogany): the `saplingNoDeposit` object of `getblockchaininfo` (ycashd
+/// `src/rpc/blockchain.cpp`; ycash6 doc/yugen-node.md "Sapling no-deposit"): the height from
 /// which no transaction may add value to the Sapling pool, and whether the next block is under
 /// the rule.
 #[cfg(feature = "ycash")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SaplingWithdrawOnlyInfo {
-    /// The Sapling withdraw-only height.
+pub struct SaplingNoDepositInfo {
+    /// The Sapling no-deposit height.
     height: Height,
     /// Whether the next block (the tip's + 1) is at or above the height.
     #[serde(rename = "nextblock")]
@@ -6268,15 +6268,15 @@ pub struct SaplingWithdrawOnlyInfo {
 }
 
 #[cfg(feature = "ycash")]
-impl SaplingWithdrawOnlyInfo {
+impl SaplingNoDepositInfo {
     /// The object for `network` with its chain tip at `tip`; `None` on a network without a
-    /// withdraw-only height, where `getblockchaininfo` has no such key.
+    /// no-deposit height, where `getblockchaininfo` has no such key.
     pub fn of(network: &Network, tip: Height) -> Option<Self> {
-        let height = network.sapling_withdraw_only_height()?;
+        let height = network.sapling_no_deposit_height()?;
         let next = Height(tip.0.saturating_add(1));
         Some(Self {
             height,
-            next_block: network.is_sapling_withdraw_only_active(next),
+            next_block: network.is_sapling_no_deposit_active(next),
         })
     }
 }
@@ -6448,7 +6448,7 @@ impl Default for GetBlockchainInfoResponse {
             #[cfg(feature = "ycash")]
             transparent_pools: None,
             #[cfg(feature = "ycash")]
-            sapling_withdraw_only: None,
+            sapling_no_deposit: None,
             pruned: false,
             prune_height: None,
             size_on_disk: 0,
@@ -6506,7 +6506,7 @@ impl GetBlockchainInfoResponse {
             #[cfg(feature = "ycash")]
             transparent_pools: None,
             #[cfg(feature = "ycash")]
-            sapling_withdraw_only: None,
+            sapling_no_deposit: None,
             pruned,
             prune_height,
             size_on_disk,

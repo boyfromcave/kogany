@@ -2,8 +2,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
-//! Sapling withdraw-only (PQREADY plan PQ-D8, PQ-D13; ycash6 doc/yugen-node.md "Sapling
-//! withdraw-only", cross-line contract rules 1 to 3): the shared vectors replayed byte for byte,
+//! Sapling no-deposit (PQREADY plan PQ-D8, PQ-D13; ycash6 doc/yugen-node.md "Sapling
+//! no-deposit", cross-line contract rules 1 to 3): the shared vectors replayed byte for byte,
 //! the sign's boundary, and that nothing changes below the height or without one.
 
 use std::sync::Arc;
@@ -19,14 +19,14 @@ use zakura_chain::{
     transaction::Transaction,
 };
 
-use super::{sapling_withdraw_only, sapling_withdraw_only_at};
+use super::{sapling_no_deposit, sapling_no_deposit_at};
 use crate::error::TransactionError;
 
-const VECTORS: &str = "sapling_withdraw_only_vectors.json";
+const VECTORS: &str = "sapling_no_deposit_vectors.json";
 
-/// The second shared vector file (format `ycash-sapling-withdraw-only-vectors-2`): the cases that
+/// The second shared vector file (format `ycash-sapling-no-deposit-vectors-2`): the cases that
 /// need a full schedule and the checks before this rule's.
-const VECTORS_2: &str = "sapling_withdraw_only_vectors_2.json";
+const VECTORS_2: &str = "sapling_no_deposit_vectors_2.json";
 
 /// The shared vector file, after checking it against `testdata/yellowback/PIN` (the bytes the
 /// ycash6 line tests, audit leg (c)).
@@ -70,13 +70,13 @@ fn shared_vectors_replay() {
     let vectors = load_pinned();
     assert_eq!(
         vectors["format"].as_str(),
-        Some("ycash-sapling-withdraw-only-vectors-1")
+        Some("ycash-sapling-no-deposit-vectors-1")
     );
     assert_eq!(vectors["network"].as_str(), Some("regtest"));
-    let withdraw_only = Height(
-        vectors["withdrawOnlyHeight"]
+    let no_deposit = Height(
+        vectors["noDepositHeight"]
             .as_u64()
-            .expect("withdrawOnlyHeight")
+            .expect("noDepositHeight")
             .try_into()
             .expect("a height"),
     );
@@ -122,27 +122,23 @@ fn shared_vectors_replay() {
                     .expect("a height"),
             );
             let valid = check["valid"].as_bool().expect("valid");
-            let verdict = sapling_withdraw_only_at(&tx, height, Some(withdraw_only));
+            let verdict = sapling_no_deposit_at(&tx, height, Some(no_deposit));
             if valid {
                 assert_eq!(verdict, Ok(()), "{name} at {height:?}");
             } else {
                 assert_eq!(
                     check["reason"].as_str(),
-                    Some("bad-txns-sapling-withdraw-only"),
+                    Some("bad-txns-sapling-no-deposit"),
                     "{name} at {height:?}"
                 );
                 assert_eq!(
                     verdict,
-                    Err(TransactionError::SaplingWithdrawOnly),
+                    Err(TransactionError::SaplingNoDeposit),
                     "{name} at {height:?}"
                 );
             }
-            // No withdraw-only height: every case is valid at every height.
-            assert_eq!(
-                sapling_withdraw_only_at(&tx, height, None),
-                Ok(()),
-                "{name}"
-            );
+            // No no-deposit height: every case is valid at every height.
+            assert_eq!(sapling_no_deposit_at(&tx, height, None), Ok(()), "{name}");
         }
     }
     assert_eq!(
@@ -188,7 +184,7 @@ fn the_sign_boundary_is_the_serialized_field() {
             Amount::<NegativeAllowed>::try_from(value).expect("an amount");
         assert_eq!(vb(&changed), value);
         for height in [Height(20), Height(21), Height(1_000_000)] {
-            let verdict = sapling_withdraw_only_at(&changed, height, w);
+            let verdict = sapling_no_deposit_at(&changed, height, w);
             assert_eq!(
                 verdict.is_ok(),
                 valid,
@@ -196,10 +192,10 @@ fn the_sign_boundary_is_the_serialized_field() {
             );
         }
         // Below the height, and without one, nothing changes (rule 3).
-        assert_eq!(sapling_withdraw_only_at(&changed, Height(19), w), Ok(()));
-        assert_eq!(sapling_withdraw_only_at(&changed, Height(0), w), Ok(()));
+        assert_eq!(sapling_no_deposit_at(&changed, Height(19), w), Ok(()));
+        assert_eq!(sapling_no_deposit_at(&changed, Height(0), w), Ok(()));
         assert_eq!(
-            sapling_withdraw_only_at(&changed, Height(1_000_000), None),
+            sapling_no_deposit_at(&changed, Height(1_000_000), None),
             Ok(())
         );
     }
@@ -212,7 +208,7 @@ fn the_sign_boundary_is_the_serialized_field() {
 fn the_score_is_zero_in_the_mempool_and_100_in_a_block() {
     use crate::{error::BlockError, router::RouterError, VerifyBlockError};
 
-    let error = TransactionError::SaplingWithdrawOnly;
+    let error = TransactionError::SaplingNoDeposit;
     assert_eq!(error.mempool_misbehavior_score(), 0);
     for block_error in [
         VerifyBlockError::Transaction(error.clone()),
@@ -223,7 +219,7 @@ fn the_score_is_zero_in_the_mempool_and_100_in_a_block() {
     }
 }
 
-/// On a network without a withdraw-only height (every built-in network but the default `fast`
+/// On a network without a no-deposit height (every built-in network but the default `fast`
 /// Testnet in a `ycash` build, and Regtest by default) the network form of the rule never refuses.
 #[test]
 fn no_height_on_the_built_in_networks() {
@@ -249,10 +245,10 @@ fn no_height_on_the_built_in_networks() {
         Network::new_regtest(Default::default()),
     ];
     for network in networks {
-        assert_eq!(network.sapling_withdraw_only_height(), None, "{network}");
+        assert_eq!(network.sapling_no_deposit_height(), None, "{network}");
         for height in [Height(1), Height(3_000_000), Height::MAX] {
-            assert!(!network.is_sapling_withdraw_only_active(height));
-            assert_eq!(sapling_withdraw_only(&tx, height, &network), Ok(()));
+            assert!(!network.is_sapling_no_deposit_active(height));
+            assert_eq!(sapling_no_deposit(&tx, height, &network), Ok(()));
         }
     }
 }
@@ -271,9 +267,9 @@ fn the_fast_testnet_refuses_from_its_height() {
         .expect("parses");
     assert!(vb(&tx) < 0);
     let fast = Network::new_default_testnet();
-    assert_eq!(fast.sapling_withdraw_only_height(), Some(Height(536_224)));
-    assert_eq!(sapling_withdraw_only(&tx, Height(536_223), &fast), Ok(()));
-    assert!(sapling_withdraw_only(&tx, Height(536_224), &fast).is_err());
+    assert_eq!(fast.sapling_no_deposit_height(), Some(Height(536_224)));
+    assert_eq!(sapling_no_deposit(&tx, Height(536_223), &fast), Ok(()));
+    assert!(sapling_no_deposit(&tx, Height(536_224), &fast).is_err());
 }
 
 /// With a schedule the start-up refusals accept (step 2 at or below the height, Yugen at or
@@ -310,23 +306,23 @@ fn the_network_form_is_keyed_on_the_height_alone() {
             vault: Some(16),
             yugen: Some(yugen),
             pq_coinbase_step2: Some(step2),
-            sapling_withdraw_only: Some(w),
+            sapling_no_deposit: Some(w),
             ..Default::default()
         }));
-        assert_eq!(network.sapling_withdraw_only_height(), Some(Height(w)));
+        assert_eq!(network.sapling_no_deposit_height(), Some(Height(w)));
         for height in [1, 16, yugen.min(w - 1), w - 1] {
             assert_eq!(
-                sapling_withdraw_only(&deposit, Height(height), &network),
+                sapling_no_deposit(&deposit, Height(height), &network),
                 Ok(())
             );
         }
         for height in [w, w + 1, w + 1_000] {
             assert_eq!(
-                sapling_withdraw_only(&deposit, Height(height), &network),
-                Err(TransactionError::SaplingWithdrawOnly)
+                sapling_no_deposit(&deposit, Height(height), &network),
+                Err(TransactionError::SaplingNoDeposit)
             );
             assert_eq!(
-                sapling_withdraw_only(&change, Height(height), &network),
+                sapling_no_deposit(&change, Height(height), &network),
                 Ok(())
             );
         }
@@ -356,7 +352,7 @@ async fn shared_vectors_through_the_transaction_verifier() {
 
     let _init_guard = zakura_test::init();
     let vectors = load_pinned();
-    let w = u32::try_from(vectors["withdrawOnlyHeight"].as_u64().expect("W")).expect("a height");
+    let w = u32::try_from(vectors["noDepositHeight"].as_u64().expect("W")).expect("a height");
     let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         overwinter: Some(1),
         sapling: Some(1),
@@ -366,10 +362,10 @@ async fn shared_vectors_through_the_transaction_verifier() {
         vault: Some(16),
         yugen: Some(16),
         pq_coinbase_step2: Some(w),
-        sapling_withdraw_only: Some(w),
+        sapling_no_deposit: Some(w),
         ..Default::default()
     }));
-    assert_eq!(network.sapling_withdraw_only_height(), Some(Height(w)));
+    assert_eq!(network.sapling_no_deposit_height(), Some(Height(w)));
     let state = tower::service_fn(|_: zs::Request| async {
         Err::<zs::Response, zs::BoxError>("this test serves no state".into())
     });
@@ -405,7 +401,7 @@ async fn shared_vectors_through_the_transaction_verifier() {
                     .oneshot(request)
                     .await
                     .map(|_| ());
-                let refused = verdict == Err(TransactionError::SaplingWithdrawOnly);
+                let refused = verdict == Err(TransactionError::SaplingNoDeposit);
                 assert_eq!(
                     refused, !valid,
                     "{name} as a {kind} transaction at {height:?}: {verdict:?}"
@@ -418,13 +414,21 @@ async fn shared_vectors_through_the_transaction_verifier() {
 }
 
 /// The names of the second file's cases, in order.
-const V2_CASES: [&str; 6] = [
+const V2_CASES: [&str; 14] = [
     "coinbase-sapling-output",
     "yugen-group-sapling-deposit",
     "vault-yed-deposit",
     "vault-yed-from-sapling",
     "vb-nonzero-no-sapling-parts",
     "vb-zero-outputs-no-spends",
+    "coinbase-sapling-zero-output",
+    "joinsplit-vpub-new-to-sapling",
+    "joinsplit-vpub-old-and-deposit",
+    "yugen-group-sapling-vb-zero",
+    "yugen-group-sapling-withdraw",
+    "vault-spend-to-sapling",
+    "vault-spend-to-transparent",
+    "vb-positive-no-sapling-parts",
 ];
 
 /// kogany's name for a refusal in the second file: a Yugen reject reason as ycashd words it, else
@@ -443,7 +447,7 @@ fn kogany_reason(error: &TransactionError) -> String {
 }
 
 /// The second file, without a schedule (every build): each line's parser verdict, the fields as
-/// serialized, and that the rule alone (`sapling_withdraw_only_at`) refuses exactly where the file
+/// serialized, and that the rule alone (`sapling_no_deposit_at`) refuses exactly where the file
 /// names it as kogany's first reason and passes every valid case.
 #[test]
 fn shared_vectors_2_parse_and_rule() {
@@ -451,14 +455,14 @@ fn shared_vectors_2_parse_and_rule() {
     let vectors = load_pinned_file(VECTORS_2);
     assert_eq!(
         vectors["format"].as_str(),
-        Some("ycash-sapling-withdraw-only-vectors-2")
+        Some("ycash-sapling-no-deposit-vectors-2")
     );
     assert_eq!(vectors["network"].as_str(), Some("regtest"));
-    let w = vectors["withdrawOnlyHeight"]
+    let w = vectors["noDepositHeight"]
         .as_u64()
-        .expect("withdrawOnlyHeight");
-    assert_eq!(vectors["schedule"]["saplingWithdrawOnly"].as_u64(), Some(w));
-    let withdraw_only = Height(w.try_into().expect("a height"));
+        .expect("noDepositHeight");
+    assert_eq!(vectors["schedule"]["saplingNoDeposit"].as_u64(), Some(w));
+    let no_deposit = Height(w.try_into().expect("a height"));
     let cases = vectors["cases"].as_array().expect("cases");
     let names: Vec<&str> = cases
         .iter()
@@ -521,13 +525,13 @@ fn shared_vectors_2_parse_and_rule() {
                     .try_into()
                     .expect("a height"),
             );
-            let rule = sapling_withdraw_only_at(&tx, height, Some(withdraw_only));
+            let rule = sapling_no_deposit_at(&tx, height, Some(no_deposit));
             if check["valid"].as_bool().expect("valid") {
                 assert_eq!(rule, Ok(()), "{name} at {height:?}");
-            } else if check["reason"]["kogany"].as_str() == Some("SaplingWithdrawOnly") {
+            } else if check["reason"]["kogany"].as_str() == Some("SaplingNoDeposit") {
                 assert_eq!(
                     rule,
-                    Err(TransactionError::SaplingWithdrawOnly),
+                    Err(TransactionError::SaplingNoDeposit),
                     "{name} at {height:?}"
                 );
             }
@@ -539,8 +543,8 @@ fn shared_vectors_2_parse_and_rule() {
 /// parse, for a coinbase the block verifier's PQ coinbase rule (after the decryption rule) and its
 /// decryption rule, then the transaction verifier's quick checks and the Yugen check, in that
 /// order (`block.rs`, `transaction.rs`). Each check's verdict is the file's, with and without the
-/// withdraw-only height, and an invalid case's first refusal is the file's kogany reason. ycashd's
-/// verdicts are the same (`SaplingWithdrawOnlyV2.SharedVectors`), so the two lines agree case by case.
+/// no-deposit height, and an invalid case's first refusal is the file's kogany reason. ycashd's
+/// verdicts are the same (`SaplingNoDepositV2.SharedVectors`), so the two lines agree case by case.
 /// Every non-coinbase case is also given to the transaction verifier service itself (no state
 /// served): an invalid case is refused there with the file's kogany reason, before any state is
 /// asked, and a valid one is not refused by any of these rules.
@@ -593,11 +597,7 @@ async fn shared_vectors_2_replay_with_the_schedule() {
             yugen: at("yugen"),
             pq_coinbase_step1: at("pqCoinbaseStep1"),
             pq_coinbase_step2: at("pqCoinbaseStep2"),
-            sapling_withdraw_only: if with_w {
-                at("saplingWithdrawOnly")
-            } else {
-                None
-            },
+            sapling_no_deposit: if with_w { at("saplingNoDeposit") } else { None },
             ..Default::default()
         }))
     };
@@ -632,7 +632,7 @@ async fn shared_vectors_2_replay_with_the_schedule() {
             joinsplit_has_vpub_zero(tx)?;
             disabled_add_to_sprout_pool(tx, height, network)?;
             disabled_add_to_orchard_pool(tx, height, network)?;
-            sapling_withdraw_only(tx, height, network)?;
+            sapling_no_deposit(tx, height, network)?;
             spend_conflicts(tx)?;
             // verify_v4_transaction: the Yugen group, structure and envelope.
             crate::transaction::yugen::check(tx, network, height, mempool)?;
@@ -644,7 +644,7 @@ async fn shared_vectors_2_replay_with_the_schedule() {
     for with_w in [true, false] {
         let network = network(with_w);
         assert_eq!(
-            network.sapling_withdraw_only_height().is_some(),
+            network.sapling_no_deposit_height().is_some(),
             with_w,
             "the schedule is accepted"
         );
@@ -716,7 +716,7 @@ async fn shared_vectors_2_replay_with_the_schedule() {
                         assert!(
                             !matches!(
                                 verdict,
-                                Err(TransactionError::SaplingWithdrawOnly
+                                Err(TransactionError::SaplingNoDeposit
                                     | TransactionError::YugenRejected { .. })
                             ),
                             "{name} as a {kind} transaction at {height:?} (W {with_w}): {verdict:?}"

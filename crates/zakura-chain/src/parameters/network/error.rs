@@ -100,19 +100,17 @@ pub enum ParametersBuilderError {
     #[non_exhaustive]
     PqCoinbaseStep2UnderFoundersReward,
 
-    #[error(
-        "The Sapling withdraw-only height requires a post-quantum-only coinbase height (step 2)"
-    )]
+    #[error("The Sapling no-deposit height requires a post-quantum-only coinbase height (step 2)")]
     #[non_exhaustive]
-    SaplingWithdrawOnlyWithoutStep2,
+    SaplingNoDepositWithoutStep2,
 
-    #[error("The Sapling withdraw-only height must not be below the post-quantum-only coinbase height (step 2)")]
+    #[error("The Sapling no-deposit height must not be below the post-quantum-only coinbase height (step 2)")]
     #[non_exhaustive]
-    SaplingWithdrawOnlyBelowStep2,
+    SaplingNoDepositBelowStep2,
 
-    #[error("The Sapling withdraw-only height requires Yugen active at or below it")]
+    #[error("The Sapling no-deposit height requires Yugen active at or below it")]
     #[non_exhaustive]
-    SaplingWithdrawOnlyWithoutYugen,
+    SaplingNoDepositWithoutYugen,
 
     #[error("the Yugen network upgrade can only be scheduled in a `yugen` build")]
     #[non_exhaustive]

@@ -419,45 +419,45 @@ the verbose `scriptPubKey` of `getrawtransaction 1`). C++: ycash6 and ycash-dd `
 Also, not a schema key: `round_trips_on_every_table` (every scheme byte, edge key hashes, and the pre-D-9
 payload of each key refused).
 
-## sapling_withdraw_only_vectors.json
+## sapling_no_deposit_vectors.json
 
-Consumer: `crates/zakura-consensus` (Sapling withdraw-only, PQREADY plan PQ-D8). C++: ycash6
-`src/gtest/test_sapling_withdraw_only.cpp` (`SaplingWithdrawOnly.SharedVectors`). The tests load the
+Consumer: `crates/zakura-consensus` (Sapling no-deposit, PQREADY plan PQ-D8). C++: ycash6
+`src/gtest/test_sapling_no_deposit.cpp` (`SaplingNoDeposit.SharedVectors`). The tests load the
 file after checking its SHA-256 against `PIN`, and replay it through
-`check::sapling_withdraw_only_at` with the file's height (the vectors assume a schedule that sets the
+`check::sapling_no_deposit_at` with the file's height (the vectors assume a schedule that sets the
 height alone, which the start-up refusals do not accept, so no node is started with it).
 
-| key | Rust test (`crates/zakura-consensus/src/transaction/check/sapling_withdraw_only_tests.rs`) |
+| key | Rust test (`crates/zakura-consensus/src/transaction/check/sapling_no_deposit_tests.rs`) |
 |---|---|
-| `format` | `shared_vectors_replay` (equals `ycash-sapling-withdraw-only-vectors-1`) |
+| `format` | `shared_vectors_replay` (equals `ycash-sapling-no-deposit-vectors-1`) |
 | `about` | not consumed (prose) |
 | `network` | `shared_vectors_replay` (equals `regtest`) |
-| `withdrawOnlyHeight` | `shared_vectors_replay` (the height the verdicts are taken against) |
+| `noDepositHeight` | `shared_vectors_replay` (the height the verdicts are taken against) |
 | `consensusBranchId` | not consumed: the rule reads no branch ID (contract rule 1); the proofs and signatures are not checked by a contextual check |
 | `cases[].name` | `shared_vectors_replay` (the seven cases, in order) |
 | `cases[].note` | not consumed (prose) |
 | `cases[].hex` | `shared_vectors_replay` (parses as a v4 transaction), `the_sign_boundary_is_the_serialized_field`, `no_height_on_the_built_in_networks`, `the_network_form_is_keyed_on_the_height_alone` |
 | `cases[].valueBalanceSapling` | `shared_vectors_replay` (`sapling_value_balance().sapling_amount()`) |
 | `cases[].saplingSpends`, `cases[].saplingOutputs` | `shared_vectors_replay` |
-| `cases[].checks[].height`, `.valid`, `.reason` | `shared_vectors_replay` (`Err(SaplingWithdrawOnly)`, ycashd reason `bad-txns-sapling-withdraw-only`; every case valid with no height) |
+| `cases[].checks[].height`, `.valid`, `.reason` | `shared_vectors_replay` (`Err(SaplingNoDeposit)`, ycashd reason `bad-txns-sapling-no-deposit`; every case valid with no height) |
 
-## sapling_withdraw_only_vectors_2.json
+## sapling_no_deposit_vectors_2.json
 
-Consumer: `crates/zakura-consensus` (Sapling withdraw-only, the cases the first file cannot hold). C++: ycash6
-`src/gtest/test_sapling_withdraw_only.cpp` (`SaplingWithdrawOnlyV2.SharedVectors`). The tests load the file
+Consumer: `crates/zakura-consensus` (Sapling no-deposit, the cases the first file cannot hold). C++: ycash6
+`src/gtest/test_sapling_no_deposit.cpp` (`SaplingNoDepositV2.SharedVectors`). The tests load the file
 after checking its SHA-256 against `PIN`. The schedule is one the start-up refusals accept, so the replay runs
 the checks before this rule's too: the parse, for a coinbase the block verifier's PQ coinbase and decryption
 rules, the transaction verifier's quick checks and the Yugen check, and the transaction verifier service.
 
-| key | Rust test (`crates/zakura-consensus/src/transaction/check/sapling_withdraw_only_tests.rs`) |
+| key | Rust test (`crates/zakura-consensus/src/transaction/check/sapling_no_deposit_tests.rs`) |
 |---|---|
-| `format` | `shared_vectors_2_parse_and_rule` (equals `ycash-sapling-withdraw-only-vectors-2`) |
+| `format` | `shared_vectors_2_parse_and_rule` (equals `ycash-sapling-no-deposit-vectors-2`) |
 | `about` | not consumed (prose) |
 | `network` | `shared_vectors_2_parse_and_rule` (equals `regtest`) |
-| `schedule.*` | `shared_vectors_2_replay_with_the_schedule` (the regtest activation heights; `saplingWithdrawOnly` also in `shared_vectors_2_parse_and_rule`) |
-| `withdrawOnlyHeight` | `shared_vectors_2_parse_and_rule` (equals `schedule.saplingWithdrawOnly`) |
+| `schedule.*` | `shared_vectors_2_replay_with_the_schedule` (the regtest activation heights; `saplingNoDeposit` also in `shared_vectors_2_parse_and_rule`) |
+| `noDepositHeight` | `shared_vectors_2_parse_and_rule` (equals `schedule.saplingNoDeposit`) |
 | `consensusBranchId` | not consumed: no check here reads a branch ID, and no proof or signature is verified |
-| `cases[].name` | `shared_vectors_2_parse_and_rule` (the six cases, in order) |
+| `cases[].name` | `shared_vectors_2_parse_and_rule` (the fourteen cases, in order) |
 | `cases[].note` | not consumed (prose) |
 | `cases[].hex` | `shared_vectors_2_parse_and_rule`, `shared_vectors_2_replay_with_the_schedule` |
 | `cases[].coinbase` | `shared_vectors_2_parse_and_rule` (`is_coinbase`) |

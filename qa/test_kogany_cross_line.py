@@ -74,7 +74,7 @@ class CrossLineTest(unittest.TestCase):
     def test_the_real_pin_parses(self):
         with open(os.path.join(HERE, "..", cross_line.PIN), encoding="utf-8") as f:
             rows = cross_line.parse_pin(f.read())
-        self.assertEqual(len(rows), 13)  # Sapling withdraw-only: sapling_withdraw_only_vectors.json and _2.json
+        self.assertEqual(len(rows), 13)  # Sapling no-deposit: sapling_no_deposit_vectors.json and _2.json
 
 
 if __name__ == "__main__":

@@ -27,8 +27,8 @@ The PQ coinbase rule's two heights (`pq_coinbase_step1_height`, `pq_coinbase_ste
 a network sets none) are compared the same way: the pinned ycash6 extractor prints both, per
 network, so a C++ document without them is a difference.
 
-The Sapling withdraw-only height (`sapling_withdraw_only_height`: ycash6
-`consensus.nSaplingWithdrawOnlyHeight`) is line-optional (`LINE_OPTIONAL_KEYS`, as ycash6's
+The Sapling no-deposit height (`sapling_no_deposit_height`: ycash6
+`consensus.nSaplingNoDepositHeight`) is line-optional (`LINE_OPTIONAL_KEYS`, as ycash6's
 `LINE_OPTIONAL`): compared where the C++ document has it (ycash6 prints it), "not compared" where
 it does not (ycash-dd, the v4.5.0 line, has no such rule).
 
@@ -65,9 +65,9 @@ REQUIRED_KEYS = ("ydf_mandate_end_height", "pq_peer_min_protocol_version", "pq_p
 PENDING_CXX_KEYS = ()
 
 # The keys only some lines carry (ycash6 qa/yellowback-vault-params.py `LINE_OPTIONAL`): compared
-# when the C++ document has them, "not compared" when it does not. The Sapling withdraw-only height
+# when the C++ document has them, "not compared" when it does not. The Sapling no-deposit height
 # W is ycash6's and kogany's; ycash-dd has no such rule.
-LINE_OPTIONAL_KEYS = ("sapling_withdraw_only_height",)
+LINE_OPTIONAL_KEYS = ("sapling_no_deposit_height",)
 
 # testnet-yb-fast's mandate end in kogany (beta3 item 5, B3-D4), and the provisional value the tree
 # carries until the release-candidate cut (ycash6 qa/yellowback-vault-params.py, the same name).

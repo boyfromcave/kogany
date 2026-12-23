@@ -582,10 +582,10 @@ where
             check::disabled_add_to_sprout_pool(&tx, req.height(), &network)?;
             // [NU6.3 onward]: `vbalanceOrchard` MUST be non-negative.
             check::disabled_add_to_orchard_pool(&tx, req.height(), &network)?;
-            // Ycash (kogany), Sapling withdraw-only (PQ-D8): from its own height,
+            // Ycash (kogany), Sapling no-deposit (PQ-D8): from its own height,
             // `valueBalanceSapling` MUST be non-negative. In a block at the block's height, in
             // the mempool at the next block's (`req.height()` for both).
-            check::sapling_withdraw_only(&tx, req.height(), &network)?;
+            check::sapling_no_deposit(&tx, req.height(), &network)?;
 
             check::spend_conflicts(&tx)?;
 

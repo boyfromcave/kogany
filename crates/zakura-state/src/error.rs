@@ -347,20 +347,20 @@ pub enum StateInitError {
         db_path: PathBuf,
     },
 
-    /// kogany: the Sapling withdraw-only height differs from the one this database's chain was
+    /// kogany: the Sapling no-deposit height differs from the one this database's chain was
     /// validated under, and the chain has a block at or above the smaller of the two (ycashd's
     /// start-up refusal, which names `-reindex`; `service::pq_coinbase_guard`). Not a consensus
     /// rule.
     #[error(
-        "The Sapling withdraw-only height has changed ({height_now}, was {height_was}) and this \
+        "The Sapling no-deposit height has changed ({height_now}, was {height_was}) and this \
          node's chain (height {height}) has blocks validated under the old one. You need to \
          rebuild the state database: stop the node, delete the state cache directory {path:?} \
          and sync again"
     )]
-    SaplingWithdrawOnlyHeightChanged {
-        /// The configured withdraw-only height, or `none`.
+    SaplingNoDepositHeightChanged {
+        /// The configured no-deposit height, or `none`.
         height_now: String,
-        /// The recorded withdraw-only height, or `none`.
+        /// The recorded no-deposit height, or `none`.
         height_was: String,
         /// The height of the highest block the node holds.
         height: u32,
@@ -368,20 +368,20 @@ pub enum StateInitError {
         path: PathBuf,
     },
 
-    /// kogany: the heights record has no Sapling withdraw-only height (it was written by a
+    /// kogany: the heights record has no Sapling no-deposit height (it was written by a
     /// release without the rule, or the record is missing), and the chain reaches this node's
-    /// withdraw-only height, so its blocks there were not validated under the rule (ycashd's
+    /// no-deposit height, so its blocks there were not validated under the rule (ycashd's
     /// start-up refusal; `service::pq_coinbase_guard`).
     #[error(
-        "The state database has no record of the Sapling withdraw-only height (it was written by \
+        "The state database has no record of the Sapling no-deposit height (it was written by \
          a release without the rule), and its chain (height {height}) reaches this node's \
-         withdraw-only height ({withdraw_only}), so its blocks there were not validated under the \
+         no-deposit height ({no_deposit}), so its blocks there were not validated under the \
          rule. You need to rebuild the state database: stop the node, delete the state cache \
          directory {path:?} and sync again"
     )]
-    SaplingWithdrawOnlyHeightRecordMissing {
-        /// The configured withdraw-only height.
-        withdraw_only: u32,
+    SaplingNoDepositHeightRecordMissing {
+        /// The configured no-deposit height.
+        no_deposit: u32,
         /// The height of the highest block the node holds.
         height: u32,
         /// The state database's directory.

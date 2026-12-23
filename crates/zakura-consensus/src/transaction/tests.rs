@@ -4776,7 +4776,7 @@ fn configured_network_with_nu7(nu7: Option<Height>) -> Network {
             pq_falcon: None,
             pq_coinbase_step1: None,
             pq_coinbase_step2: None,
-            sapling_withdraw_only: None,
+            sapling_no_deposit: None,
             before_overwinter: Some(1),
             overwinter: Some(2),
             sapling: Some(3),

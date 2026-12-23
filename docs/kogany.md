@@ -354,7 +354,7 @@ behaviours follow ycashd's there, each against Zakura's own:
     restart with other heights. The state database keeps the heights its chain was validated
     under, and the Falcon height its scheme test reads from step 1 (the file
     `ycash-pq-coinbase-heights` in its directory: `<step 1> <step 2> <falcon>`, each a height
-    or `none`, and a fourth field, the Sapling withdraw-only height (below), only where one is
+    or `none`, and a fourth field, the Sapling no-deposit height (below), only where one is
     set, so an earlier build still reads the record of a node without one). Where a height differs and the node holds a block at or above the smaller of
     the old and the new one (for the Falcon height, also at or above a step 1 height), the node
     does not start: "The heights of the post-quantum coinbase rule have changed (step 1: ...,
@@ -385,12 +385,13 @@ behaviours follow ycashd's there, each against Zakura's own:
     `bad-txns-premature-spend-of-coinbase` on ycashd, as before this rule.
 
   `rpcversion` is 14 with this rule.
-- **Sapling withdraw-only** (ycashd `doc/yugen-node.md`, "Sapling withdraw-only", and its
-  cross-line contract). From a height of its own, W (`sapling_withdraw_only_height` beside the
-  activation heights, on regtest only, as ycashd's `-saplingwithdrawonlyheight`; a configured
-  testnet refuses it; no public network has one yet), a transaction whose Sapling value balance
+- **Sapling no-deposit** (called withdraw-only up to v1.9.0-ycash.beta6; ycashd
+  `doc/yugen-node.md`, "Sapling no-deposit", and its cross-line contract). From a height of
+  its own, W (536,224 on the fast testnet, compiled in; no other public network has one; on
+  regtest `sapling_no_deposit_height` beside the activation heights, as ycashd's
+  `-saplingnodepositheight`; a configured testnet refuses the key), a transaction whose Sapling value balance
   (the signed `valueBalanceSapling` field as serialized: its Sapling spends less its Sapling
-  outputs) is negative is invalid: `bad-txns-sapling-withdraw-only`, in a block at the block's
+  outputs) is negative is invalid: `bad-txns-sapling-no-deposit`, in a block at the block's
   height and in the mempool at the next block's. Value may still leave Sapling, with Sapling
   change, and move between Sapling addresses. Every transaction is examined, whatever its
   version group; the rule is keyed on W alone, never on an upgrade or branch ID, and adds no
@@ -402,9 +403,12 @@ behaviours follow ycashd's there, each against Zakura's own:
     a reorg empties the mempool and verifies it again at the new tip, which refuses them from W.
     A peer that relays one is given a cooldown and no score (ycashd scores it 0 too); one that
     sends a block holding one is scored 100, as by ycashd.
-  - _The calls._ `getblockchaininfo` carries `"saplingWithdrawOnly": {"height": n,
+  - _The calls._ `getblockchaininfo` carries `"saplingNoDeposit": {"height": n,
     "nextblock": bool}` on a network that has the height, and nothing on any other.
     `rpcversion` stays 14.
+  - _The old name._ No old name is kept. A configuration with the old key is refused as an unknown
+    field: rename the key. The state is unchanged: v1.9.0-ycash.beta6 reads and writes the same
+    heights record.
   - _Changed height._ W is guarded as the coinbase heights are: the heights record's fourth
     field. Where W differs from the recorded one and the node holds a block at or above the
     smaller of the two, or the record has no W (written by a release without the rule) and the
