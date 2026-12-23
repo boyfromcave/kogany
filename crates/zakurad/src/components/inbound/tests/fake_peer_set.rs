@@ -1269,6 +1269,7 @@ async fn find_headers_at_tip_responds_with_empty_headers() -> Result<(), crate::
         _chain_tip_change,
         sync_gossip_task_handle,
         tx_gossip_task_handle,
+        _recent_syncs,
     ) = setup(false).await;
 
     let tip_hash = committed_blocks

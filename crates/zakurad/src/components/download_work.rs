@@ -222,8 +222,11 @@ mod tests {
             Network::new_regtest(Default::default()),
         ] {
             let easiest_target = network.target_difficulty_limit().to_compact();
-            for height in [Height(0), MAINNET_WORK_FLOOR_HEIGHT, height, Height::MAX] {
-                assert!(has_sufficient_work(&network, height, easiest_target));
+            for (tip, height) in [Height(0), MAINNET_WORK_FLOOR_HEIGHT, height, Height::MAX]
+                .into_iter()
+                .flat_map(|height| [None, Some(height)].map(|tip| (tip, height)))
+            {
+                assert!(has_sufficient_work(&network, tip, height, easiest_target));
             }
         }
     }

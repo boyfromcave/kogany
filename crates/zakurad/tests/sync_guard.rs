@@ -200,8 +200,11 @@ async fn sync_guard_yugen_a_peer_gets_a_finalized_block_with_its_sidecar() -> Re
     let (state_config, height) = (config.state.clone(), tip.coinbase_height());
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new()?.block_on(async {
-            let (mut state, read_state, _, _) =
-                zakura_state::init(state_config, &yugen_chain::network(), Height::MAX, 0).await?;
+            let zakura_state::InitializedState {
+                mut state,
+                read_state,
+                ..
+            } = zakura_state::init(state_config, &yugen_chain::network(), Height::MAX, 0).await?;
             for block in blocks {
                 let request = zakura_state::Request::CommitCheckpointVerifiedBlock(block.into());
                 state

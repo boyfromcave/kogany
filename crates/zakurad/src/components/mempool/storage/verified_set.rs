@@ -889,8 +889,7 @@ impl VerifiedSet {
     }
 
     /// Checks ordering-index consistency and the dependency-group bound.
-    // kogany: only the Zcash-build eviction tests call this.
-    #[cfg(all(test, not(feature = "ycash")))]
+    #[cfg(test)]
     pub(super) fn assert_dependency_groups_are_bounded(&self) {
         let removed = HashSet::new();
         let expected: HashMap<_, _> = self
