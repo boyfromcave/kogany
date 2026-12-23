@@ -24,6 +24,7 @@ on:
       - '!LICENSE-*'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
+      - '!contrib/semgrep/findings/**'
   schedule:
     # Daily, on the default branch upgrade/pqready only (lead architect, 2026-12-20: no scheduled run
     # on upgrade/yugen or upgrade/vault, which are records); the `due` job skips the night when the

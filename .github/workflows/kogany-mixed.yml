@@ -33,6 +33,7 @@ on:
       - '!LICENSE-*'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
+      - '!contrib/semgrep/findings/**'
   pull_request:
     branches: [upgrade/pqready]
     paths:
@@ -44,6 +45,7 @@ on:
       - '!LICENSE-*'
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
+      - '!contrib/semgrep/findings/**'
   workflow_dispatch:
     inputs:
       ycash6_rev:

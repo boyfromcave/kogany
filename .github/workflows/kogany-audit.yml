@@ -24,8 +24,10 @@ name: kogany-audit
 on:
   push:
     branches: [upgrade/pqready]
+    paths-ignore: &ledger ['contrib/semgrep/findings/**']  # Semgrep's ledger alone (contrib/semgrep/README.md)
   pull_request:
     branches: [upgrade/pqready]
+    paths-ignore: *ledger
   workflow_dispatch:
 
 permissions: {}

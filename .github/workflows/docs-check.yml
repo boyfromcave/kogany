@@ -6,6 +6,7 @@ on:
     branches: [upgrade/pqready]
     paths:
       - "**.md"
+      - "!contrib/semgrep/findings/**"
       - ".github/lychee.toml"
       - ".github/codespellrc"
       - ".github/.markdownlint.yaml"
@@ -15,6 +16,7 @@ on:
     branches: [upgrade/pqready]
     paths:
       - "**.md"
+      - "!contrib/semgrep/findings/**"
       - ".github/lychee.toml"
       - ".github/codespellrc"
       - ".github/.markdownlint.yaml"

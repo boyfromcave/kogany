@@ -13,6 +13,7 @@ name: kogany-bin
 on:
   push:
     branches: [upgrade/pqready]
+    paths-ignore: ['contrib/semgrep/findings/**']  # Semgrep's ledger alone (contrib/semgrep/README.md)
   # Weekly, so the default branch always has an unexpired koganyd-bin (retention 30 days).
   schedule:
     - cron: '37 5 * * 6'
