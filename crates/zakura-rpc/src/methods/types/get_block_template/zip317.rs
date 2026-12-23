@@ -39,6 +39,7 @@ mod selection_variants;
 #[path = "ycash_select.rs"]
 pub mod ycash_select;
 #[cfg(feature = "ycash")]
+#[allow(unused_imports)] // `select_mempool_transactions` is for tests.
 pub use ycash_select::{select_mempool_transactions, select_mempool_transactions_filtered};
 
 #[cfg(test)]

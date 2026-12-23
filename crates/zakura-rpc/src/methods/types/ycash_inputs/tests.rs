@@ -1,5 +1,7 @@
 //! ycashd's insight input fields and `blockfee` (beta3 item 6).
 
+use std::sync::Arc;
+
 use zakura_chain::{
     amount::{Amount, NonNegative},
     parameters::NetworkKind,

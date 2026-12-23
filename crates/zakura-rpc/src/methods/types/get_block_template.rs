@@ -40,9 +40,7 @@ use zcash_protocol::memo::MemoBytes;
 
 use zakura_chain::{
     amount::{self, Amount, NonNegative},
-    block::{
-        self, Block, ChainHistoryBlockTxAuthCommitmentHash, MAX_BLOCK_BYTES, ZCASH_BLOCK_VERSION,
-    },
+    block::{self, ChainHistoryBlockTxAuthCommitmentHash, MAX_BLOCK_BYTES, ZCASH_BLOCK_VERSION},
     chain_sync_status::ChainSyncStatus,
     chain_tip::ChainTip,
     parameters::{

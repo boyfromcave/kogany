@@ -36,9 +36,9 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use zakura_node_services::block_memory::{is_read_capacity_refusal, TransactionHandle};
 #[cfg(feature = "ycash")]
-use zakura_node_services::block_memory::{BlockHandle, HeaderHandle};
+use zakura_node_services::block_memory::BlockHandle;
+use zakura_node_services::block_memory::{is_read_capacity_refusal, TransactionHandle};
 
 use async_trait::async_trait;
 use chrono::Utc;

@@ -294,7 +294,7 @@ fn own(transaction: &TransactionHandle) -> Arc<Transaction> {
 
 /// Reads from the state, again after a pause while it refuses for lack of read capacity, at most
 /// [`CAPACITY_RETRIES`] times. Any other error is `None`.
-async fn read<ZS>(state: &ZS, request: zs::ReadRequest) -> Option<zs::ReadResponse>
+async fn read<ZS>(state: ZS, request: zs::ReadRequest) -> Option<zs::ReadResponse>
 where
     ZS: Service<zs::ReadRequest, Response = zs::ReadResponse, Error = BoxError> + Clone,
 {
@@ -341,7 +341,7 @@ where
                 break;
             }
             let Some(zs::ReadResponse::OffChainBlock(Some((block, _)))) =
-                read(&read_state, zs::ReadRequest::OffChainBlock(hash)).await
+                read(read_state.clone(), zs::ReadRequest::OffChainBlock(hash)).await
             else {
                 break;
             };
@@ -364,7 +364,7 @@ where
         }
     }
     for block in kept {
-        let depth = read(&read_state, zs::ReadRequest::Depth(block.hash)).await;
+        let depth = read(read_state.clone(), zs::ReadRequest::Depth(block.hash)).await;
         match depth {
             Some(zs::ReadResponse::Depth(Some(_))) => {
                 highest_connected = highest_connected.max(Some(block.height));
@@ -384,7 +384,7 @@ where
                 #[cfg(feature = "yugen")]
                 if block.transactions.iter().any(|tx| is_bundle(tx)) {
                     if let Some(zs::ReadResponse::OffChainBlock(Some((full, _)))) =
-                        read(&read_state, zs::ReadRequest::OffChainBlock(block.hash)).await
+                        read(read_state.clone(), zs::ReadRequest::OffChainBlock(block.hash)).await
                     {
                         found.yugen_proofs.extend(bundle_proofs(&full));
                     }
@@ -404,7 +404,7 @@ where
     let start = highest_connected.map_or(lowest, |height| (height.0 + 1).max(lowest));
     for height in start..=tip.0 .0 {
         let Some(zs::ReadResponse::Block(Some(block))) =
-            read(&read_state, zs::ReadRequest::Block(Height(height).into())).await
+            read(read_state.clone(), zs::ReadRequest::Block(Height(height).into())).await
         else {
             continue;
         };

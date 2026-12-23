@@ -35,7 +35,6 @@ use zakura_chain::{
     block::{self, Height},
     chain_tip::ChainTip,
     parameters::{subsidy::halving_block_subsidy, Network, NetworkUpgrade},
-    serialization::ZcashDeserializeInto,
     transaction::{self, Transaction},
 };
 use zakura_node_services::block_memory::BlockHandle;

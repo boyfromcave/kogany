@@ -21,9 +21,7 @@ use kogany_yellowback::{
     params::{PRICE_MAX, PRICE_MIN},
 };
 use serde_json::{json, Map, Value};
-use zakura_chain::{
-    parameters::Network, serialization::ZcashDeserializeInto, transaction::Transaction, transparent,
-};
+use zakura_chain::{parameters::Network, transaction::Transaction, transparent};
 use zakura_rpc::server::{
     error::LegacyCode,
     jsonrpc::{ErrorCode, ErrorObject, RpcResult},
