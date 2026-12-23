@@ -6132,9 +6132,9 @@ fn yugen_active_at(network: &Network, height: Height) -> bool {
     }
 }
 
-/// kogany (Yugen M5, Y10): a submitted block's bytes, with yolo's `proof_section` after the
+/// kogany (Yugen M5, Y10): a submitted or proposed block's bytes, with yolo's `proof_section` after the
 /// transactions read as the block's sidecar on a Yugen build.
-fn deserialize_submitted_block(
+pub(crate) fn deserialize_submitted_block(
     block_bytes: &[u8],
 ) -> std::result::Result<Block, zakura_chain::serialization::SerializationError> {
     #[cfg(feature = "yugen")]

@@ -307,7 +307,7 @@ fn leaf_nullifiers(tx: &Transaction) -> Option<[[u8; 32]; 2]> {
 /// ycashd `DecodeHexTx`; `None` for anything that is not one whole transaction.
 fn decode_tx(hex_text: &str) -> Option<Transaction> {
     let bytes = hex::decode(hex_text).ok()?;
-    Transaction::zcash_deserialize(&*bytes).ok()
+    Transaction::zcash_deserialize_bounded(&mut &*bytes).ok()
 }
 
 /// ycashd `IsHex`: an even, non-zero number of hex digits.

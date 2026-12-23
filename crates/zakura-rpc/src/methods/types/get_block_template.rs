@@ -1442,7 +1442,7 @@ where
 {
     check_synced_to_tip(net, latest_chain_tip)?;
 
-    let block = match Block::zcash_deserialize_bounded(&mut block_proposal_bytes.as_slice()) {
+    let block = match crate::methods::deserialize_submitted_block(&block_proposal_bytes) {
         Ok(block) => block,
         Err(parse_error) => {
             tracing::info!(

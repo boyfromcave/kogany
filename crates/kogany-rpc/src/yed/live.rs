@@ -420,8 +420,7 @@ where
     /// (`VerifyAllInputs`: the standard flags, the vault flags by height, the set state at the
     /// tip).
     async fn validate_raw_transaction(&self, raw: &[u8]) -> Result<TxValidation, YedError> {
-        let tx: Transaction = raw
-            .zcash_deserialize_into()
+        let tx = Transaction::zcash_deserialize_bounded(&mut &*raw)
             .map_err(|_| YedError::plain(YedErrorKind::Deserialization, "TX decode failed"))?;
         let txid = tx.hash();
         let (snap, p) = self.yed_snapshot().await?;
