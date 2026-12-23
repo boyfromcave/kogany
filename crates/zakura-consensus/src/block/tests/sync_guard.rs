@@ -79,6 +79,14 @@ async fn commit(
     network: &Network,
     block: Block,
 ) -> Result<zs::SemanticallyVerifiedBlock, VerifyBlockError> {
+    verify(network, Request::Commit(Arc::new(block).into())).await
+}
+
+/// The verifier's answer to `request`, as in [`commit`].
+async fn verify(
+    network: &Network,
+    request: Request,
+) -> Result<zs::SemanticallyVerifiedBlock, VerifyBlockError> {
     let submitted = Arc::new(Mutex::new(None));
     let state = {
         let submitted = submitted.clone();
@@ -111,10 +119,8 @@ async fn commit(
         crate::transaction::boxed_state(state),
         crate::transaction::boxed_transaction_verifier(transactions),
     );
-    let hash = block.hash();
-    let committed = verifier
-        .oneshot(Request::Commit(Arc::new(block).into()))
-        .await;
+    let hash = request.block().hash();
+    let committed = verifier.oneshot(request).await;
     let submitted = submitted.lock().expect("not poisoned").take();
     match committed {
         Ok(committed) => {
@@ -195,6 +201,110 @@ async fn sync_guard_a_block_over_the_signature_operation_limit_is_refused() {
         .await
         .expect_err("over the limit");
     assert_too_many_sigops(error, 20_001);
+}
+
+/// A block with one coin spent twice and an expired or locked transaction is refused for the latter,
+/// as in ycashd (`tx-overwinter-expired`, `bad-txns-nonfinal`), whatever their order.
+#[tokio::test]
+async fn sync_guard_an_expired_or_locked_transaction_is_refused_before_a_double_spend() {
+    let _init_guard = zakura_test::init();
+    let network = network(Default::default());
+    let height = Height(10);
+    let time = regtest_genesis_block().header.time;
+    // Two spends of one coin; `last` changes the second.
+    let refusal = |last: fn(&mut Transaction, DateTime<Utc>), proposal: bool| {
+        let mut transactions: Vec<_> = [1, 2]
+            .map(|value| {
+                transaction(
+                    vec![transparent::Input::PrevOut {
+                        outpoint: transparent::OutPoint {
+                            hash: zakura_chain::transaction::Hash([1; 32]),
+                            index: 0,
+                        },
+                        unlock_script: Script::new(&[]),
+                        sequence: 0,
+                    }],
+                    vec![output(value, &[0x51])],
+                )
+            })
+            .into();
+        last(Arc::make_mut(&mut transactions[1]), time);
+        let block = Arc::new(block_of(height, vec![output(1, &[0x51])], transactions)).into();
+        let request = if proposal {
+            Request::CheckProposal(block)
+        } else {
+            Request::Commit(block)
+        };
+        let network = network.clone();
+        async move {
+            verify(&network, request)
+                .await
+                .expect_err("one coin spent twice")
+        }
+    };
+
+    for proposal in [false, true] {
+        // The last block and the last second that forbid the lock, and the last height of the expiry.
+        let error = refusal(|tx, _| *tx.expiry_height_mut() = Height(9), proposal).await;
+        assert!(
+            matches!(
+                error,
+                VerifyBlockError::Transaction(TransactionError::ExpiredTransaction {
+                    expiry_height: Height(9),
+                    ..
+                })
+            ),
+            "{error:?}"
+        );
+        // It expired one block ago: ycashd's score is 0 too.
+        assert_eq!(error.misbehavior_score(), 0);
+        let locked = |lock_time| {
+            move |error: VerifyBlockError| {
+                assert!(
+                    matches!(&error, VerifyBlockError::Transaction(error) if *error == lock_time),
+                    "{error:?}"
+                );
+            }
+        };
+        locked(TransactionError::LockedUntilAfterBlockHeight(height))(
+            refusal(
+                |tx, _| set_lock_time(tx, LockTime::Height(Height(10))),
+                proposal,
+            )
+            .await,
+        );
+        locked(TransactionError::LockedUntilAfterBlockTime(time))(
+            refusal(|tx, time| set_lock_time(tx, LockTime::Time(time)), proposal).await,
+        );
+
+        // One less of each: the double spend is the reason.
+        for last in [
+            (|tx, _| *tx.expiry_height_mut() = Height(10)) as fn(&mut Transaction, DateTime<Utc>),
+            |tx, _| set_lock_time(tx, LockTime::Height(Height(9))),
+            |tx, time| set_lock_time(tx, LockTime::Time(time - chrono::Duration::seconds(1))),
+        ] {
+            let error = refusal(last, proposal).await;
+            assert!(
+                matches!(
+                    &error,
+                    VerifyBlockError::Commit(zs::CommitBlockError::ValidateContextError(error))
+                        if matches!(
+                            **error,
+                            zs::ValidateContextError::DuplicateTransparentSpend { .. }
+                        )
+                ),
+                "{error:?}"
+            );
+            assert_eq!(error.misbehavior_score(), 100);
+        }
+    }
+}
+
+fn set_lock_time(transaction: &mut Transaction, to: LockTime) {
+    let Transaction::V4 { lock_time, .. } = transaction else {
+        unreachable!("a version 4 transaction");
+    };
+    *lock_time = to;
 }
 
 #[cfg(feature = "yugen")]

@@ -348,3 +348,52 @@ fn sync_guard_the_v4_signature_hash_commits_to_the_networks_branch_id() {
         );
     }
 }
+
+/// The same for a Yugen transaction, whose hash `zcash_primitives` computes: ycash6's vector
+/// `leaf-plain` under its own branch ID and, computed as above, under testnet-yb-slow's.
+#[test]
+fn sync_guard_the_yugen_signature_hash_commits_to_the_networks_branch_id() {
+    use crate::{
+        serialization::ZcashDeserializeInto,
+        transaction::{HashType, Transaction},
+    };
+
+    let doc: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/yugen/yv/transactions.json"
+    )))
+    .expect("JSON");
+    let vector = &doc["transactions"][0];
+    assert_eq!(vector["name"], "leaf-plain");
+    let tx: Transaction = hex::decode(vector["encoding"].as_str().expect("a string"))
+        .expect("hex")
+        .zcash_deserialize_into()
+        .expect("a transaction");
+    let ycash6 = vector["sighashes"][0]["sighash"]
+        .as_str()
+        .expect("a string");
+    let slow = Network::new_ycash_testnet_slow();
+    for (network, upgrade, expected) in [
+        (&Network::Mainnet, Yugen, ycash6),
+        (
+            &slow,
+            Shadow,
+            "b825c52002b3305c13f3468fa80a3b8a8c742a5b2810c7309142d72a35521135",
+        ),
+        (
+            &slow,
+            Vault,
+            "f520b708e2d6db170c23414c5dcacd572bdac2b15f5646a810de1d696fd9de34",
+        ),
+    ] {
+        let sighash = tx
+            .sighasher_on(network, upgrade, Default::default())
+            .expect("the network has a branch ID")
+            .sighash(HashType::ALL, None);
+        assert_eq!(
+            hex::encode(<[u8; 32]>::from(sighash)),
+            expected,
+            "{upgrade:?}"
+        );
+    }
+}
