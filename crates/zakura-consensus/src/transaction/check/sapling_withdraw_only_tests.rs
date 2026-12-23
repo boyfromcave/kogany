@@ -24,12 +24,21 @@ use crate::error::TransactionError;
 
 const VECTORS: &str = "sapling_withdraw_only_vectors.json";
 
+/// The second shared vector file (format `ycash-sapling-withdraw-only-vectors-2`): the cases that
+/// need a full schedule and the checks before this rule's.
+const VECTORS_2: &str = "sapling_withdraw_only_vectors_2.json";
+
 /// The shared vector file, after checking it against `testdata/yellowback/PIN` (the bytes the
 /// ycash6 line tests, audit leg (c)).
 fn load_pinned() -> Value {
+    load_pinned_file(VECTORS)
+}
+
+/// A pinned vector file of `testdata/yellowback`, after checking it against `PIN`.
+fn load_pinned_file(name: &str) -> Value {
     let dir =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/yellowback");
-    let bytes = std::fs::read(dir.join(VECTORS)).expect("the vector file is present");
+    let bytes = std::fs::read(dir.join(name)).expect("the vector file is present");
     let pin = std::fs::read_to_string(dir.join("PIN")).expect("PIN is present");
     let want = pin
         .lines()
@@ -37,13 +46,13 @@ fn load_pinned() -> Value {
         .find_map(|line| {
             let mut fields = line.split_whitespace();
             let sha = fields.next()?;
-            (fields.next()? == format!("testdata/yellowback/{VECTORS}")).then(|| sha.to_owned())
+            (fields.next()? == format!("testdata/yellowback/{name}")).then(|| sha.to_owned())
         })
         .expect("the vector file is pinned in PIN");
     assert_eq!(
         hex::encode(Sha256::digest(&bytes)),
         want,
-        "{VECTORS} differs from its PIN"
+        "{name} differs from its PIN"
     );
     serde_json::from_slice(&bytes).expect("the vector file is JSON")
 }
@@ -406,4 +415,324 @@ async fn shared_vectors_through_the_transaction_verifier() {
         }
     }
     assert_eq!(asked, 7 * 3 * 2);
+}
+
+/// The names of the second file's cases, in order.
+const V2_CASES: [&str; 6] = [
+    "coinbase-sapling-output",
+    "yugen-group-sapling-deposit",
+    "vault-yed-deposit",
+    "vault-yed-from-sapling",
+    "vb-nonzero-no-sapling-parts",
+    "vb-zero-outputs-no-spends",
+];
+
+/// kogany's name for a refusal in the second file: a Yugen reject reason as ycashd words it, else
+/// the `TransactionError` variant.
+#[cfg(feature = "yugen")]
+fn kogany_reason(error: &TransactionError) -> String {
+    if let TransactionError::YugenRejected { reason, .. } = error {
+        return (*reason).to_owned();
+    }
+    let debug = format!("{error:?}");
+    debug
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The second file, without a schedule (every build): each line's parser verdict, the fields as
+/// serialized, and that the rule alone (`sapling_withdraw_only_at`) refuses exactly where the file
+/// names it as kogany's first reason and passes every valid case.
+#[test]
+fn shared_vectors_2_parse_and_rule() {
+    let _init_guard = zakura_test::init();
+    let vectors = load_pinned_file(VECTORS_2);
+    assert_eq!(
+        vectors["format"].as_str(),
+        Some("ycash-sapling-withdraw-only-vectors-2")
+    );
+    assert_eq!(vectors["network"].as_str(), Some("regtest"));
+    let w = vectors["withdrawOnlyHeight"]
+        .as_u64()
+        .expect("withdrawOnlyHeight");
+    assert_eq!(vectors["schedule"]["saplingWithdrawOnly"].as_u64(), Some(w));
+    let withdraw_only = Height(w.try_into().expect("a height"));
+    let cases = vectors["cases"].as_array().expect("cases");
+    let names: Vec<&str> = cases
+        .iter()
+        .map(|case| case["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, V2_CASES);
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let bytes = hex::decode(case["hex"].as_str().expect("hex")).expect("hex decodes");
+        let parsed: Result<Transaction, _> = bytes.zcash_deserialize_into();
+        let parses = case["parses"]["kogany"].as_bool().expect("parses.kogany");
+        assert_eq!(parsed.is_ok(), parses, "{name}: kogany's parser");
+        let checks = case["checks"].as_array().expect("checks");
+        assert_eq!(checks.len(), 3, "{name}: W - 1, W and W + 1");
+        let tx = match parsed {
+            Ok(tx) => tx,
+            Err(error) => {
+                // Refused at parse: every check says so, and none is valid.
+                for check in checks {
+                    assert_eq!(check["valid"].as_bool(), Some(false), "{name}");
+                    assert_eq!(check["validWithoutW"].as_bool(), Some(false), "{name}");
+                    assert_eq!(
+                        check["reason"]["kogany"].as_str(),
+                        Some(format!("parse:{error:?}").as_str()),
+                        "{name}"
+                    );
+                }
+                continue;
+            }
+        };
+        assert!(
+            matches!(tx, Transaction::V4 { .. }),
+            "{name}: a v4 transaction"
+        );
+        assert_eq!(
+            tx.is_coinbase(),
+            case["coinbase"].as_bool().expect("coinbase"),
+            "{name}"
+        );
+        assert_eq!(
+            Some(vb(&tx)),
+            case["valueBalanceSapling"].as_i64(),
+            "{name}: valueBalanceSapling"
+        );
+        assert_eq!(
+            Some(tx.sapling_spends_per_anchor().count() as u64),
+            case["saplingSpends"].as_u64(),
+            "{name}: Sapling spends"
+        );
+        assert_eq!(
+            Some(tx.sapling_outputs().count() as u64),
+            case["saplingOutputs"].as_u64(),
+            "{name}: Sapling outputs"
+        );
+        for check in checks {
+            let height = Height(
+                check["height"]
+                    .as_u64()
+                    .expect("height")
+                    .try_into()
+                    .expect("a height"),
+            );
+            let rule = sapling_withdraw_only_at(&tx, height, Some(withdraw_only));
+            if check["valid"].as_bool().expect("valid") {
+                assert_eq!(rule, Ok(()), "{name} at {height:?}");
+            } else if check["reason"]["kogany"].as_str() == Some("SaplingWithdrawOnly") {
+                assert_eq!(
+                    rule,
+                    Err(TransactionError::SaplingWithdrawOnly),
+                    "{name} at {height:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The second file replayed with its schedule (a `yugen` build: the schedule sets Yugen): kogany's
+/// parse, for a coinbase the block verifier's PQ coinbase rule (after the decryption rule) and its
+/// decryption rule, then the transaction verifier's quick checks and the Yugen check, in that
+/// order (`block.rs`, `transaction.rs`). Each check's verdict is the file's, with and without the
+/// withdraw-only height, and an invalid case's first refusal is the file's kogany reason. ycashd's
+/// verdicts are the same (`SaplingWithdrawOnlyV2.SharedVectors`), so the two lines agree case by case.
+/// Every non-coinbase case is also given to the transaction verifier service itself (no state
+/// served): an invalid case is refused there with the file's kogany reason, before any state is
+/// asked, and a valid one is not refused by any of these rules.
+#[cfg(feature = "yugen")]
+#[tokio::test]
+async fn shared_vectors_2_replay_with_the_schedule() {
+    use std::collections::{HashMap, HashSet};
+
+    use chrono::Utc;
+    use tower::ServiceExt;
+    use zakura_chain::{
+        parameters::testnet::{ConfiguredActivationHeights, RegtestParameters},
+        transaction::UnminedTx,
+    };
+    use zakura_state as zs;
+
+    use crate::transaction::{Request, Verifier};
+
+    use super::{
+        coinbase_expiry_height, coinbase_has_no_orchard_shielded_data,
+        coinbase_outputs_are_decryptable, coinbase_tx_no_prevout_joinsplit_spend,
+        consensus_branch_id, disabled_add_to_orchard_pool, disabled_add_to_sprout_pool,
+        has_enough_ironwood_flags, has_enough_orchard_flags, has_inputs_and_outputs,
+        joinsplit_has_vpub_zero, non_coinbase_expiry_height, orchard_cross_address_disabled,
+        pq_coinbase_outputs_after_decryption, sapling_point_encodings_are_valid,
+        shielded_proof_size_is_canonical, spend_conflicts,
+    };
+
+    let _init_guard = zakura_test::init();
+    let vectors = load_pinned_file(VECTORS_2);
+    let schedule = &vectors["schedule"];
+    let at = |key: &str| -> Option<u32> {
+        Some(
+            schedule[key]
+                .as_u64()
+                .unwrap_or_else(|| panic!("schedule.{key}"))
+                .try_into()
+                .expect("a height"),
+        )
+    };
+    let network = |with_w: bool| {
+        Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            overwinter: at("overwinter"),
+            sapling: at("sapling"),
+            blossom: at("blossom"),
+            heartwood: at("heartwood"),
+            canopy: at("canopy"),
+            pqready: at("pqready"),
+            vault: at("vault"),
+            yugen: at("yugen"),
+            pq_coinbase_step1: at("pqCoinbaseStep1"),
+            pq_coinbase_step2: at("pqCoinbaseStep2"),
+            sapling_withdraw_only: if with_w {
+                at("saplingWithdrawOnly")
+            } else {
+                None
+            },
+            ..Default::default()
+        }))
+    };
+    let verdict = |tx: &Arc<Transaction>, network: &Network, height: Height, mempool: bool| {
+        let run = || -> Result<(), TransactionError> {
+            if tx.is_coinbase() {
+                // block.rs: before the transaction verifier.
+                pq_coinbase_outputs_after_decryption(tx, network, height)?;
+                coinbase_outputs_are_decryptable(tx, network, height)?;
+            }
+            // transaction.rs, the quick checks in order.
+            has_inputs_and_outputs(tx)?;
+            has_enough_orchard_flags(tx)?;
+            has_enough_ironwood_flags(tx)?;
+            orchard_cross_address_disabled(tx)?;
+            consensus_branch_id(tx, height, network)?;
+            sapling_point_encodings_are_valid(tx)?;
+            crate::block::check::shielded_action_limits_are_valid(
+                std::iter::once(tx),
+                height,
+                network,
+            )?;
+            shielded_proof_size_is_canonical(tx)?;
+            if tx.is_coinbase() {
+                coinbase_tx_no_prevout_joinsplit_spend(tx)?;
+                coinbase_has_no_orchard_shielded_data(tx, height, network)?;
+                coinbase_expiry_height(&height, tx, network)?;
+            } else {
+                assert!(tx.is_valid_non_coinbase());
+                non_coinbase_expiry_height(&height, tx)?;
+            }
+            joinsplit_has_vpub_zero(tx)?;
+            disabled_add_to_sprout_pool(tx, height, network)?;
+            disabled_add_to_orchard_pool(tx, height, network)?;
+            sapling_withdraw_only(tx, height, network)?;
+            spend_conflicts(tx)?;
+            // verify_v4_transaction: the Yugen group, structure and envelope.
+            crate::transaction::yugen::check(tx, network, height, mempool)?;
+            Ok(())
+        };
+        run().map_err(|error| kogany_reason(&error))
+    };
+
+    for with_w in [true, false] {
+        let network = network(with_w);
+        assert_eq!(
+            network.sapling_withdraw_only_height().is_some(),
+            with_w,
+            "the schedule is accepted"
+        );
+        for case in vectors["cases"].as_array().expect("cases") {
+            let name = case["name"].as_str().expect("name");
+            let bytes = hex::decode(case["hex"].as_str().expect("hex")).expect("hex decodes");
+            let Ok(tx) = bytes.zcash_deserialize_into::<Transaction>() else {
+                // The parse refusal is checked by `shared_vectors_2_parse_and_rule`.
+                assert_eq!(case["parses"]["kogany"].as_bool(), Some(false), "{name}");
+                continue;
+            };
+            let tx = Arc::new(tx);
+            for check in case["checks"].as_array().expect("checks") {
+                let height = Height(
+                    check["height"]
+                        .as_u64()
+                        .expect("height")
+                        .try_into()
+                        .expect("a height"),
+                );
+                let valid = check[if with_w { "valid" } else { "validWithoutW" }]
+                    .as_bool()
+                    .expect("valid");
+                let contexts: &[bool] = if tx.is_coinbase() {
+                    &[false]
+                } else {
+                    &[false, true]
+                };
+                for &mempool in contexts {
+                    let got = verdict(&tx, &network, height, mempool);
+                    assert_eq!(
+                        got.is_ok(),
+                        valid,
+                        "{name} at {height:?} (W {with_w}, mempool {mempool}): {got:?}"
+                    );
+                    if with_w && !valid {
+                        assert_eq!(
+                            got.as_ref().err().map(String::as_str),
+                            check["reason"]["kogany"].as_str(),
+                            "{name} at {height:?} (mempool {mempool})"
+                        );
+                    }
+                }
+                if tx.is_coinbase() {
+                    continue;
+                }
+                let state = tower::service_fn(|_: zs::Request| async {
+                    Err::<zs::Response, zs::BoxError>("this test serves no state".into())
+                });
+                let block = Request::Block {
+                    transaction_hash: tx.hash(),
+                    transaction: tx.clone(),
+                    known_outpoint_hashes: Arc::new(HashSet::new()),
+                    known_utxos: Arc::new(HashMap::new()),
+                    height,
+                    time: Utc::now(),
+                    vault_snapshot: None,
+                };
+                let mempool = Request::Mempool {
+                    transaction: UnminedTx::from(tx.clone()),
+                    height,
+                };
+                for (kind, request) in [("block", block), ("mempool", mempool)] {
+                    let service = Verifier::new_for_tests(&network, state);
+                    // A valid case either goes on to the state (not served here, so it fails for
+                    // another reason) or, with no transparent input to look up, is accepted.
+                    let verdict = service.oneshot(request).await.map(|_| ());
+                    if valid {
+                        assert!(
+                            !matches!(
+                                verdict,
+                                Err(TransactionError::SaplingWithdrawOnly
+                                    | TransactionError::YugenRejected { .. })
+                            ),
+                            "{name} as a {kind} transaction at {height:?} (W {with_w}): {verdict:?}"
+                        );
+                    } else {
+                        let error = verdict.expect_err("an invalid case is refused");
+                        if with_w {
+                            assert_eq!(
+                                Some(kogany_reason(&error).as_str()),
+                                check["reason"]["kogany"].as_str(),
+                                "{name} as a {kind} transaction at {height:?}: {error:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
