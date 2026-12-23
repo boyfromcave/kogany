@@ -1448,6 +1448,10 @@ impl AddressBookPeers for AddressBook {
             .map(PeerRegistry::connected_peers)
     }
 
+    fn misbehavior_score(&self, ip: IpAddr) -> u32 {
+        self.misbehavior.score(ip)
+    }
+
     fn try_peer_now(&mut self, peer: PeerSocketAddr) -> bool {
         let peer = canonical_peer_addr(*peer);
         self.disconnected_by_operator.remove(&peer);
@@ -1507,6 +1511,12 @@ impl AddressBookPeers for Arc<Mutex<AddressBook>> {
         self.lock()
             .expect("panic in a previous thread that was holding the mutex")
             .add_peer(peer)
+    }
+
+    fn misbehavior_score(&self, ip: IpAddr) -> u32 {
+        self.lock()
+            .expect("panic in a previous thread that was holding the mutex")
+            .misbehavior_score(ip)
     }
 
     fn disconnect_peer(&mut self, peer: PeerSocketAddr) -> bool {
