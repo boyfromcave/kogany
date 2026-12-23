@@ -1338,3 +1338,49 @@ async fn dropping_handshake_future_releases_stream_and_tracker() {
     assert_eq!(counter.update_count(), 0);
     assert_eq!(Instant::now(), started_at);
 }
+
+/// kogany (F-S5-6): the registry closes a connection that the handshake opened, which
+/// `disconnectnode` and the disconnect of a misbehaving local peer rely on, and sends on it.
+#[tokio::test]
+async fn the_registry_closes_a_connection_of_the_handshake() {
+    let _init_guard = zakura_test::init();
+    let (local_stream, remote_stream) = duplex(16 * 1024);
+    let (address_book_tx, _address_book_rx) = tokio::sync::mpsc::channel(8);
+    let mut local_counter = ActiveConnectionCounter::new_counter();
+    let mut remote_counter = ActiveConnectionCounter::new_counter();
+    let registry = PeerRegistry::default();
+    let mut local = test_handshake_without_zakura_connector(
+        test_config(P2pStack::Legacy),
+        address_book_tx.clone(),
+    );
+    local.peer_registry = Some(registry.clone());
+    let remote =
+        test_handshake_without_zakura_connector(test_config(P2pStack::Legacy), address_book_tx);
+    let addr = peer_addr(18233);
+
+    let (local_client, remote_client) = tokio::join!(
+        local.oneshot(HandshakeRequest {
+            data_stream: local_stream,
+            connected_addr: ConnectedAddr::new_outbound_direct(addr),
+            connection_tracker: local_counter.track_connection(),
+        }),
+        remote.oneshot(HandshakeRequest {
+            data_stream: remote_stream,
+            connected_addr: ConnectedAddr::new_inbound_direct(peer_addr(28233)),
+            connection_tracker: remote_counter.track_connection(),
+        }),
+    );
+    let (_local_client, _remote_client) = (local_client.unwrap(), remote_client.unwrap());
+
+    assert_eq!(registry.connected_peers().len(), 1);
+    #[cfg(feature = "ycash")]
+    assert_eq!(registry.send_legacy(addr, &Message::Ping(Nonce(1))), 1);
+    assert_eq!(registry.disconnect(addr), 1, "one connection is closed");
+    timeout(Duration::from_secs(5), async {
+        while !registry.connected_peers().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the closed connection leaves the registry");
+}

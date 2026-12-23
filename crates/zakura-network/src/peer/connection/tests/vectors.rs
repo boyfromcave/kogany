@@ -1852,6 +1852,43 @@ async fn unsolicited_tcp_transactions_respect_the_budget() {
     .await;
 }
 
+/// kogany (Yugen, N-D19): a transaction is charged with the proofs relayed after it.
+#[tokio::test]
+async fn relayed_proofs_are_charged_to_the_budget() {
+    use zakura_chain::transaction::UnminedTx;
+
+    within_resource_bound(async {
+        let [block, _] = mainnet_blocks();
+        let alone = UnminedTx::from(block.transactions[0].clone());
+        let with_proofs = alone
+            .clone()
+            .with_yugen_bundle_proofs(Some(Arc::new(vec![vec![7; 1_000], vec![9; 500_000]])));
+        let mut charged = Vec::new();
+        for transaction in [alone, with_proofs] {
+            let (mut peer_tx, peer_rx) = mpsc::channel(1);
+            let (mut connection, _client_tx, mut inbound, _outbound, _error) =
+                new_test_connection();
+            let budget = crate::inbound_resources::InboundBudget::new(10_000_000);
+            connection.inbound_budget = budget.clone();
+            let task = tokio::spawn(connection.run(peer_rx));
+            peer_tx
+                .send(Ok(Message::Tx(transaction.clone())))
+                .await
+                .unwrap();
+            let request = inbound
+                .expect_request(Request::PushTransaction(transaction, None))
+                .await;
+            charged.push(budget.used());
+            request.respond(Response::Nil);
+            budget_reaches(&budget, 0).await;
+            task.abort();
+        }
+        assert!(charged[0] > 0);
+        assert_eq!(charged[1] - charged[0], 501_000);
+    })
+    .await;
+}
+
 /// L.headers: a `headers` response charges only its new allocations. A read handle
 /// keeps its own slot and is copied. A shared header has no slot and is not copied.
 #[tokio::test]

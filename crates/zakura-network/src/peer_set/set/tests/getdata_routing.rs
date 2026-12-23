@@ -536,6 +536,80 @@ async fn pruned_routing_findblocks_prefers_archive_while_syncing() {
     }
 }
 
+/// kogany (S5-K11): each new peer gets one find request before the ordinary choice, which is the
+/// archive peer.
+#[cfg(feature = "ycash")]
+#[tokio::test(start_paused = true)]
+async fn every_new_peer_gets_one_find_request_first() {
+    let _init_guard = zakura_test::init();
+    let mut peers = StoragePeers::new().await;
+    let mut asked = Vec::new();
+    for _ in 0..6 {
+        let response = peers
+            .set
+            .ready()
+            .await
+            .unwrap()
+            .call(StoragePeers::find_blocks_request());
+        let archive = peers.archive.written_now().await.is_some();
+        let pruned = peers.pruned.written_now().await.is_some();
+        assert_ne!(archive, pruned, "one peer is asked");
+        asked.push(archive);
+        let peer = if archive {
+            &mut peers.archive
+        } else {
+            &mut peers.pruned
+        };
+        peer.peer_inbound
+            .send(Ok(StoragePeers::find_blocks_reply()))
+            .await
+            .unwrap();
+        response.await.unwrap();
+    }
+    assert_ne!(asked[0], asked[1], "both new peers are asked first");
+    assert_eq!(asked[2..], [true; 4], "then the archive peer");
+}
+
+/// kogany (S5-K11): a block is requested from the peer that named it in a find response, here the
+/// pruned one, which gets no block request otherwise.
+#[cfg(feature = "ycash")]
+#[tokio::test(start_paused = true)]
+async fn a_block_is_requested_from_the_peer_that_found_it() {
+    let _init_guard = zakura_test::init();
+    let mut peers = StoragePeers::new().await;
+    let pruned = peers.pruned.addr;
+    peers.set.fresh_find_peers.retain(|addr| *addr == pruned);
+    let response = peers
+        .set
+        .ready()
+        .await
+        .unwrap()
+        .call(StoragePeers::find_blocks_request());
+    StoragePeers::next_message(&mut peers.pruned).await;
+    peers
+        .pruned
+        .peer_inbound
+        .send(Ok(StoragePeers::find_blocks_reply()))
+        .await
+        .unwrap();
+    response.await.unwrap();
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+
+    let _response = peers
+        .set
+        .ready()
+        .await
+        .unwrap()
+        .call(StoragePeers::block_request());
+    assert_eq!(
+        StoragePeers::next_message(&mut peers.pruned).await,
+        Message::GetData(vec![BLOCK_HASH.into()])
+    );
+    assert_eq!(peers.archive.written_now().await, None);
+}
+
 /// With no archive peer connected, a syncing node still sends `getblocks` to a pruned peer.
 #[tokio::test(start_paused = true)]
 async fn pruned_routing_findblocks_falls_back_without_an_archive() {

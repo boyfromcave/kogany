@@ -34,6 +34,8 @@ use tower::{service_fn, Layer, Service, ServiceExt};
 
 use zakura_chain::{block, chain_tip::NoChainTip, parameters::Network, serialization::DateTime32};
 
+#[cfg(not(feature = "ycash"))]
+use crate::zakura::{ZakuraPeerId, DEFAULT_ZAKURA_BOOTSTRAP_PEERS};
 use crate::{
     address_book_updater::AddressBookUpdater,
     config::CacheDir,
@@ -55,7 +57,6 @@ use crate::{
         ActiveConnectionCounter, CandidateSet, ConnectionTracker,
     },
     protocol::{external::types::Version, types::PeerServices},
-    zakura::{ZakuraPeerId, DEFAULT_ZAKURA_BOOTSTRAP_PEERS},
     AddressBook, BannedIps, BoxError, Config, ConnectedPeer, PeerSocketAddr, Request, Response,
 };
 
@@ -1375,6 +1376,8 @@ async fn pinned_unconditional_peer_name_closes_legacy_connections() {
 }
 
 /// Returns a valid node ID in its text form, and the peer id of that node ID.
+// kogany: for the tests of the v2 stack, which are not run on Ycash.
+#[cfg(not(feature = "ycash"))]
 fn test_node_id() -> (&'static str, ZakuraPeerId) {
     let (node_id, _addr) = DEFAULT_ZAKURA_BOOTSTRAP_PEERS[0]
         .split_once('@')
