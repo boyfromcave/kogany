@@ -78,7 +78,7 @@ impl BlockAndHash {
             })
             .ok()
             .and_then(|hash| {
-                block::Block::zcash_deserialize_bounded(&mut self.data.as_slice())
+                decode_block(&self.data)
                     .map_err(|err| tracing::warn!(?err, "failed to deserialize block",))
                     .ok()
                     .and_then(|block: block::Block| {
@@ -106,10 +106,26 @@ impl BlockAndHeight {
             })
             .ok()
             .and_then(|height| {
-                block::Block::zcash_deserialize_bounded(&mut self.data.as_slice())
+                decode_block(&self.data)
                     .map_err(|err| tracing::warn!(?err, "failed to deserialize block",))
                     .ok()
                     .zip(Some(height))
             })
     }
+}
+
+/// Decodes a sent block, at most [`block::MAX_BLOCK_BYTES`] long.
+///
+/// kogany: a Yugen block's proof sidecar follows it, outside that limit, and is left out: the
+/// sender has verified the proofs.
+fn decode_block(
+    data: &[u8],
+) -> Result<block::Block, zakura_chain::serialization::SerializationError> {
+    #[cfg(feature = "yugen")]
+    return block::Block::zcash_deserialize_with_sidecar(&mut &data[..]).map(|mut block| {
+        block.yugen_proofs = Default::default();
+        block
+    });
+    #[cfg(not(feature = "yugen"))]
+    block::Block::zcash_deserialize_bounded(&mut &data[..])
 }
