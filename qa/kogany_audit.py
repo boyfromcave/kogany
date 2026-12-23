@@ -681,10 +681,11 @@ DECISION_CLASSES = ("REFUSE", "ADAPT", "NOT MERGED", "KOGANY")
 # The least the ledger holds: the commits of every row, and the files of a KOGANY row. A decision
 # that is dropped on purpose is dropped here too.
 DECISION_ROWS = (
-    "92525097a",
+    "92525097a", "94d8e99fb",
     "1fa18828c", "07e0d81dc", "96bffdcda", "aa66c7740", "d78cfd213", "aa403617b",
     "3216729d4",
     "2eea5cc96",
+    "c70007fe5", "9902d9d46",
     "1aab17764", "e5aa2e4ce", "05e9f2eac",
     "754079b1d",
     "1e3755827",
@@ -692,7 +693,9 @@ DECISION_ROWS = (
     "41a5d9b3d",
     "78911a2df",
     "94ba5c418",
+    "376d7c497",
     "822587946",
+    "18e6b8100",
     "4b890507f",
     "crates/zakurad/src/components/sync/end_of_support.rs",
     "Cargo.lock",
