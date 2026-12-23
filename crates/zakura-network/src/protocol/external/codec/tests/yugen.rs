@@ -216,3 +216,163 @@ async fn a_sidecar_is_never_sent_with_another_bodys_checksum() {
         assert_eq!(out[20..24], sha256d::Checksum::from(&out[24..]).0);
     }
 }
+
+/// A `block` message with one flipped byte is refused by its checksum, in the sidecar too, which
+/// the block hash does not cover, and also after a send remembered the block's checksum.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_corrupted_block_message_with_a_sidecar_is_refused() {
+    let _init_guard = zakura_test::init();
+    let (_, body) = vector_blocks().remove(2);
+    let mut block = Block::zcash_deserialize_with_sidecar(&mut body.as_slice()).expect("decodes");
+    block.transactions = vec![Arc::new(
+        Transaction::zcash_deserialize(
+            padded_transaction(MIN_SHARED_CHECKSUM_BODY_LEN + 100_000).as_slice(),
+        )
+        .expect("decodes"),
+    )];
+    block.yugen_proofs = YugenSidecar::default();
+    let mut codec = full_codec();
+    codec
+        .encode(
+            Message::Block(Arc::new(block.clone()).into()),
+            &mut BytesMut::new(),
+        )
+        .expect("encodes, and its checksum is remembered");
+
+    let without = block.zcash_serialized_size();
+    block.yugen_proofs = YugenSidecar {
+        entries: vec![YugenProofEntry {
+            txid: block.transactions[0].hash(),
+            proofs: vec![vec![7; 1_000]],
+        }],
+    };
+    let mut sent = BytesMut::new();
+    codec
+        .encode(Message::Block(Arc::new(block.clone()).into()), &mut sent)
+        .expect("encodes");
+    let Some(Message::Block(received)) = codec.decode(&mut sent.clone()).expect("decodes") else {
+        panic!("a block message");
+    };
+    assert_eq!(*received, block);
+
+    let last = sent.len() - 1;
+    for flipped in [24, 24 + without - 5, 24 + without + 40, last] {
+        let mut corrupted = sent.clone();
+        corrupted[flipped] ^= 1;
+        let mut receiver = full_codec();
+        receiver.builder.block_checksums = codec.builder.block_checksums.clone();
+        assert!(
+            matches!(
+                receiver.decode(&mut corrupted),
+                Err(Error::Parse(
+                    "supplied message checksum does not match computed checksum"
+                ))
+            ),
+            "byte {flipped}"
+        );
+    }
+}
+
+/// A version 1 transaction of exactly `size` bytes: its output script is padded.
+fn padded_transaction(size: usize) -> Vec<u8> {
+    let script_len = size - 64;
+    let mut tx = vec![1, 0, 0, 0, 1];
+    tx.extend([3; 36]);
+    tx.push(0);
+    tx.extend([0xff; 4]);
+    tx.push(1);
+    tx.extend([0; 8]);
+    tx.push(0xfe);
+    tx.extend(u32::try_from(script_len).expect("small").to_le_bytes());
+    tx.resize(tx.len() + script_len, 0x51);
+    tx.extend([0; 4]);
+    assert_eq!(tx.len(), size);
+    tx
+}
+
+/// The 2,000,000-byte limit is for the block alone: a block at the limit is read with and without
+/// a sidecar after it, and one byte more is refused in both cases.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_block_limit_holds_on_both_sides() {
+    let _init_guard = zakura_test::init();
+    let max = usize::try_from(zakura_chain::block::MAX_BLOCK_BYTES).expect("small");
+    let (_, vector) = vector_blocks().remove(2);
+    let vector = Block::zcash_deserialize_with_sidecar(&mut vector.as_slice()).expect("decodes");
+    let header = vector.header.zcash_serialize_to_vec().expect("serializes");
+
+    for (size, accepted) in [(max, true), (max + 1, false)] {
+        let mut alone = header.clone();
+        alone.push(1);
+        alone.extend(padded_transaction(size - alone.len()));
+        assert_eq!(alone.len(), size);
+
+        let sidecar = YugenSidecar {
+            entries: vec![YugenProofEntry {
+                txid: vector.transactions[0].hash(),
+                proofs: vec![vec![7; 2_000_000]],
+            }],
+        };
+        for sidecar in [YugenSidecar::default(), sidecar] {
+            let mut body = alone.clone();
+            if !sidecar.is_empty() {
+                sidecar.zcash_serialize(&mut body).expect("serializes");
+            }
+            match full_codec().decode(&mut frame(&body)) {
+                Ok(Some(Message::Block(block))) => {
+                    assert!(accepted, "a block of {size} bytes");
+                    assert_eq!(block.yugen_proofs(), &sidecar);
+                }
+                Ok(other) => panic!("not a block: {other:?}"),
+                Err(error) => assert!(!accepted, "a block of {size} bytes: {error}"),
+            }
+        }
+    }
+}
+
+/// The same for a `tx` message: the limit is for the transaction alone, and bytes that are not a
+/// bundle's proofs are ignored after it.
+#[cfg(feature = "yugen")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_transaction_limit_holds_on_both_sides() {
+    use zakura_chain::block::yugen::write_relay_proofs;
+    let _init_guard = zakura_test::init();
+    let max = usize::try_from(zakura_chain::block::MAX_BLOCK_BYTES).expect("small");
+    let proofs = vec![vec![7; 1_000_000], vec![9; 1_100_000]];
+
+    for (size, accepted) in [(max, true), (max + 1, false)] {
+        for with_proofs in [false, true] {
+            let mut body = padded_transaction(size);
+            if with_proofs {
+                write_relay_proofs(&proofs, &mut body).expect("writes");
+            }
+            let read = full_codec().decode(&mut frame_tx(&body));
+            assert_eq!(
+                read.is_ok(),
+                accepted,
+                "{size} bytes, proofs: {with_proofs}"
+            );
+            if let Ok(Some(Message::Tx(tx))) = read {
+                assert!(tx.yugen_bundle_proofs().is_none(), "not a bundle");
+            }
+        }
+    }
+
+    // A bundle's proofs may be longer than the limit.
+    let (_, block) = vector_blocks()
+        .into_iter()
+        .find(|(name, _)| name == "block-leaves-and-bundles")
+        .expect("the vector with bundles");
+    let block = Block::zcash_deserialize_with_sidecar(&mut block.as_slice()).expect("decodes");
+    let bundle = block
+        .transactions
+        .iter()
+        .find(|tx| tx.yugen().is_some_and(|f| f.is_bundle()))
+        .expect("a bundle");
+    let mut body = bundle.zcash_serialize_to_vec().expect("serializes");
+    write_relay_proofs(&proofs, &mut body).expect("writes");
+    assert!(body.len() > max);
+    let Some(Message::Tx(tx)) = full_codec().decode(&mut frame_tx(&body)).expect("decodes") else {
+        panic!("a tx message");
+    };
+    assert_eq!(tx.yugen_bundle_proofs().map(|p| p.as_ref()), Some(&proofs));
+}
