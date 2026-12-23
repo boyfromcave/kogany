@@ -107,6 +107,8 @@ pub async fn start(
                 }
                 check(tip_height, &network);
             }
+        } else if cfg!(feature = "ycash") {
+            info!("koganyd has no end-of-support height");
         } else {
             info!("Release always valid in Testnet");
         }
@@ -118,7 +120,14 @@ pub async fn start(
 ///
 /// The node runs at this height and halts when the tip goes past it. This
 /// matches zcashd's `end_of_service.block_height` threshold semantics.
+///
+/// kogany: always `None` in a `ycash` build. The heights above follow Zcash's release calendar
+/// and Ycash Mainnet's do not, so koganyd has no last supported height on any network.
 pub fn end_of_support_height(network: &Network) -> Option<Height> {
+    if cfg!(feature = "ycash") {
+        return None;
+    }
+
     (network == &Network::Mainnet)
         .then(|| estimated_height_after_release(network, EOS_PANIC_AFTER).min(MAINNET_EOS_HEIGHT))
 }
@@ -174,7 +183,11 @@ pub fn check(tip_height: Height, network: &Network) {
     info!("Checking if Zakura release is inside support range ...");
 
     let Some(panic_height) = end_of_support_height(network) else {
-        info!("Release always valid outside Mainnet");
+        if cfg!(feature = "ycash") {
+            info!("koganyd has no end-of-support height");
+        } else {
+            info!("Release always valid outside Mainnet");
+        }
         return;
     };
     // Convert the warning lead to blocks at the halt height's target spacing,
