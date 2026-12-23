@@ -37,6 +37,10 @@
 // them into type aliases would not make the code clearer.
 #![allow(clippy::type_complexity)]
 
+// kogany: Ycash's Sprout pool is open, so a build that skips Sprout proofs accepts invalid blocks.
+#[cfg(all(feature = "ycash", not(feature = "sprout")))]
+compile_error!("the `ycash` feature needs the `sprout` feature");
+
 mod block;
 mod checkpoint;
 mod primitives;
