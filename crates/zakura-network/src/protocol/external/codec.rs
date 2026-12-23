@@ -1043,7 +1043,15 @@ impl Codec {
         // - There is no way to check the blocking task's future for panics
         tokio::task::block_in_place(|| {
             rayon::in_place_scope_fifo(|s| {
-                s.spawn_fifo(|_s| result = Some(Transaction::zcash_deserialize_bounded(reader)))
+                s.spawn_fifo(|_s| {
+                    // kogany (Yugen, N-D19): the limit is for the transaction alone; a bundle's
+                    // root proofs follow it (`read_tx`).
+                    #[cfg(feature = "ycash")]
+                    let transaction = Transaction::zcash_deserialize_with_trailing(reader);
+                    #[cfg(not(feature = "ycash"))]
+                    let transaction = Transaction::zcash_deserialize_bounded(reader);
+                    result = Some(transaction)
+                })
             })
         });
 
