@@ -600,8 +600,9 @@ fn config_tests() -> Result<()> {
     // Check what happens when Zakura parses an invalid config
     invalid_generated_config()?;
 
-    // Check that we have a current version of the config stored
-    #[cfg(not(target_os = "windows"))]
+    // Check that we have a current version of the config stored. The stored configs are those of a
+    // build without `ycash`, whose defaults differ.
+    #[cfg(all(not(target_os = "windows"), not(feature = "ycash")))]
     last_config_is_stored()?;
 
     // Check that previous Zakura configurations still work
@@ -879,9 +880,10 @@ fn invalid_generated_config() -> Result<()> {
     let output = child.wait_with_output()?;
 
     // Check that Zakura produced an informative message.
-    output.stderr_contains(
-        "Zakura could not load the provided configuration file and/or environment variables",
-    )?;
+    output.stderr_contains(&format!(
+        "{} could not load the provided configuration file and/or environment variables",
+        zakurad::application::PRODUCT_NAME
+    ))?;
 
     Ok(())
 }
