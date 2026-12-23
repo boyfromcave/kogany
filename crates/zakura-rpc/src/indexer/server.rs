@@ -40,6 +40,13 @@ const MAX_CONNECTIONS: usize = 64;
 /// Maximum number of concurrent HTTP/2 streams on each connection.
 const MAX_CONCURRENT_STREAMS_PER_CONNECTION: u32 = 64;
 
+/// Maximum encoded size of a request message, in bytes.
+///
+/// tonic rejects a longer message from its length prefix, before buffering or decoding it. The
+/// largest valid request names every non-finalized chain tip and a receipt session, which takes
+/// under 400 bytes.
+pub(crate) const MAX_REQUEST_MESSAGE_BYTES: usize = 4096;
+
 /// Maximum time an unauthenticated connection may spend negotiating TLS.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -137,8 +144,10 @@ where
 
     let incoming = limited_tcp_incoming(tcp_listener, MAX_CONNECTIONS);
     let server_task: JoinHandle<Result<(), BoxError>> = spawn_erased(async move {
+        let indexer_server = IndexerServer::new(indexer_service)
+            .max_decoding_message_size(MAX_REQUEST_MESSAGE_BYTES);
         server
-            .add_service(IndexerServer::new(indexer_service))
+            .add_service(indexer_server)
             .serve_with_incoming(incoming)
             .await?;
 

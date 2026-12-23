@@ -186,7 +186,7 @@ fn block_and_hash_decode_rejects_a_missing_coinbase() -> Result<()> {
 }
 
 /// Tests that `GetBlock` returns the requested block and rejects invalid
-/// requests.
+/// requests, and requests over the size limit.
 async fn test_get_block(
     mut client: IndexerClient<tonic::transport::Channel>,
     mut mock_read_service: MockService<ReadRequest, ReadResponse, PanicAssertion, BoxError>,
@@ -200,6 +200,17 @@ async fn test_get_block(
         .await
         .expect_err("a block request without a valid hash or height should be rejected");
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
+
+    // A request over the server's size limit is refused from its length prefix, before its
+    // bytes are buffered or decoded.
+    assert_eq!(crate::indexer::server::MAX_REQUEST_MESSAGE_BYTES, 4096);
+    let status = client
+        .get_block(tonic::Request::new(BlockRequest {
+            hash_or_height: vec![0; 5000],
+        }))
+        .await
+        .expect_err("a request over the size limit should be rejected");
+    assert_eq!(status.code(), tonic::Code::OutOfRange);
 
     // A height above the maximum valid block height is rejected without
     // touching the state.
