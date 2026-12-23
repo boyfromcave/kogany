@@ -1914,7 +1914,7 @@ impl TransactionObject {
         let block_time = block_time.map(|bt| bt.timestamp());
         #[cfg(feature = "yugen")]
         let yugen = super::ycash_yugen::yugen_object(
-            &tx,
+            tx,
             network,
             &super::ycash_yugen::YugenContext::default(),
         );
