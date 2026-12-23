@@ -162,6 +162,19 @@ where
     service.oneshot(request).await.map_misc_error()
 }
 
+/// The protocol version this node sends in its `version` message on `network`, which `getinfo`
+/// and `getnetworkinfo` report (ycashd `AdvertisedProtocolVersion`).
+fn advertised_protocol_version(network: &Network) -> u32 {
+    #[cfg(feature = "ycash")]
+    let version = zakura_network::ycash::advertised_version(network);
+    #[cfg(not(feature = "ycash"))]
+    let version = {
+        let _ = network;
+        zakura_network::constants::CURRENT_NETWORK_PROTOCOL_VERSION
+    };
+    version.0
+}
+
 mod openrpc;
 
 include!("methods/rpc_openrpc.rs");
@@ -875,6 +888,7 @@ pub trait RpcServer {
     /// Returns the recommended standard fee per logical action, in zatoshis.
     ///
     /// Currently returns Zakura's ZIP 317 marginal fee (`zip317::MARGINAL_FEE`), with `version` 0.
+    /// On Ycash it is ycashd's marginal fee, 500 zatoshis.
     /// A dynamic estimate can replace this value without changing the parameters or
     /// result shape.
     ///
@@ -2430,7 +2444,7 @@ where
             version,
             build: self.build_version.clone(),
             subversion: self.user_agent.clone(),
-            protocol_version: zakura_network::constants::CURRENT_NETWORK_PROTOCOL_VERSION.0,
+            protocol_version: advertised_protocol_version(&self.network),
             blocks: tip_height.0,
             connections,
             proxy: None,
@@ -5060,7 +5074,7 @@ where
 
         let subversion = self.user_agent.clone();
 
-        let protocol_version = zakura_network::constants::CURRENT_NETWORK_PROTOCOL_VERSION.0;
+        let protocol_version = advertised_protocol_version(&self.network);
 
         // TODO: return actual supported local services when Zebra exposes them
         let local_services = format!("{:016x}", PeerServices::NODE_NETWORK);
@@ -5158,7 +5172,11 @@ where
 
     async fn get_standard_fee(&self) -> Result<GetStandardFeeResponse> {
         Ok(GetStandardFeeResponse {
+            #[cfg(not(feature = "ycash"))]
             standard_fee: transaction::zip317::MARGINAL_FEE,
+            // Ycash: the marginal fee of this node's own relay rule, ycashd's 500 zatoshis.
+            #[cfg(feature = "ycash")]
+            standard_fee: transaction::ycash_relay::MARGINAL_FEE,
             version: 0,
         })
     }

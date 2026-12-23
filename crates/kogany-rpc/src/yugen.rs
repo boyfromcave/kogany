@@ -338,7 +338,8 @@ pub(crate) fn refusal_code(reason: &str) -> &'static str {
         | "bad-yugen-bundle-anchor"
         | "bad-yugen-bundle-anchor-root"
         | "bad-yugen-bundle-expiry"
-        | "tx-expiring-soon" => "anchor-window",
+        | "tx-expiring-soon"
+        | "tx-overwinter-expired" => "anchor-window",
         "bad-yugen-nullifier-spent"
         | "bad-yugen-bundle-deposit-missing"
         | "bad-txns-inputs-missingorspent"
@@ -382,6 +383,11 @@ fn refusal_with(reason: &str, detail: &str) -> ErrorObject {
 
 /// ycashd's `TX_EXPIRING_SOON_THRESHOLD`.
 const TX_EXPIRING_SOON_THRESHOLD: u32 = 3;
+
+/// ycashd `IsExpiredTx`: `expiry` is set and `next > expiry`.
+fn expired(expiry: Option<Height>, next: Height) -> bool {
+    expiry.is_some_and(|e| e.0 != 0 && next.0 > e.0)
+}
 
 /// ycashd `IsExpiringSoonTx`: `expiry` is set and `next + threshold > expiry`.
 pub(crate) fn expiring_soon(expiry: Option<Height>, next: Height) -> bool {
@@ -917,6 +923,9 @@ where
             let next = tip_height
                 .next()
                 .map_err(|_| refusal("yugen-state-unavailable"))?;
+            if expired(tx.expiry_height(), next) {
+                return Err(refusal("tx-overwinter-expired"));
+            }
             if expiring_soon(tx.expiry_height(), next) {
                 return Err(refusal("tx-expiring-soon"));
             }
@@ -1657,6 +1666,7 @@ mod tests {
     fn refusal_table_parity() {
         for (reason, code) in [
             ("tx-expiring-soon", "anchor-window"),
+            ("tx-overwinter-expired", "anchor-window"),
             ("bad-txns-inputs-missingorspent", "spent"),
             ("bad-txns-inputs-spent", "spent"),
             ("txn-mempool-conflict", "conflict"),
@@ -1671,6 +1681,15 @@ mod tests {
             (e.code(), e.message()),
             (-26, "node-fault: yugen-verifier-failed (io)")
         );
+    }
+
+    /// ycashd `IsExpiredTx`, which it checks before `IsExpiringSoonTx`.
+    #[test]
+    fn expired_threshold() {
+        assert!(!expired(None, Height(100)));
+        assert!(!expired(Some(Height(0)), Height(100)));
+        assert!(expired(Some(Height(99)), Height(100)));
+        assert!(!expired(Some(Height(100)), Height(100)));
     }
 
     /// ycashd `IsExpiringSoonTx` (threshold 3).

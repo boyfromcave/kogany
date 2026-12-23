@@ -22,7 +22,7 @@ use zakura_chain::{
 
 use kogany_yugen::yugen_ref::bundle::Bundle;
 use kogany_yugen::yugen_ref::transfer::{
-    Transfer, FLAG_CANARY_ANY, FLAG_PKG1, FLAG_PKG1_MEMO, FLAG_PKG2, FLAG_PKG2_MEMO, FLAG_SCHEME2,
+    Transfer, FLAG_CANARY_ANY, FLAG_PKG1, FLAG_PKG1_MEMO, FLAG_PKG2, FLAG_PKG2_MEMO,
 };
 
 /// What the node knows beyond the transaction's bytes.
@@ -68,12 +68,9 @@ fn push_transfer(o: &mut Map<String, Value>, t: &Transfer, ctx: &YugenContext) {
         Value::Null
     };
     o.insert("amount_zat".into(), amount);
-    let scheme = if t.flags() & FLAG_SCHEME2 != 0 {
-        "FN-DSA-512"
-    } else {
-        "SLH-DSA-SHA2-128s"
-    };
-    o.insert("scheme".into(), json!(scheme));
+    // Scheme 0x01, Falcon-512 (yugen-spec §5.1), the only one enabled: SCHEME2 is reserved and no
+    // valid transfer sets it.
+    o.insert("scheme".into(), json!("FN-DSA-512"));
     o.insert(
         "nullifiers".into(),
         json!([hex::encode(t.nf[0]), hex::encode(t.nf[1])]),

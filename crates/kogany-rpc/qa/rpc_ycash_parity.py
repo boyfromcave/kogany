@@ -95,8 +95,6 @@ ACCEPTED = [
      'Zakura counts the header chain it has validated; equal once synced'),
     # getinfo: lightwalletd-dd reads build and subversion as opaque strings (common.go:85-88).
     ('getinfo', r'\.(version|build|subversion)$', 'zakura', 'a different implementation'),
-    ('getinfo', r'\.protocolversion$', 'chunk',
-     'W1-Y5 (p2p): the Ycash protocol version (270200) is the P2P chunk'),
     ('getinfo', r'\.(walletversion|balance|keypoololdest|keypoolsize|paytxfee)$', 'wallet',
      'wallet fields'),
     ('getinfo', r'\.(timeoffset|proxy)$', 'zakura', 'zcashd node fields Zakura does not serve'),
@@ -845,6 +843,9 @@ def run(args):
         # lightwalletd-dd's reads at the common tip.
         r.both('getblockchaininfo')
         r.both('getinfo')
+        # getnetworkinfo is otherwise node-local; its version is the one getinfo gives.
+        versions = [{'protocolversion': n.ok('getnetworkinfo')['protocolversion']} for n in (r.y, r.z)]
+        r.report.compare('getnetworkinfo', '', (versions[0], None), (versions[1], None))
         for h in (1, 2, YDF_MANDATE_END, tip):
             bh = y.ok('getblockhash', h)
             for verbosity in (0, 1, 2):

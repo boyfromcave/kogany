@@ -293,7 +293,8 @@ proptest! {
         prop_assert_eq!(transaction_ban_peer(&failure), should_ban.then_some(peer), "{:?}", error);
     }
 
-    /// Cooldowns only replace failures that the previous mempool policy banned.
+    /// Cooldowns only replace failures that the previous mempool policy banned, except Ycash's
+    /// Sapling withdraw-only refusal, which ycashd scores 0.
     #[test]
     fn cooldowns_only_replace_previous_bans(error in any::<TransactionError>()) {
         for transaction_version in [4, 5, 6] {
@@ -307,7 +308,11 @@ proptest! {
             };
 
             if transaction_cooldown_peer(&failure, Some(block::Height(100)), NetworkUpgrade::Nu7, None).is_some() {
-                prop_assert_ne!(error.mempool_misbehavior_score(), 0, "{:?}", error);
+                prop_assert_eq!(
+                    error.mempool_misbehavior_score() == 0,
+                    matches!(error, TransactionError::SaplingWithdrawOnly),
+                    "{:?}", error
+                );
                 // The previous mempool policy exempted these despite their score.
                 prop_assert!(!matches!(error,
                     TransactionError::WrongConsensusBranchId
@@ -331,8 +336,6 @@ fn is_scored_but_never_bans(error: &TransactionError) -> bool {
         WrongConsensusBranchId
             | MissingConsensusBranchId
             | DisabledAddToSproutPool
-            // Sapling withdraw-only: keyed on the next block's height.
-            | SaplingWithdrawOnly
             | LockedUntilAfterBlockHeight(_)
             | LockedUntilAfterBlockTime(_)
             | ImmatureTransparentCoinbaseSpend { .. }

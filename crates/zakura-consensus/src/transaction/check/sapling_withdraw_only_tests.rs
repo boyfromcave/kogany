@@ -196,14 +196,22 @@ fn the_sign_boundary_is_the_serialized_field() {
     }
 }
 
-/// The error is scored as ycashd scores a constricting rule in the mempool (DoS 10); a block
-/// that breaks it is invalid.
+/// The refusal is scored as ycashd scores it: 0 in the mempool (an honest peer a block behind the
+/// height relays such a transaction), 100 for a block that holds one, in every form a block's
+/// failure reaches the peer scoring.
 #[test]
-fn the_mempool_score_is_ten() {
-    assert_eq!(
-        TransactionError::SaplingWithdrawOnly.mempool_misbehavior_score(),
-        10
-    );
+fn the_score_is_zero_in_the_mempool_and_100_in_a_block() {
+    use crate::{error::BlockError, router::RouterError, VerifyBlockError};
+
+    let error = TransactionError::SaplingWithdrawOnly;
+    assert_eq!(error.mempool_misbehavior_score(), 0);
+    for block_error in [
+        VerifyBlockError::Transaction(error.clone()),
+        VerifyBlockError::from(BlockError::Transaction(error)),
+    ] {
+        assert_eq!(block_error.misbehavior_score(), 100);
+        assert_eq!(RouterError::from(block_error).misbehavior_score(), 100);
+    }
 }
 
 /// On a network without a withdraw-only height (every built-in network but the default `fast`
