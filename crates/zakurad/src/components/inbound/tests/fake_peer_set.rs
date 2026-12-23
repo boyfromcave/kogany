@@ -1572,7 +1572,8 @@ async fn refused_block_reads_send_notfound() {
         state,
         latest_chain_tip,
         network: Mainnet,
-        misbehavior: test_misbehavior::reporter(),
+        misbehavior: test_misbehavior::reporter(),        #[cfg(feature = "ycash")]
+        gossip_gap: None,
     };
     assert!(setup_tx.send(setup_data).is_ok(), "inbound setup is sent");
 

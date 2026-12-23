@@ -692,15 +692,14 @@ async fn repeated_cooldown_disconnects_peer_without_banning() {
 }
 
 /// Ycash: a relayed transaction that the Sapling no-deposit rule refuses is not stored and
-/// leaves the relaying peer's score at 0, as on ycashd: nothing is sent to the misbehavior
-/// channel.
+/// leaves the relaying peer's score at 0, as on ycashd.
 #[tokio::test(flavor = "multi_thread")]
 async fn sapling_no_deposit_refusal_does_not_score_the_peer() {
     let network = Network::Mainnet;
     let (mut mempool, _peer_set, _state, _tip, mut tx_verifier, mut recent_syncs, _receiver) =
         setup(&network, u64::MAX, true).await;
-    let (misbehavior_sender, mut misbehavior_receiver) = tokio::sync::mpsc::channel(1);
-    mempool.misbehavior_sender = misbehavior_sender;
+    let misbehavior = test_misbehavior::reporter();
+    mempool.misbehavior = misbehavior.clone();
     let _chain_tip_sender = mempool.use_current_chain_tip(&network);
     mempool.enable(&mut recent_syncs).await;
 
@@ -712,10 +711,7 @@ async fn sapling_no_deposit_refusal_does_not_score_the_peer() {
     )
     .await;
 
-    assert_eq!(
-        misbehavior_receiver.try_recv(),
-        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-    );
+    assert_eq!(reported_score(&misbehavior, test_peer()), 0);
     assert_eq!(mempool.storage().transaction_count(), 0);
 }
 
