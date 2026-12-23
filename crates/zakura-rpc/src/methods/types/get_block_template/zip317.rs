@@ -36,7 +36,6 @@ mod selection_variants;
 
 // Ycash: ycashd's selection replaces the one of this file.
 #[cfg(feature = "ycash")]
-#[path = "ycash_select.rs"]
 pub mod ycash_select;
 #[cfg(feature = "ycash")]
 #[allow(unused_imports)] // `select_mempool_transactions` is for tests.

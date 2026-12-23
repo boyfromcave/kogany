@@ -1721,8 +1721,7 @@ where
         let object = {
             let mut object = object;
             if object.yugen.is_some() {
-                use zakura_chain::serialization::ZcashDeserialize;
-                if let Ok(tx) = Transaction::zcash_deserialize(object.hex.as_ref()) {
+                if let Ok(tx) = Transaction::zcash_deserialize_bounded(&mut object.hex.as_ref()) {
                     let best = object.in_active_chain != Some(false)
                         && object.height.is_some_and(|h| h >= 0);
                     if best || object.block_hash.is_none() {

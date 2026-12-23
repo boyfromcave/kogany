@@ -451,10 +451,7 @@ pub fn append_coinbase_flags(
         return Ok(template);
     }
 
-    let mut tx: Transaction = template
-        .data
-        .as_ref()
-        .zcash_deserialize_into()
+    let mut tx = Transaction::zcash_deserialize_bounded(&mut template.data.as_ref())
         .map_err(|error| TransactionError::CoinbaseConstruction(error.to_string()))?;
     let Some(transparent::Input::Coinbase { height, data, .. }) = coinbase_input_mut(&mut tx)
     else {
@@ -507,7 +504,7 @@ fn coinbase_input_mut(tx: &mut Transaction) -> Option<&mut transparent::Input> {
 
 /// The input script of a coinbase template's transaction.
 pub fn coinbase_script_sig(template: &TransactionTemplate<NegativeOrZero>) -> Option<Vec<u8>> {
-    let tx: Transaction = template.data.as_ref().zcash_deserialize_into().ok()?;
+    let tx = Transaction::zcash_deserialize_bounded(&mut template.data.as_ref()).ok()?;
     tx.inputs().first()?.coinbase_script()
 }
 

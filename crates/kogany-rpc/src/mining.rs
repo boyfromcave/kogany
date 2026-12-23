@@ -388,7 +388,7 @@ mod tests {
         use zakura_state::yed::test_fault::{with_yed_eval_test_fault, YedEvalTestFault};
 
         let network = Network::new_regtest(Default::default());
-        let (_state, read, _, _) = zakura_state::init_test_services(&network).await;
+        let read = zakura_state::init_test_services(&network).await.read_state;
         let Ok(ReadResponse::YedSnapshot(Some(base))) =
             read.oneshot(ReadRequest::BestChainYedSnapshot).await
         else {

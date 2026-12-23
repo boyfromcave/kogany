@@ -1000,10 +1000,7 @@ impl TransactionTemplate<NegativeOrZero> {
         #[cfg(feature = "ycash")] founders_reward: Option<Amount<NonNegative>>,
         miner_params: &MinerParams,
     ) -> Result<Self, TransactionError> {
-        use zakura_chain::serialization::ZcashDeserializeInto;
-        let mut tx: zakura_chain::transaction::Transaction = data
-            .as_slice()
-            .zcash_deserialize_into()
+        let mut tx = Transaction::zcash_deserialize_bounded(&mut data.as_slice())
             .map_err(|error| TransactionError::CoinbaseConstruction(error.to_string()))?;
         for (script, value) in run {
             let value = Amount::<NonNegative>::try_from(*value).map_err(|error| {
