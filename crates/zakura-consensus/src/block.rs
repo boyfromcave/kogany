@@ -636,6 +636,12 @@ where
 
                 if has_transparent_spends {
                     check::transparent_spends_are_unique(&block).map_err(|error| {
+                        // kogany: ycashd asks every transaction's expiry and lock time
+                        // (`ContextualCheckBlock`) before it looks at a coin (`ConnectBlock`).
+                        #[cfg(feature = "ycash")]
+                        if let Err(error) = check::transactions_are_final(&block, height) {
+                            return VerifyBlockError::Transaction(error);
+                        }
                         VerifyBlockError::Commit(zs::CommitBlockError::ValidateContextError(
                             Box::new(error),
                         ))

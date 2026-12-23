@@ -137,6 +137,22 @@ pub(super) fn transparent_spends_are_unique(block: &BlockRef) -> Result<(), Vali
     Ok(())
 }
 
+/// kogany: the first expired or locked transaction of a block at `height`, in the block's order
+/// (ycashd `ContextualCheckBlock`). The transaction verifier asks the same of each one.
+#[cfg(feature = "ycash")]
+pub(super) fn transactions_are_final(
+    block: &BlockRef,
+    height: Height,
+) -> Result<(), TransactionError> {
+    for transaction in block.transactions() {
+        if !transaction.is_coinbase() {
+            crate::transaction::check::non_coinbase_expiry_height(&height, transaction)?;
+        }
+        crate::transaction::check::lock_time_has_passed(transaction, height, block.header().time)?;
+    }
+    Ok(())
+}
+
 /// Returns `Ok(ExpandedDifficulty)` if the`difficulty_threshold` of `header` is at least as difficult as
 /// the target difficulty limit for `network` (PoWLimit)
 ///
