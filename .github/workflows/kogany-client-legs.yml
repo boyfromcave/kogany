@@ -25,9 +25,9 @@ on:
       - '!.github/ISSUE_TEMPLATE/**'
       - '!.github/workflows-off/**'
   schedule:
-    # Daily (CI efficiency, 2026-12-02): the `due` job dispatches this workflow on upgrade/yugen
-    # every night and runs it here, on the default branch upgrade/vault, on Sundays only; either
-    # is skipped when the branch tip already has a successful run of this workflow.
+    # Daily, on the default branch upgrade/pqready only (lead architect, 2026-12-20: no scheduled run
+    # on upgrade/yugen or upgrade/vault, which are records); the `due` job skips the night when the
+    # branch tip already has a successful run of this workflow.
     - cron: '7 6 * * *'
   workflow_dispatch:
 
@@ -67,12 +67,8 @@ jobs:
             n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kogany-client-legs.yml/runs?head_sha=$sha&status=success&per_page=1" -q .total_count)
             [ "$n" -gt 0 ]
           }
-          if green upgrade/yugen; then echo "upgrade/yugen tip already green"; else
-            gh workflow run kogany-client-legs.yml --repo "$GITHUB_REPOSITORY" --ref upgrade/yugen \
-              || echo "::warning::could not dispatch on upgrade/yugen"
-          fi
           run=false
-          if [ "$(date -u +%u)" = 7 ] && ! green "$REF"; then run=true; fi
+          if green "$REF"; then echo "$REF tip already green"; else run=true; fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   koganyd:

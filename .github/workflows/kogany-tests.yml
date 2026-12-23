@@ -122,6 +122,11 @@ jobs:
           -p zakura-chain -p zakura-network -p zakura-rpc -p zakura-state
           --features zakura-chain/yugen,zakura-network/yugen,zakura-rpc/yugen,zakura-state/yugen
           -E 'test(yugen) | test(snapshot) | test(format)'
+      - name: nextest the Sapling withdraw-only vectors with their schedule (zakura-consensus, --features yugen)
+        run: >-
+          cargo nextest run --locked --no-fail-fast --profile kogany-ycash
+          -p zakura-consensus --features zakura-consensus/yugen
+          -E 'test(sapling_withdraw_only)'
 
   upstream:
     name: ${{ matrix.crate }} (feature off)
