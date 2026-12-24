@@ -11,7 +11,8 @@ use zakura_chain::{
         Network,
     },
     serialization::ZcashDeserializeInto,
-    transaction::{Transaction, UnminedTx, VerifiedUnminedTx},
+    transaction::{LockTime, Transaction, UnminedTx, VerifiedUnminedTx},
+    transparent,
 };
 use zcash_address::{ToAddress, ZcashAddress};
 use zcash_protocol::consensus::NetworkType;
@@ -520,7 +521,8 @@ fn a_template_leaves_out_a_bundle_the_pq_coinbase_rule_cannot_pay() {
 }
 
 /// The Yugen size and sigop tests of a template start from what the header and the coinbase take:
-/// a bundle whose own and record run's sigops fill what the coinbase leaves is left out.
+/// a bundle whose own and record run's sigops fill what the coinbase leaves is left out, and so is
+/// one of a bundle and a payment whose bytes do.
 #[test]
 fn sync_guard_yugen_the_filter_starts_from_the_coinbase() {
     use super::zip317::select_mempool_transactions_filtered;
@@ -551,6 +553,7 @@ fn sync_guard_yugen_the_filter_starts_from_the_coinbase() {
         *rec = p2pkh.clone();
     }
     let payees = u32::try_from(bundle.tree.payees().len()).expect("small");
+    let run = kogany_yugen::bundle::run_bytes_max(&bundle);
     assert!(payees > 0);
     field.transfer = bundle.encode();
     let tx = UnminedTx::from(tx);
@@ -576,5 +579,63 @@ fn sync_guard_yugen_the_filter_starts_from_the_coinbase() {
         )
         .expect("a template");
         assert_eq!(template.len(), selected, "{sigops} sigops");
+    }
+
+    // The coinbase of a Sapling miner is larger than the 1,000 bytes ycashd reserves.
+    let sapling = "yregtestsapling1xl84ekz6stprmvrp39s77mf9t953nqjndwlcjtzfrr3cgjjez87639xm4u9pfuvylrhec7x0pw7";
+    let miner = MinerParams::new(
+        &network,
+        mining::Config {
+            miner_address: Some(sapling.parse().expect("an address")),
+            ..Default::default()
+        },
+    )
+    .expect("a miner");
+    let coinbase = TransactionTemplate::coinbase_resource_usage(&network, height, &miner, None)
+        .expect("a coinbase");
+    // A regtest header and the transaction count take 180 bytes.
+    let reserved = 180 + coinbase.max_serialized_size as u64;
+    assert!(reserved > 1_000);
+    let bundle = VerifiedUnminedTx::new(tx, amount(100_000), 0, 0, Arc::default())
+        .expect("the relay fee is paid");
+    let payment = |size: u64| {
+        let transaction = |padding: usize| {
+            UnminedTx::from(Transaction::V4 {
+                inputs: vec![],
+                outputs: vec![transparent::Output {
+                    value: amount(1),
+                    lock_script: transparent::Script::new(&vec![0x51; padding]),
+                }],
+                lock_time: LockTime::unlocked(),
+                expiry_height: Height(0),
+                joinsplit_data: None,
+                sapling_shielded_data: None,
+                yugen: None,
+            })
+        };
+        // The script's length takes five bytes at both sizes.
+        let size = usize::try_from(size).expect("small");
+        let transaction = transaction(100_000 + size - transaction(100_000).size());
+        assert_eq!(transaction.size(), size);
+        VerifiedUnminedTx::new(transaction, amount(1_000_000_000), 0, 0, Arc::default())
+            .expect("the relay fee is paid")
+    };
+    let full = zakura_chain::block::MAX_BLOCK_BYTES
+        - 1_000
+        - reserved
+        - run
+        - bundle.transaction.size() as u64;
+    for (size, selected) in [(full - 1, 2), (full, 1)] {
+        let template = select_mempool_transactions_filtered(
+            &network,
+            height,
+            &miner,
+            None,
+            vec![bundle.clone(), payment(size)],
+            TransactionDependencies::default(),
+            Some(filter(Some(state(1_000_000, &[(&bundle, 0)])))),
+        )
+        .expect("a template");
+        assert_eq!(template.len(), selected, "a payment of {size} bytes");
     }
 }

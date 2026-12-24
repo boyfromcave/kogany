@@ -345,6 +345,25 @@ mod tests {
         }
     }
 
+    /// The admin surface answers the operator's methods, never the test methods.
+    #[test]
+    fn sync_guard_the_admin_surface_has_no_test_methods() {
+        let extension = RpcExtension::new(
+            Two,
+            &[
+                ("kogany_a", ExtensionAccess::Admin),
+                ("kogany_b", ExtensionAccess::Test),
+            ],
+        );
+        for (surface, methods) in [
+            (RpcSurface::Restricted, &[][..]),
+            (RpcSurface::WithAdmin, &["kogany_a"]),
+            (RpcSurface::Full, &["kogany_a", "kogany_b"]),
+        ] {
+            assert_eq!(extension.enabled_methods(&[], surface).unwrap(), methods);
+        }
+    }
+
     #[test]
     fn extension_methods_are_classified_and_filtered() {
         let ok = RpcExtension::new(

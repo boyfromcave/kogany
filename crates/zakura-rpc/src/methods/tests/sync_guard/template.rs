@@ -417,36 +417,41 @@ impl YedTemplateFilter for Filter {
 }
 
 /// The YED rules in a template: an unhealthy index refuses it, a refused transaction leaves it with
-/// its child, and a reject of the template's own block check refuses it.
+/// its child, a refused child leaves it alone, and a reject of the template's own block check refuses it.
 #[tokio::test]
 async fn sync_guard_a_template_follows_the_yed_rules() {
     let _init_guard = zakura_test::init();
-    let (refused, kept) = (plain(1), plain(2));
-    let child = payment(&[OutPoint::from_usize(txid(&refused), 0)], &[0x51]);
-    let node = |unhealthy, fault| {
-        let pool = vec![refused.clone(), child.clone(), kept.clone()];
+    let (parent, kept) = (plain(1), plain(2));
+    let child = payment(&[OutPoint::from_usize(txid(&parent), 0)], &[0x51]);
+    let node = |refused, unhealthy, fault| {
+        let pool = vec![parent.clone(), child.clone(), kept.clone()];
         let mut node = Node::new(&legacy_miner(), Height(35), pool, Default::default());
         node.rpc = node.rpc.with_ycash_mining(Arc::new(Yellowback {
             unhealthy,
-            refused: txid(&refused),
+            refused: txid(refused),
             fault,
         }));
         node
     };
 
     assert_eq!(
-        node(false, None).selected().await,
+        node(&parent, false, None).selected().await,
         [txid(&kept)].into(),
         "the refused transaction and its child stay out"
     );
+    assert_eq!(
+        node(&child, false, None).selected().await,
+        [&parent, &kept].map(txid).into(),
+        "the refused child stays out"
+    );
     for (node, code, message) in [
         (
-            node(true, None),
+            node(&parent, true, None),
             -26,
             "yellowback-unhealthy: storage failure; restart with -reindex-yellowback",
         ),
         (
-            node(false, Some("yed-mint-price")),
+            node(&parent, false, Some("yed-mint-price")),
             -1,
             "CreateNewBlock: TestNewBlockAtTipValidity failed: yed-mint-price (code 16)",
         ),

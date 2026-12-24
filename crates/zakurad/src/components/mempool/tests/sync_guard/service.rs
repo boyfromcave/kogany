@@ -808,6 +808,33 @@ async fn sync_guard_yugen_relay_order_and_retries() {
     node.refuse(&bundle, None, missing).await;
 }
 
+/// The leaves a bundle carries leave the pool with it, and are reported.
+#[cfg(feature = "yugen")]
+#[tokio::test]
+async fn sync_guard_yugen_a_bundle_reports_the_leaves_it_replaces() {
+    let _init_guard = zakura_test::init();
+    let mut node = Node::new().await;
+    let bundle = verified(yugen_vector("bundle-plain"));
+    let field = bundle.transaction.transaction().yugen().expect("a bundle");
+    let carried = kogany_yugen::bundle::decode(&field.transfer).expect("decodes");
+    let mut leaf = yugen_vector("leaf-plain");
+    if let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut leaf
+    {
+        field.transfer = carried.records[0].transfer.encode();
+    }
+    let (leaf, kept) = (verified(leaf), plain(1));
+    node.store(&leaf, vec![]);
+    node.store(&kept, vec![]);
+
+    let storage = node.mempool.storage();
+    let (result, removed) = storage.insert_with_evicted_ids(bundle.clone(), vec![], None);
+    assert_eq!(result, Ok(bundle.transaction.id()));
+    assert_eq!(removed, [leaf.transaction.id()].into());
+    assert_eq!(node.stored(), [&bundle, &kept].map(txid).into());
+}
+
 /// A reorg: a stored Yugen transaction waits for the lookup of the disconnected blocks, and is
 /// dropped if its anchor was in one of them.
 #[cfg(feature = "yugen")]
