@@ -454,17 +454,19 @@ fn nu5_prepared_test_block(network: &Network, lock_time: Option<LockTime>) -> Bl
     let mut block =
         Block::zcash_deserialize(&zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES[..])
             .expect("the genesis block deserializes");
-    let mut coinbase = v5_coinbase_transaction(NetworkUpgrade::Nu5, height, network);
+    let coinbase = v5_coinbase_transaction(NetworkUpgrade::Nu5, height, network);
     // kogany: the coinbase pays the fund at this height.
     #[cfg(feature = "ycash")]
-    {
+    let coinbase = {
         use zakura_chain::parameters::ycash::ydf;
+        let mut coinbase = coinbase;
         let fund = ydf::ydf_reward(network, height);
         let address = ydf::ydf_address(network, height).expect("a Ycash network");
         let outputs = coinbase.outputs_mut();
         outputs[0].value = (outputs[0].value - fund).expect("the fund takes a part");
         outputs.push(transparent::Output::new(fund, address.script()));
-    }
+        coinbase
+    };
     block.transactions = vec![Arc::new(coinbase)];
     if let Some(lock_time) = lock_time {
         block.transactions.push(Arc::new(Transaction::V5 {

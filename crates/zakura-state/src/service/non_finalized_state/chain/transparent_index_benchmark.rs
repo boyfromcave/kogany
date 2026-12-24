@@ -333,6 +333,7 @@ pub fn benchmark_transparent_spend_check(
             expiry_height: Height(0),
             joinsplit_data: None,
             sapling_shielded_data: None,
+            yugen: None,
         })
     };
     let output = |block: usize, index: usize| {

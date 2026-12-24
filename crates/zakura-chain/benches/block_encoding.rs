@@ -72,6 +72,7 @@ fn decode_unbounded(mut bytes: &[u8]) -> Block {
     Block {
         header: Arc::new(header),
         transactions,
+        yugen_proofs: Default::default(),
     }
 }
 
