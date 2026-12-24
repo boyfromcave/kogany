@@ -2894,7 +2894,7 @@ where
             #[cfg(feature = "ycash")]
             sapling_no_deposit: SaplingNoDepositInfo::of(network, tip_height),
             #[cfg(feature = "ycash")]
-            pq_features: PqFeaturesInfo::of(network, tip_height, PqFeature::is_built),
+            pq_features: PqFeaturesInfo::of(network, tip_height, pq_feature_built_for_info),
             header_chain,
         };
 
@@ -6490,6 +6490,23 @@ impl SaplingNoDepositInfo {
             next_block: network.is_sapling_no_deposit_active(next),
         })
     }
+}
+
+#[cfg(all(test, feature = "ycash"))]
+thread_local! {
+    /// What [`pq_feature_built_for_info`] asks in this thread: a test replaces it.
+    pub(crate) static PQ_FEATURE_BUILT: std::cell::Cell<fn(PqFeature) -> bool> =
+        const { std::cell::Cell::new(PqFeature::is_built) };
+}
+
+/// What `getblockchaininfo` asks: [`PqFeature::is_built`] (ycashd `pqFeatureBuiltForInfo`).
+#[cfg(feature = "ycash")]
+fn pq_feature_built_for_info(feature: PqFeature) -> bool {
+    #[cfg(test)]
+    let built = PQ_FEATURE_BUILT.get()(feature);
+    #[cfg(not(test))]
+    let built = feature.is_built();
+    built
 }
 
 /// Ycash (kogany): the `pqfeatures` object of `getblockchaininfo` (ycashd `PQFeaturesToJSON`,

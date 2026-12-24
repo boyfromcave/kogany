@@ -460,6 +460,7 @@ zakura-rpc ycash+yugen zakura_rpc::methods::tests::value_pools_yugen::unknown_yu
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::value_pools_yugen::yugen_entry_is_at_ycash6_index_in_ycash6_shape
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vault::templates_across_the_vault_activation_commit_to_the_chain_history_root
 zakura-rpc yugen zakura_rpc::methods::tests::vault::templates_across_the_yugen_activation_commit_to_the_chain_history_root
+zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::getblockchaininfo_pqfeatures_follow_the_tip
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::pq_features_info_matches_ycashd
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::rpc_transparent_pools_and_transactions
 zakura-rpc yugen zakura_rpc::methods::tests::vectors::sapling_no_deposit_info_matches_ycashd

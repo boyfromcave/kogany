@@ -7845,6 +7845,57 @@ fn pq_features_info_matches_ycashd() {
     }
 }
 
+/// kogany: `getblockchaininfo` passes the tip to `pqfeatures`: `nextblock` turns true at the tip
+/// below the first-use height, not before.
+#[cfg(feature = "ycash")]
+#[tokio::test(flavor = "multi_thread")]
+async fn getblockchaininfo_pqfeatures_follow_the_tip() {
+    use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+
+    let _init_guard = zakura_test::init();
+    crate::methods::PQ_FEATURE_BUILT.set(|_| true);
+
+    let blocks: Vec<Arc<Block>> = zakura_test::vectors::CONTINUOUS_MAINNET_BLOCKS
+        .values()
+        .map(|block_bytes| block_bytes.zcash_deserialize_into().unwrap())
+        .collect();
+    let tip_height = u32::try_from(blocks.len()).expect("a few blocks") - 1;
+    let mempool: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    let (state, read_state, tip, _) = zakura_state::populated_state(blocks, &Mainnet).await;
+
+    for (first_use, next_block) in [(tip_height + 1, true), (tip_height + 2, false)] {
+        // The RPC's network, not the state's, has the heights.
+        let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            canopy: Some(1),
+            pqready: Some(1),
+            pq_features_use: Some(first_use),
+            pq_features_protocol_version: Some(270_400),
+            ..Default::default()
+        }));
+        let (_tx, rx) = tokio::sync::watch::channel(None);
+        let (rpc, _rpc_tx_queue) = mock_rpc(
+            network,
+            Buffer::new(mempool.clone(), 1),
+            Buffer::new(state.clone(), 1),
+            Buffer::new(read_state.clone(), 1),
+            tip.clone(),
+            rx,
+        );
+        let info = rpc.get_blockchain_info().await.expect("answers");
+        let info = serde_json::to_value(info).expect("serializes");
+        assert_eq!(info["blocks"], tip_height);
+        assert_eq!(
+            info["pqfeatures"],
+            serde_json::json!({
+                "peerminimum": 270_400,
+                "sharedsignatures":
+                    {"height": 1, "useheight": first_use, "nextblock": next_block},
+            }),
+            "first use {first_use}"
+        );
+    }
+}
+
 /// `getblocktemplate`'s proposal mode reads a block as `submitblock` does (ycash6 `DecodeHexBlk` in
 /// `src/rpc/mining.cpp` for both): with its Yugen proof sidecar, which the block's size limit leaves
 /// out. Bytes that are no sidecar are ignored.
