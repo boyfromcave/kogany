@@ -26,6 +26,8 @@ use crate::{
     tests::test_rpc::{TestChainTip, TestRpcImpl},
 };
 
+/// Block templates.
+mod template;
 #[cfg(feature = "yugen")]
 mod yugen_chain;
 
