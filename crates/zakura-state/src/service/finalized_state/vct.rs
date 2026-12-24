@@ -1232,6 +1232,13 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "ycash")]
+    fn sync_guard_no_zcash_fast_sync_artifact_on_ycash() {
+        assert!(embedded_final_frontiers(&Network::Mainnet).is_none());
+        assert!(super::super::embedded_historical_frontier_artifact(&Network::Mainnet).is_none());
+    }
+
+    #[test]
     fn embedded_final_frontiers_are_network_specific() {
         assert!(
             embedded_final_frontiers(&Network::new_default_testnet()).is_none(),

@@ -627,6 +627,7 @@ zakura-state ycash+yugen zakura_state::service::finalized_state::tests::sync_gua
 zakura-state ycash+yugen zakura_state::service::finalized_state::tests::sync_guard::sync_guard_the_state_format_and_its_steps
 zakura-state yugen zakura_state::service::finalized_state::tests::sync_guard::sync_guard_yugen_a_deposit_is_finalized_through_the_contextual_path
 zakura-state yugen zakura_state::service::finalized_state::tests::transparent::applied_bundle_coins_in_finalized_balance_pass
+zakura-state ycash+yugen zakura_state::service::finalized_state::vct::tests::sync_guard_no_zcash_fast_sync_artifact_on_ycash
 zakura-state yugen zakura_state::service::finalized_state::zakura_db::block::tests::sync_guard::sync_guard_yugen_the_memory_budgets_count_the_sidecar
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::transparent_pools::tests::a_block_above_an_unknown_parent_stays_unknown
 zakura-state ycash+yugen zakura_state::service::finalized_state::zakura_db::transparent_pools::tests::a_database_in_the_previous_format_is_upgraded_at_startup
