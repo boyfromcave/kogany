@@ -1,5 +1,5 @@
 # The upstream Zakura commit (zakura-core/zakura) kogany is synced to: the last upstream commit
-# merged into this branch (release v1.8.9, doc/sync-zakura-v1.8.9.md). qa/kogany_audit.py
+# merged into this branch (release v1.8.9, doc/sync-zakura-20261223.md). qa/kogany_audit.py
 # defaults --upstream to it, and kogany-audit.yml fetches it from zakura-core/zakura when the
 # checkout lacks it. An upstream sync bumps this line in its merge; the kogany-legacy branch is
 # moved to the same commit (fast-forward) after the sync lands.

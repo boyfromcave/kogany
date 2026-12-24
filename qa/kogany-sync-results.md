@@ -47,3 +47,14 @@ Findings on the way: `zakura-state` lacked the `ycash` feature `is_ycash_network
 ycash zakurad panicked on the embedded Zcash VCT frontier; fixed b5ba9b111); kogany's
 `finalsaplingroot` / `blockcommitments` below Sapling and `z_gettreestate` finalState encoding
 differed from ycashd (fixed on the integration tip, 25518495f and 9c9f8aa00, rechecked here).
+
+## Sync `sync-zakura-20261223` (Zakura v1.8.9): the two early runs
+
+koganyd at `fa9752e59`, release build, `ycash yugen`; state format 30.8.0.
+
+| Run | From | To | Compared with | Mismatches | Rejected |
+|---|---|---|---|---|---|
+| mainnet, public peers | pruned snapshot 3,090,808 | 3,146,746 (tip) | ycashd, `qa/kogany_sync_gate.py`, every block, 100 `z_gettreestate` samples | 0 | 0 |
+| fast testnet, one ycashd as peer | genesis | 536,229 (tip) | ycashd 6.25.0-beta6, `replay_compare.py` at 510,400, 513,488, 536,224 and the tip | block hashes, vault, Yugen and pools: 0; address coins: 20 at each height | 0 |
+
+The address coins differ in 20 rows (IX-1, `doc/sync-zakura-20261223.md`). The YED state was not compared: the fast testnet has no attestor set. The run from genesis on mainnet (G-4, G-5) has not run.
