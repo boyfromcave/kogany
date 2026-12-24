@@ -145,6 +145,8 @@ fn minimum_peer_version_never_exceeds_the_advertised_version() {
         regtest(),
         vault_regtest(1),
         vault_regtest(103),
+        features_regtest(Some(400), Some(270_400)),
+        features_regtest(Some(400), Some(i32::MAX as u32)),
     ];
     for network in networks {
         let mut heights: Vec<u32> = (0..1_200).collect();
@@ -181,7 +183,7 @@ fn minimum_peer_version_never_exceeds_the_advertised_version() {
 
 /// The PQ coinbase rule raises the minimum peer version from step 1 on the default (`fast`)
 /// testnet only (pqready plan PQ-D26, RC-3; the lead architect 2026-12-13), and only there does
-/// kogany advertise the raised version: Mainnet, the shadow-fork testnets and Regtest advertise
+/// kogany advertise a raised version: Mainnet, the shadow-fork testnets and Regtest advertise
 /// and ask exactly what they did.
 #[test]
 fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
@@ -193,7 +195,8 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
         .pq_coinbase_step1_height()
         .expect("the fast testnet has a step 1 height");
     assert_eq!(step1, Height(527_008));
-    assert_eq!(advertised_version(&fast), raised);
+    // The larger of the network's two versions (`pq_features_raise_the_minimum_...`).
+    assert_eq!(advertised_version(&fast), Version(270_400));
     assert_eq!(
         Version::min_remote_for_height(&fast, Height(step1.0 - 1)),
         Version(270_200)
@@ -218,11 +221,73 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
         );
         for height in [0, 103, 527_007, 527_008, 535_072, 3_000_000, Height::MAX.0] {
             assert_eq!(
-                pq_coinbase_min_version(&network, Height(height)),
+                pq_min_version_at(&network, Height(height)),
                 None,
                 "{network:?} at {height}"
             );
         }
+    }
+}
+
+/// Regtest with PQREADY at 104 and the post-quantum features' first-use height and peer version.
+fn features_regtest(first_use: Option<u32>, version: Option<u32>) -> Network {
+    Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            canopy: Some(1),
+            pqready: Some(104),
+            pq_features_use: first_use,
+            pq_features_protocol_version: version,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+/// ycash6 `MinPeerProtoVersionAt` and `AdvertisedProtocolVersion`: the features' version is
+/// advertised at once and asked from the tip below the first-use height, by a node that
+/// was running then, by one started then, and no longer after a reorganisation below it.
+#[test]
+fn pq_features_raise_the_minimum_from_the_tip_below_first_use() {
+    let _init_guard = zakura_test::init();
+    assert_eq!(PQ_FEATURES_PROTOCOL_VERSION, 270_400);
+
+    let network = features_regtest(Some(400), Some(270_400));
+    assert_eq!(advertised_version(&network), Version(270_400));
+    let (mut running, tip) = crate::peer::MinimumPeerVersion::with_mock_chain_tip(&network);
+    for (height, minimum) in [
+        (103, 270_013),
+        (104, 270_200),
+        (398, 270_200),
+        (399, 270_400),
+        (400, 270_400),
+        (398, 270_200),
+        (399, 270_400),
+    ] {
+        tip.send_best_tip_height(Some(Height(height)));
+        assert_eq!(running.current(), Version(minimum), "tip {height}");
+        let mut started =
+            crate::peer::MinimumPeerVersion::new(running.chain_tip().clone(), &network);
+        assert_eq!(started.current(), Version(minimum), "tip {height}");
+    }
+
+    // Without a first-use height the version is advertised and asked of nobody.
+    let network = features_regtest(None, Some(270_400));
+    assert_eq!(advertised_version(&network), Version(270_400));
+    assert_eq!(
+        Version::min_remote_for_height(&network, Height::MAX),
+        Version(270_200)
+    );
+    // Without a version, or with one below the node's own, nothing changes.
+    for version in [None, Some(270_100)] {
+        let network = features_regtest(Some(400), version);
+        assert_eq!(
+            advertised_version(&network),
+            CURRENT_NETWORK_PROTOCOL_VERSION
+        );
+        assert_eq!(
+            Version::min_remote_for_height(&network, Height(399)),
+            Version(270_200)
+        );
     }
 }
 
@@ -253,7 +318,7 @@ fn a_configured_testnet_has_no_pq_coinbase_peer_minimum() {
             CURRENT_NETWORK_PROTOCOL_VERSION
         );
         for height in [527_007, 527_008, 535_072, Height::MAX.0] {
-            assert_eq!(pq_coinbase_min_version(&network, Height(height)), None);
+            assert_eq!(pq_min_version_at(&network, Height(height)), None);
             assert!(
                 Version::min_remote_for_height(&network, Height(height))
                     < Version(PQ_COINBASE_PROTOCOL_VERSION)

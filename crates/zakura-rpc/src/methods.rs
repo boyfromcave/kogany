@@ -55,6 +55,8 @@ use tokio::{
 use tower::{Service, ServiceExt};
 use tracing::Instrument;
 
+#[cfg(feature = "ycash")]
+use zakura_chain::parameters::PqFeature;
 use zakura_chain::{
     amount::{Amount, NegativeAllowed},
     block::{self, Block, Commitment, Header, Height, SerializedBlock, TryIntoHeight},
@@ -2891,6 +2893,8 @@ where
             transparent_pools: Some(TransparentPoolsInfo::new(block_index_info.as_ref(), false)),
             #[cfg(feature = "ycash")]
             sapling_no_deposit: SaplingNoDepositInfo::of(network, tip_height),
+            #[cfg(feature = "ycash")]
+            pq_features: PqFeaturesInfo::of(network, tip_height, PqFeature::is_built),
             header_chain,
         };
 
@@ -6440,6 +6444,16 @@ pub struct GetBlockchainInfoResponse {
     )]
     sapling_no_deposit: Option<SaplingNoDepositInfo>,
 
+    /// Ycash (kogany): ycashd's `pqfeatures` (rpcversion 15), present only on a network with a
+    /// PQREADY height.
+    #[cfg(feature = "ycash")]
+    #[serde(
+        default,
+        rename = "pqfeatures",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pq_features: Option<PqFeaturesInfo>,
+
     /// Branch IDs of the current and upcoming consensus rules
     #[getset(get_copy = "pub")]
     consensus: TipConsensusBranch,
@@ -6474,6 +6488,81 @@ impl SaplingNoDepositInfo {
         Some(Self {
             height,
             next_block: network.is_sapling_no_deposit_active(next),
+        })
+    }
+}
+
+/// Ycash (kogany): the `pqfeatures` object of `getblockchaininfo` (ycashd `PQFeaturesToJSON`,
+/// `src/rpc/blockchain.cpp`; ycash6 doc/yellowback-rpc.md "`getblockchaininfo.pqfeatures`"). An
+/// entry is absent where this build does not have the feature or the network has no height for it.
+#[cfg(feature = "ycash")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PqFeaturesInfo {
+    /// The protocol version peers need once the next block is at the first-use height; 0 on a
+    /// network without one.
+    #[serde(rename = "peerminimum")]
+    peer_minimum: u32,
+    /// Shared signatures.
+    #[serde(
+        rename = "sharedsignatures",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    shared_signatures: Option<PqFeatureInfo>,
+    /// Falcon multisig.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    multisig: Option<PqFeatureInfo>,
+    /// Bonsai.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bonsai: Option<PqFeatureInfo>,
+}
+
+/// Ycash (kogany): one feature of [`PqFeaturesInfo`].
+#[cfg(feature = "ycash")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PqFeatureInfo {
+    /// The consensus height.
+    height: Height,
+    /// The larger of `height` and the network's first-use height.
+    #[serde(rename = "useheight")]
+    use_height: Height,
+    /// Whether the next block (the tip's + 1) is at or above `useheight`: what clients decide by.
+    #[serde(rename = "nextblock")]
+    next_block: bool,
+    /// Multisig only: the largest k a standard spend can carry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maxk: Option<u8>,
+    /// Multisig only: the most keys of a policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maxn: Option<u8>,
+}
+
+#[cfg(feature = "ycash")]
+impl PqFeaturesInfo {
+    /// The object for `network` with its chain tip at `tip`; `None` on a network without a PQREADY
+    /// height. `built` is [`PqFeature::is_built`]; a test passes its own.
+    pub fn of(network: &Network, tip: Height, built: fn(PqFeature) -> bool) -> Option<Self> {
+        network.pqready_activation_height()?;
+        let first_use = network.pq_features_use_height();
+        let entry = |feature: PqFeature| {
+            let height = network
+                .pq_feature_height(feature)
+                .filter(|_| built(feature))?;
+            let use_height = first_use.map_or(height, |first_use| height.max(first_use));
+            let multisig = feature == PqFeature::Multisig;
+            Some(PqFeatureInfo {
+                height,
+                use_height,
+                next_block: tip.0.saturating_add(1) >= use_height.0,
+                maxk: multisig.then_some(5),
+                maxn: multisig.then_some(16),
+            })
+        };
+        Some(Self {
+            peer_minimum: first_use.map_or(0, |_| network.pq_features_protocol_version()),
+            shared_signatures: entry(PqFeature::Shared),
+            multisig: entry(PqFeature::Multisig),
+            bonsai: entry(PqFeature::Bonsai),
         })
     }
 }
@@ -6646,6 +6735,8 @@ impl Default for GetBlockchainInfoResponse {
             transparent_pools: None,
             #[cfg(feature = "ycash")]
             sapling_no_deposit: None,
+            #[cfg(feature = "ycash")]
+            pq_features: None,
             pruned: false,
             prune_height: None,
             size_on_disk: 0,
@@ -6704,6 +6795,8 @@ impl GetBlockchainInfoResponse {
             transparent_pools: None,
             #[cfg(feature = "ycash")]
             sapling_no_deposit: None,
+            #[cfg(feature = "ycash")]
+            pq_features: None,
             pruned,
             prune_height,
             size_on_disk,

@@ -214,13 +214,13 @@ async fn every_method_answers_from_the_mock() {
 }
 
 #[tokio::test]
-async fn getinfo_is_rpcversion_14_at_the_golden_tip() {
+async fn getinfo_is_rpcversion_15_at_the_golden_tip() {
     let s = mock();
     let info = call(&s, "yed_getinfo", json!([])).await["result"].clone();
     assert_eq!(info["rpcversion"], YED_RPC_VERSION);
     // KY-42: 14 in every build since the PQREADY slot and its coinbase rule, as ycashd (11 was
     // the vault line's, 13 beta5's).
-    assert_eq!(info["rpcversion"], 14);
+    assert_eq!(info["rpcversion"], 15);
     assert_eq!(info["enabled"], true);
     assert_eq!(info["network"], "regtest");
     assert_eq!(info["height"], 440);

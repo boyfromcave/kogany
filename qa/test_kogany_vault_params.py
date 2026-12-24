@@ -111,6 +111,22 @@ class VaultParamsTest(unittest.TestCase):
         self.assertEqual(len(bad), 1)
         self.assertIn("test.fast.sapling_no_deposit_height: 536224 != 'NO_ACTIVATION_HEIGHT'", bad[0])
 
+    def test_pq_features_keys(self):
+        fast = {"pq_bonsai_height": "NO_ACTIVATION_HEIGHT", "pq_features_use_height": 0,
+                "pq_features_protocol_version": 270400}
+        kogany = {"test": {"fast": fast}}
+        self.assertEqual(vault_params.compare(kogany, json.loads(json.dumps(kogany))), ([], []))
+        # ycash-dd: no Bonsai height; the other two are asked of every line, on both sides.
+        dd = {"test": {"fast": {k: v for k, v in fast.items() if k != "pq_bonsai_height"}}}
+        self.assertEqual(vault_params.compare(kogany, dd), ([], ["test.fast.pq_bonsai_height"]))
+        for key in ("pq_features_use_height", "pq_features_protocol_version"):
+            without = {"test": {"fast": {k: v for k, v in fast.items() if k != key}}}
+            self.assertIn("missing on the C++ line", vault_params.compare(kogany, without)[0][0])
+            self.assertIn("missing on kogany", vault_params.compare(without, kogany)[0][0])
+        for key in fast:
+            other = {"test": {"fast": dict(fast, **{key: 540000})}}
+            self.assertEqual(len(vault_params.compare(kogany, other)[0]), 1, key)
+
     def test_main_exit_codes(self):
         d = tempfile.mkdtemp()
         a, b = os.path.join(d, "a.json"), os.path.join(d, "b.json")
@@ -203,6 +219,66 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertEqual(vault_params.release_problems(512_345, "final"), [])
         for unset in (None, 0, -1, True, "NO_ACTIVATION_HEIGHT"):
             self.assertIn("unset", vault_params.release_problems(unset, "rc")[0], unset)
+
+    FEATURES = ("pub const PQ_BONSAI: Option<Height> = %s;\n"
+                "pub const PQ_FEATURES_USE_HEIGHT: Option<Height> = %s;\n"
+                "pub const PQ_FEATURES_PROTOCOL_VERSION: u32 = %s;\n"
+                "pub const PQ_FEATURES_USE_HEIGHT_FAST: Option<Height> = %s;\n"
+                "pub const PQ_FEATURES_PROTOCOL_VERSION_FAST: u32 = %s;\n")
+
+    def test_r12_binds_from_beta7_on(self):
+        for old in ("v1.9.0-ycash.beta6", "v1.9.0-ycash.beta6.1", "v1.8.0-ycash.rc1", "v1.8.0-ycash.1"):
+            self.assertFalse(vault_params.r12_applies(old), old)
+        for new in ("v1.9.0-ycash.beta7", "v1.9.0-ycash.beta7.1", "v1.9.0-ycash.beta10", "v1.9.0-ycash.rc1",
+                    "v1.9.0-ycash.1", "v1.11.0-ycash.beta1", None, "", "1.9.0-ycash.beta1"):
+            self.assertTrue(vault_params.r12_applies(new), new)
+
+    def test_r12_asks_the_first_use_height(self):
+        tag = "v1.9.0-ycash.beta7"
+
+        def problems(bonsai="None", use="None", version="0", fast="Some(Height(540_000))", fast_version="270_400"):
+            values = vault_params.pq_features_from_source(self.FEATURES % (bonsai, use, version, fast, fast_version))
+            return vault_params.pq_features_problems(values, tag)
+        self.assertEqual(problems(), [])
+        self.assertEqual(problems(fast="Some(Height(536_225))"), [])
+        for change, text in (({"fast": "None"}, "is unset"), ({"fast": "Some(Height(536_224))"}, "above 536224"),
+                             ({"fast_version": "270_300"}, "must be 270400 (got 270300)"),
+                             ({"bonsai": "Some(Height(5))"}, "mainnet must not name PQ_BONSAI"),
+                             ({"use": "Some(Height(5))"}, "mainnet must not name PQ_FEATURES_USE_HEIGHT "),
+                             ({"version": "270_400"}, "mainnet must not name PQ_FEATURES_PROTOCOL_VERSION")):
+            self.assertEqual(len(problems(**change)), 1, change)
+            self.assertIn(text, problems(**change)[0])
+        one = self.FEATURES % ("None", "None", "0", "None", "270_400")
+        for text in ("", one + one, one.replace("270_400", "FOO")):
+            with self.assertRaises(ValueError):
+                vault_params.pq_features_from_source(text)
+
+    def test_r12_refuses_this_tree_until_the_cut(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        with open(os.path.join(root, vault_params.PARAMS_SOURCE), encoding="utf-8") as f:
+            values = vault_params.pq_features_from_source(f.read())
+        self.assertEqual(vault_params.pq_features_problems(dict(values, PQ_FEATURES_USE_HEIGHT_FAST=540000),
+                                                           "v1.9.0-ycash.beta7"), [])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = vault_params.main(["release", "v1.9.0-ycash.beta7", "--root", root])
+        unset = values["PQ_FEATURES_USE_HEIGHT_FAST"] is None
+        self.assertEqual("R12" in out.getvalue(), unset, out.getvalue())
+        if unset:
+            self.assertEqual(code, 1)
+
+    def test_r12_reads_an_extractor_document(self):
+        doc = {"main": {"pq_bonsai_height": "NO_ACTIVATION_HEIGHT", "pq_features_use_height": 0,
+                        "pq_features_protocol_version": 0},
+               "test": {"fast": {"ydf_mandate_end_height": 512_345, "pq_features_use_height": 540_000,
+                                 "pq_features_protocol_version": 270_400}}}
+        params = os.path.join(tempfile.mkdtemp(), "k.json")
+        for use, code in ((540_000, 0), (0, 1)):
+            doc["test"]["fast"]["pq_features_use_height"] = use
+            with open(params, "w") as f:
+                json.dump(doc, f)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(vault_params.main(["release", "v1.9.0-ycash.beta7", "--params", params]), code)
 
     def test_source_parse_is_exact(self):
         self.assertEqual(vault_params.fast_ydf_end_from_source(self.SOURCE % "600_000"), 600_000)

@@ -3026,6 +3026,7 @@ fn a_non_regtest_roundtrip_never_writes_the_no_deposit_height() {
     let roundtrip = |outer: &Outer| {
         let serialized = toml::to_string(outer).expect("serializes");
         assert!(!serialized.contains("sapling_no_deposit"), "{serialized}");
+        assert!(!serialized.contains("pq_features"), "{serialized}");
         let back: Outer = toml::from_str(&serialized).expect("its own output parses");
         assert_eq!(&back, outer);
         back
@@ -3194,6 +3195,94 @@ fn regtest_sapling_no_deposit_parses_refuses_and_is_regtest_only() {
         error.contains("sapling_no_deposit_height may only be used on regtest"),
         "{error}"
     );
+}
+
+/// kogany: the parameters of the post-quantum features are `activation_heights.pq_bonsai_height`,
+/// `pq_features_use_height` and `pq_features_protocol_version` (ycashd's `-pqbonsaiheight`,
+/// `-pqfeaturesuseheight`, `-pqfeaturesprotocolversion`): they survive a serialization round trip
+/// on Regtest, ycashd's refusals fail the configuration, and a configured testnet takes none.
+#[cfg(feature = "ycash")]
+#[test]
+fn regtest_pq_features_parse_refuse_and_are_regtest_only() {
+    let _init_guard = zakura_test::init();
+
+    #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+    struct Outer {
+        network: Config,
+    }
+    let regtest = |heights: &str| {
+        toml::from_str::<Outer>(&format!(
+            "[network]\ninitial_testnet_peers = []\n[network.network]\nregtest = true\n\
+             [network.network.params.activation_heights]\nCanopy = 1\n{heights}\n"
+        ))
+    };
+    for (heights, expected) in [
+        ("PQReady = 200", (None, None, 0)),
+        (
+            "PQReady = 200\npq_features_use_height = 0\npq_features_protocol_version = 0",
+            (None, None, 0),
+        ),
+        (
+            "PQReady = 200\npq_bonsai_height = 210\npq_features_use_height = 400\npq_features_protocol_version = 270400",
+            (Some(Height(210)), Some(Height(400)), 270_400),
+        ),
+    ] {
+        let outer = regtest(heights).unwrap_or_else(|error| panic!("{heights}: {error}"));
+        let serialized = toml::to_string(&outer).expect("serializes");
+        let back: Outer = toml::from_str(&serialized).expect("round-trips");
+        assert_eq!(outer, back);
+        for outer in [outer, back] {
+            let network = &outer.network.network;
+            assert_eq!(
+                (
+                    network.pq_bonsai_height(),
+                    network.pq_features_use_height(),
+                    network.pq_features_protocol_version()
+                ),
+                expected
+            );
+        }
+    }
+    for (heights, text) in [
+        (
+            "PQReady = 200\npq_bonsai_height = 199",
+            "The Bonsai height requires PQREADY active at or below it",
+        ),
+        (
+            "PQReady = 200\npq_features_use_height = 199",
+            "The first-use height of the post-quantum features requires PQREADY active at or below it",
+        ),
+        (
+            "pq_features_use_height = 400",
+            "The first-use height of the post-quantum features requires PQREADY active at or below it",
+        ),
+    ] {
+        let error = regtest(heights)
+            .expect_err("the schedule is refused")
+            .to_string();
+        assert!(error.contains(text), "{heights}: {error}");
+    }
+
+    for key in [
+        "pq_bonsai_height",
+        "pq_features_use_height",
+        "pq_features_protocol_version",
+    ] {
+        // 0 is ycashd's "none", and still an option of regtest alone.
+        for value in [0, 1_000_000] {
+            let error = toml::from_str::<Outer>(&format!(
+                "[network]\ninitial_testnet_peers = []\n[network.network]\n\
+                 network_name = \"FeaturesTest\"\nnetwork_magic = [9, 8, 7, 5]\n\
+                 [network.network.activation_heights]\nCanopy = 1\n{key} = {value}\n"
+            ))
+            .expect_err("refused on a configured testnet")
+            .to_string();
+            assert!(
+                error.contains(&format!("{key} may only be used on regtest")),
+                "{error}"
+            );
+        }
+    }
 }
 
 /// kogany: the height's key up to v1.9.0-ycash.beta6 is refused, never read as "no height".

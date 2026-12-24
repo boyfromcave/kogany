@@ -112,6 +112,20 @@ pub enum ParametersBuilderError {
     #[non_exhaustive]
     SaplingNoDepositWithoutYugen,
 
+    #[error("The Bonsai height requires PQREADY active at or below it")]
+    #[non_exhaustive]
+    PqBonsaiWithoutPqReady,
+
+    #[error(
+        "The first-use height of the post-quantum features requires PQREADY active at or below it"
+    )]
+    #[non_exhaustive]
+    PqFeaturesUseWithoutPqReady,
+
+    #[error("pq_bonsai_height, pq_features_use_height and pq_features_protocol_version must be at most 2147483647")]
+    #[non_exhaustive]
+    PqFeaturesOutOfRange,
+
     #[error("the Yugen network upgrade can only be scheduled in a `yugen` build")]
     #[non_exhaustive]
     YugenUpgradeNeedsYugenBuild,
