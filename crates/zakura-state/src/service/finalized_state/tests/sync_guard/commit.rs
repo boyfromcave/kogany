@@ -5,6 +5,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
+use kogany_yellowback::state::{Change, TokenRecord, YedDelta, YedKey, YedRecord};
 use kogany_yugen::{
     verify::{bundle::BundleInput, root::RootConfig, Outcome},
     yugen_ref::bundle::{deposit_sighash, Outpoint},
@@ -24,7 +25,13 @@ use zakura_chain::{
 use super::{bundle_over, yugen_chain};
 use crate::{
     request::{ContextuallyVerifiedBlock, FinalizableBlock, Treestate},
-    service::{finalized_state::FinalizedState, non_finalized_state::Chain, read},
+    service::{
+        check::yugen::block_yugen_delta,
+        finalized_state::{zakura_db::yed::YedBlockEffect, DiskWriteBatch, FinalizedState},
+        non_finalized_state::Chain,
+        read,
+    },
+    transparent_pools::TransparentPools,
     CommitBlockError, Config, NonFinalizedState, SemanticallyVerifiedBlock, ValidateContextError,
 };
 
@@ -67,6 +74,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_config(&Config::ephemeral())
+    }
+
+    fn with_config(config: &Config) -> Self {
         let network = yugen_chain::network();
         let key = SecretKey::from_secret_bytes([0x3e; 32]).expect("a valid key");
         let public_key = PublicKey::from_secret_key(&key);
@@ -91,8 +102,7 @@ impl Fixture {
         });
         chain.push(vec![funding], YugenSidecar::default());
         chain.extend_to(yugen_chain::ACTIVATION);
-        let mut state =
-            FinalizedState::new(&Config::ephemeral(), &network).expect("the state opens");
+        let mut state = FinalizedState::new(config, &network).expect("the state opens");
         for block in &chain.blocks {
             state
                 .commit_finalized_direct(block.clone().into(), None, None, "sync_guard")
@@ -485,6 +495,120 @@ fn sync_guard_yugen_a_commit_refuses_a_deposit_of_a_coin_the_fork_spent() {
             other => panic!("the coin is spent: {other:?}"),
         }
     }
+}
+
+/// The YED module's writes when it starts to track `coin`, here as a token.
+fn track(coin: OutPoint) -> YedDelta {
+    let outpoint = kogany_vault::OutPoint {
+        txid: kogany_vault::Hash32(coin.hash.0),
+        n: coin.index,
+    };
+    let token = TokenRecord {
+        cents: 100,
+        n_value: 1_000,
+        script_pub_key: vec![0x51],
+        height: 1,
+    };
+    let change = Change {
+        before: None,
+        after: Some(YedRecord::Token(token)),
+    };
+    YedDelta {
+        changes: [(YedKey::Token(outpoint), change)].into(),
+    }
+}
+
+/// A deposit of a coin the YED module tracks is skipped, as one of a spent coin is. The commit
+/// reads what the module tracks at the block's parent: in its fork and in the finalized state.
+#[test]
+fn sync_guard_yugen_a_commit_refuses_a_deposit_of_a_coin_the_yed_module_tracks() {
+    let _init_guard = zakura_test::init();
+    let refused = |result: Result<(), ValidateContextError>| match result {
+        Err(ValidateContextError::YugenRejected { reason, .. }) => {
+            assert_eq!(reason, "bad-yugen-turnstile")
+        }
+        other => panic!("the module tracks the coin: {other:?}"),
+    };
+    let mut config = Config::ephemeral();
+    config.yellowback.attestor_set = Some("07".repeat(32));
+    // The module tracks another coin, then one of the deposit's.
+    for (coin, valid) in [(2, true), (0, false)] {
+        let mut fixture = Fixture::with_config(&config);
+        let tracked = track(fixture.coins[coin]);
+
+        // Tracked since a block of the fork.
+        let mut chain = fixture.chain.clone();
+        let mut non_finalized = NonFinalizedState::new(&yugen_chain::network());
+        let first = push(&mut chain, vec![]);
+        assert_eq!(fixture.commit(&mut non_finalized, &first), Ok(()));
+        let second = push(&mut chain, vec![fixture.bundle.clone()]);
+        let mut fork = non_finalized
+            .best_chain()
+            .expect("a chain")
+            .as_ref()
+            .clone();
+        fork.yed_overlay.push(&tracked);
+        let db = &fixture.state.db;
+        let result = block_yugen_delta(&db.network(), &fork, db, &second.into()).map(|_| ());
+        if valid {
+            assert_eq!(result, Ok(()));
+        } else {
+            refused(result);
+        }
+
+        // Tracked since a finalized block.
+        let effect = YedBlockEffect {
+            evaluated: true,
+            delta: tracked,
+            invalid: None,
+        };
+        let (height, hash) = db.tip().expect("a tip");
+        let mut batch = DiskWriteBatch::new();
+        batch.prepare_yed_effect_batch(db, height, hash, &effect);
+        db.write_batch(batch).expect("the token is written");
+        let result = fixture.commit_next(vec![fixture.bundle.clone()]);
+        if valid {
+            assert_eq!(result, Ok(()));
+        } else {
+            refused(result);
+        }
+
+        // The finalized writer: a checkpoint block commits, without the refused transfer.
+        let block = push(&mut fixture.chain.clone(), vec![fixture.bundle.clone()]);
+        fixture
+            .state
+            .commit_finalized_direct(block.into(), None, None, "sync_guard")
+            .expect("a checkpoint block commits");
+        let db = &fixture.state.db;
+        assert_eq!(db.finalized_tip_height(), Some(Height(NEXT)));
+        assert_eq!(db.utxo(&fixture.coins[0]).is_none(), valid);
+        assert_eq!(db.utxo(&fixture.record_output(0)).is_some(), valid);
+    }
+}
+
+/// The finalized transparent pools by type lose a deposit's coins and gain the record outputs.
+#[test]
+fn sync_guard_yugen_the_transparent_pools_count_a_bundles_coins() {
+    let _init_guard = zakura_test::init();
+    let mut fixture = Fixture::new();
+    let block = push(&mut fixture.chain.clone(), vec![fixture.bundle.clone()]);
+    let coinbase = i64::from(block.transactions[0].outputs()[0].value);
+    fixture
+        .state
+        .commit_finalized_direct(block.into(), None, None, "sync_guard")
+        .expect("the bundle is written");
+    let pools = |height| {
+        let pools = fixture.state.db.transparent_pools_at(Height(height));
+        pools.expect("the pools are monitored")
+    };
+    let before = pools(NEXT - 1);
+    let moved = RECORD_OUTPUTS.iter().sum::<i64>() - DEPOSIT_COINS.iter().sum::<i64>();
+    // None of these coins belongs to a type the pools count apart.
+    let expected = TransparentPools {
+        transparent: before.transparent + coinbase + moved,
+        ..before
+    };
+    assert_eq!(pools(NEXT), expected);
 }
 
 /// The transparent pool pays for a deposit and receives the record outputs. The block's other
