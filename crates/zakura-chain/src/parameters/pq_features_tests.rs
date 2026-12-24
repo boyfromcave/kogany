@@ -186,7 +186,7 @@ fn schedule_refusals() {
             ..schedule(None, None, Some(200), Some(200), None)
         },
     ] {
-        regtest(accepted.clone()).unwrap_or_else(|error| panic!("{accepted:?}: {error}"));
+        regtest(accepted).unwrap_or_else(|error| panic!("{accepted:?}: {error}"));
     }
     for (pqready, bonsai) in [(Some(200), 199), (Some(200), 0), (None, 200)] {
         // Bonsai is asked first.
