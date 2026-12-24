@@ -23,6 +23,7 @@ Stdlib only.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -91,6 +92,9 @@ class Pair:
         extra += ['%s = %d' % (KEYS[key][1], options[key]) for key in KEYS if options.get(key) is not None]
         toml = zakurad_toml(self.dir, self.k_port, self.k_rpc, self.k_v2, MINER)
         toml = toml.replace('Canopy = 1', '\n'.join(['Canopy = 1'] + extra))
+        # One address dials again and again; without this the limit per address refuses it, not the version.
+        toml = toml.replace('p2p_stack = "legacy"', 'p2p_stack = "legacy"\nmax_connections_per_ip = 100')
+        toml = toml.replace('filter = "info"', 'filter = "info,zakura_network::peer=debug,zakura_network::peer_set::driver=debug"')
         self.procs.append(start_zakurad(self.args.koganyd, self.dir, toml))
         return self.procs[-1]
 
@@ -208,7 +212,14 @@ def peers(args, asking):
             dial()
             time.sleep(2)
             check(not connected(), 'tip H - 1: a new connection is refused')
-        if asking == 'ycashd':
+        if asking == 'koganyd':
+            lines = [line for line in re.sub(r'\x1b\[[0-9;]*m', '', pair.output('zakurad.out')).splitlines()
+                     if 'disconnecting from peer with obsolete network protocol version' in line
+                     and 'remote.version=Version(270300) min_version=Version(270400)' in line]
+            for kind in ('In', 'Out'):
+                check(any('connection_kind="%s"' % kind in line for line in lines),
+                      'koganyd names the obsolete version of an %sbound peer' % kind.lower())
+        else:
             check('using obsolete version 270300; disconnecting' in pair.output('ycashd/regtest/debug.log'),
                   'ycashd names the obsolete version')
         for _ in range(3):
