@@ -85,3 +85,55 @@ fn ycash_zip401_keeps_the_newcomers_ancestors() {
     assert_eq!(evicted, [other].into());
     assert_eq!(ids(&storage), [parent, child.transaction.id()].into());
 }
+
+/// The newcomer's ancestors, its parent's parent too, are never evicted for it: with nothing else
+/// to evict it is refused.
+#[test]
+fn sync_guard_zip401_never_evicts_an_ancestor() {
+    let _init_guard = zakura_test::init();
+    let mut factory = TxFactory::new();
+    let mut storage = storage_for(2);
+    let grandparent_tx = factory.tx_with(10_000, 1, 0);
+    let grandparent = insert(&mut storage, &grandparent_tx, vec![]);
+    let parent_tx = factory.tx_with(10_000, 1, 0);
+    let parent = insert(
+        &mut storage,
+        &parent_tx,
+        vec![first_output(&grandparent_tx)],
+    );
+
+    let child = factory.tx(1_000_000);
+    let (result, evicted) =
+        storage.insert_with_evicted_ids(child, vec![first_output(&parent_tx)], None);
+    assert_eq!(
+        result,
+        Err(ExactTipRejectionError::BelowEvictionCost.into())
+    );
+    assert!(evicted.is_empty());
+    assert_eq!(ids(&storage), [grandparent, parent].into());
+}
+
+/// A transaction that pays less than its conventional fee weighs 40,000 more: of a low and a
+/// full payer, both of cost 10,000, the low one leaves in 5 of 6 cases, not in 1 of 2. The bound
+/// lies eight standard deviations from either.
+#[test]
+fn sync_guard_zip401_a_low_fee_weighs_more() {
+    const ROUNDS: usize = 600;
+
+    let _init_guard = zakura_test::init();
+    let mut factory = TxFactory::new();
+    let (low, full, newcomer) = (factory.tx(1), factory.tx(1_000_000), factory.tx(1_000_000));
+    assert!(!low.pays_conventional_fee() && full.pays_conventional_fee());
+    assert_eq!((low.cost(), full.cost()), (10_000, 10_000));
+    let low_left = (0..ROUNDS)
+        .filter(|_| {
+            let mut storage = storage_for(2);
+            let low = insert(&mut storage, &low, vec![]);
+            insert(&mut storage, &full, vec![]);
+            let (_, evicted) = storage.insert_with_evicted_ids(newcomer.clone(), vec![], None);
+            assert_eq!(evicted.len(), 1);
+            evicted.contains(&low)
+        })
+        .count();
+    assert!(low_left > ROUNDS * 2 / 3, "{low_left} of {ROUNDS}");
+}

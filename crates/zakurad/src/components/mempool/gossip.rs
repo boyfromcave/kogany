@@ -686,6 +686,36 @@ mod tests {
         gossip_task.abort();
     }
 
+    /// kogany (Yugen M5, Y9): the mempool holds a child back while its parent is announced, so a
+    /// batch that is not full is followed by another drain without a new wakeup.
+    #[cfg(feature = "yugen")]
+    #[tokio::test(start_paused = true)]
+    async fn sync_guard_yugen_a_held_back_child_is_advertised() {
+        let _init_guard = zakura_test::init();
+
+        let (parents, children) = (test_tx_ids(2, 1), test_tx_ids(1, 2));
+        let (mempool, _limit_receiver) = mempool_service(vec![parents.clone(), children.clone()]);
+        let (peer_set, mut advertised_receiver) = peer_set_service();
+        let (sender, receiver) = broadcast::channel(MEMPOOL_CHANGE_CHANNEL_CAPACITY);
+        sender
+            .send(MempoolChange::added(test_tx_ids(1, 3)))
+            .expect("receiver should be subscribed");
+        let gossip_task = tokio::spawn(run_mempool_transaction_id_gossip(
+            receiver, peer_set, mempool,
+        ));
+
+        for batch in [parents, children] {
+            let request = tokio::time::timeout(TRANSACTION_GOSSIP_DELAY * 2, async {
+                advertised_receiver.recv().await.expect("the task runs")
+            })
+            .await
+            .expect("the batch is advertised without a wakeup");
+            assert_eq!(request, zn::Request::AdvertiseTransactionIds(batch, None));
+        }
+
+        gossip_task.abort();
+    }
+
     #[tokio::test(start_paused = true)]
     async fn unready_network_leaves_pending_ids_in_mempool() {
         let _init_guard = zakura_test::init();

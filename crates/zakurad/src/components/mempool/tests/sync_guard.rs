@@ -22,6 +22,9 @@ use crate::components::mempool::{
     storage::{SameEffectsTipRejectionError, Storage},
 };
 
+/// The mempool service.
+mod service;
+
 /// `testdata/sprout/joinsplit_spend.json`'s JoinSplit in a transaction paying `amount` zatoshis.
 /// The storage checks no signature, so it is left empty.
 fn sprout_spend(amount: i64) -> VerifiedUnminedTx {

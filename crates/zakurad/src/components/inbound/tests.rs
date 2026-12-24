@@ -230,6 +230,9 @@ async fn zcashd_compat_block_requests_skip_the_byte_limit() -> Result<(), crate:
 
 mod fake_peer_set;
 mod real_peer_set;
+/// Decisions an upstream sync must not change (`qa/UPSTREAM_DECISIONS.md`).
+#[cfg(feature = "ycash")]
+mod sync_guard;
 
 #[test]
 fn router_consensus_invalid_gossip_keeps_advertiser_score() {
