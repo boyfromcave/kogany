@@ -113,7 +113,8 @@ class Pair:
         raw = self.y.ok('getblock', block, 0)
         if self.k.ok('getbestblockhash') != block:
             answer = self.k.ok('submitblock', raw)
-            check(answer in (None, 'duplicate', 'duplicate-inconclusive'), 'koganyd takes block %s: %r' % (block[:8], answer))
+            if answer not in (None, 'duplicate', 'duplicate-inconclusive'):
+                raise Failure('koganyd refuses block %s: %r' % (block, answer))
         wait_for('one tip', lambda: self.k.ok('getbestblockhash') == block)
 
 
@@ -218,7 +219,7 @@ def peers(args, asking):
             node.ok('invalidateblock', back)
         wait_for('both at H - 2', lambda: [n.ok('getblockcount') for n in (y, k)] == [H - 2, H - 2])
         dial_until_connected()
-        check(True, 'back at tip H - 2: a peer again')
+        check(connected(), 'back at tip H - 2: a peer again')
     finally:
         pair.stop()
 
