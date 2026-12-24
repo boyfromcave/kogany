@@ -132,18 +132,10 @@ fn each_feature_has_its_height_and_first_use_moves_usable_alone() {
     }
 }
 
-/// No feature is built, so none is active on any network.
+/// The fast testnet has its compiled values, 270400 among them; no other network has any of the
+/// three.
 #[test]
-fn no_feature_is_built() {
-    for feature in PqFeature::ALL {
-        assert!(!feature.is_built(), "{feature:?}");
-    }
-}
-
-/// ycash6's compiled values: the fast testnet names the peer version alone; no other network has
-/// any of the three.
-#[test]
-fn compiled_parameters_are_ycash6s() {
+fn only_the_fast_testnet_has_compiled_parameters() {
     let _init_guard = zakura_test::init();
     let values = |network: &Network| {
         (
@@ -153,7 +145,14 @@ fn compiled_parameters_are_ycash6s() {
         )
     };
     let fast = Network::new_default_testnet();
-    assert_eq!(values(&fast), (None, None, 270_400));
+    assert_eq!(
+        values(&fast),
+        (
+            ycash::testnet::PQ_BONSAI_FAST,
+            ycash::testnet::PQ_FEATURES_USE_HEIGHT_FAST,
+            270_400
+        )
+    );
     assert_eq!(testnet::check_pq_features_schedule_of(&fast), Ok(()));
     for network in [
         Network::Mainnet,
@@ -252,7 +251,10 @@ fn peer_minimums_are_a_version_and_a_first_tip() {
         minimums(&Network::new_default_testnet()),
         [
             features(270_300, h(ycash::testnet::PQ_COINBASE_STEP1_FAST.0)),
-            features(270_400, None)
+            features(
+                270_400,
+                ycash::testnet::PQ_FEATURES_USE_HEIGHT_FAST.map(|height| Height(height.0 - 1))
+            )
         ]
     );
     let network = |first_use, version| {

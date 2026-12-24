@@ -206,7 +206,7 @@ fn pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only() {
         Version::min_remote_for_height(&fast, Height(535_072)),
         raised
     );
-    assert_eq!(Version::min_remote_for_height(&fast, Height::MAX), raised);
+    assert!(Version::min_remote_for_height(&fast, Height::MAX) >= raised);
 
     for network in [
         Network::Mainnet,

@@ -131,7 +131,7 @@ kogany-rpc ycash regtest_rpc::setmocktime_is_regtest_only_and_sets_the_clock
 kogany-rpc ycash yed_dispatch::attestation_pool_round_trip
 kogany-rpc ycash yed_dispatch::documented_errors_from_the_mock
 kogany-rpc ycash yed_dispatch::every_method_answers_from_the_mock
-kogany-rpc ycash yed_dispatch::getinfo_is_rpcversion_14_at_the_golden_tip
+kogany-rpc ycash yed_dispatch::getinfo_is_rpcversion_15_at_the_golden_tip
 kogany-rpc ycash yed_dispatch::listtokens_takes_every_address_form
 kogany-rpc ycash yed_dispatch::not_live_is_method_not_found_for_every_yed_method
 kogany-rpc ycash yed_dispatch::setquote_then_getinfo_reports_the_quote
@@ -168,6 +168,11 @@ zakura-chain ycash+yugen zakura_chain::parameters::pq_coinbase_tests::the_schedu
 zakura-chain ycash+yugen zakura_chain::parameters::pq_coinbase_tests::the_spend_restriction_follows_the_step
 zakura-chain ycash+yugen zakura_chain::parameters::pq_coinbase_tests::the_step_heights_and_the_peer_minimum_share_one_predicate
 zakura-chain ycash+yugen zakura_chain::parameters::pq_coinbase_tests::the_step_heights_are_configured_keys
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::a_testnet_builder_asks_the_refusals
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::each_feature_has_its_height_and_first_use_moves_usable_alone
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::only_the_fast_testnet_has_compiled_parameters
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::peer_minimums_are_a_version_and_a_first_tip
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::schedule_refusals
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_collapsed_pqready_is_listed_at_the_vault_height
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_collapsed_pqready_survives_a_round_trip_and_an_overlay
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_lower_pqready_height_changes_an_existing_vault_chain
@@ -376,6 +381,7 @@ zakura-network ycash+yugen zakura_network::config::tests::vectors::a_configured_
 zakura-network ycash+yugen zakura_network::config::tests::vectors::a_non_regtest_roundtrip_never_writes_the_no_deposit_height
 zakura-network ycash+yugen zakura_network::config::tests::vectors::regtest_pq_coinbase_steps_parse_and_roundtrip
 zakura-network ycash+yugen zakura_network::config::tests::vectors::regtest_pq_falcon_height_parses_and_roundtrips
+zakura-network ycash+yugen zakura_network::config::tests::vectors::regtest_pq_features_parse_refuse_and_are_regtest_only
 zakura-network yugen zakura_network::config::tests::vectors::regtest_sapling_no_deposit_parses_refuses_and_is_regtest_only
 zakura-network yugen zakura_network::config::tests::vectors::regtest_yugen_test_value_cap_parses_and_is_regtest_only
 zakura-network yugen zakura_network::config::tests::vectors::the_old_name_of_the_no_deposit_height_is_an_unknown_field
@@ -422,6 +428,7 @@ zakura-network ycash+yugen zakura_network::ycash::tests::operator_local_peer_on_
 zakura-network ycash+yugen zakura_network::ycash::tests::p2p_v2_is_off_on_every_network
 zakura-network ycash+yugen zakura_network::ycash::tests::peer_ports_of_zcash_and_other_ycash_networks_are_refused
 zakura-network ycash+yugen zakura_network::ycash::tests::pq_coinbase_raises_the_minimum_from_step_1_on_the_fast_testnet_only
+zakura-network ycash+yugen zakura_network::ycash::tests::pq_features_raise_the_minimum_from_the_tip_below_first_use
 zakura-network ycash+yugen zakura_network::ycash::tests::routable_matches_ycashd
 zakura-network ycash+yugen zakura_network::ycash::tests::transaction_reject_is_ycashd_encoding
 zakura-network ycash+yugen zakura_network::ycash::tests::upgrades_ycashd_never_schedules_are_unreachable
@@ -453,6 +460,7 @@ zakura-rpc ycash+yugen zakura_rpc::methods::tests::value_pools_yugen::unknown_yu
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::value_pools_yugen::yugen_entry_is_at_ycash6_index_in_ycash6_shape
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vault::templates_across_the_vault_activation_commit_to_the_chain_history_root
 zakura-rpc yugen zakura_rpc::methods::tests::vault::templates_across_the_yugen_activation_commit_to_the_chain_history_root
+zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::pq_features_info_matches_ycashd
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::rpc_transparent_pools_and_transactions
 zakura-rpc yugen zakura_rpc::methods::tests::vectors::sapling_no_deposit_info_matches_ycashd
 zakura-rpc yugen zakura_rpc::methods::tests::vectors::ycash_a_proposal_is_read_with_its_sidecar

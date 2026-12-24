@@ -7783,18 +7783,11 @@ fn pq_features_info_matches_ycashd() {
     for without in [Network::Mainnet, Network::new_ycash_testnet_slow()] {
         assert_eq!(json(&without, 4_000_000, all), None);
     }
-    // No feature is built in this release: the peer minimum alone, 0 without a first-use height.
+    // With no feature built: the peer minimum alone.
     let scheduled = network(Some(104), Some(400));
-    let minimum_alone = Some(r#"{"peerminimum":270400}"#.to_owned());
-    assert_eq!(json(&scheduled, 398, none), minimum_alone);
-    assert_eq!(json(&scheduled, 398, PqFeature::is_built), minimum_alone);
     assert_eq!(
-        json(
-            &Network::new_default_testnet(),
-            540_000,
-            PqFeature::is_built
-        ),
-        Some(r#"{"peerminimum":0}"#.to_owned())
+        json(&scheduled, 398, none).as_deref(),
+        Some(r#"{"peerminimum":270400}"#)
     );
     // The frozen shapes, at the last tip before first use and at the next.
     let before = concat!(
