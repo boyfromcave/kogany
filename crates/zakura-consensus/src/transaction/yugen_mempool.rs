@@ -983,7 +983,7 @@ mod relay_budget_tests {
     fn yugen_relay_proof_bound_is_proof_bytes_max() {
         assert_eq!(
             zakura_chain::block::yugen::RELAY_PROOF_BYTES_MAX as u64,
-            kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX as u64
+            kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX
         );
     }
 
