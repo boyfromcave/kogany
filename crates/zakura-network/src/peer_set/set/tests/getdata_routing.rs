@@ -1842,6 +1842,101 @@ async fn tx_getdata_skips_request_source_that_is_missing_it() {
     assert_eq!(source.written_now().await, None);
 }
 
+/// kogany: a peer set holds at most [`MAX_HELD_TX_REQUESTS`] transaction requests for busy
+/// advertisers. The next one goes to a ready peer at once.
+///
+/// [`MAX_HELD_TX_REQUESTS`]: super::super::MAX_HELD_TX_REQUESTS
+#[tokio::test(start_paused = true)]
+async fn kogany_tx_getdata_past_the_held_limit_does_not_wait() {
+    const LIMIT: u8 = 64;
+    assert_eq!(super::super::MAX_HELD_TX_REQUESTS, usize::from(LIMIT));
+
+    let _init_guard = zakura_test::init();
+    let mut busy = TestPeer::spawn(1);
+    let mut idle = TestPeer::spawn(2);
+    let (mut set, _guard) =
+        peer_set_with_peers(&mut [&mut busy, &mut idle], crate::Config::default());
+    let id = |byte| UnminedTxId::Legacy(transaction::Hash([byte; 32]));
+    let busy_addr = busy.addr;
+    let request = |byte| Request::TransactionsByIdFrom {
+        ids: iter::once(id(byte)).collect(),
+        source: crate::PeerSource::LegacySocket(busy_addr),
+    };
+
+    // The connection writes one request and its client holds the next, so the peer is busy.
+    let mut responses = Vec::new();
+    responses.push(set.ready().await.unwrap().call(request(0xf1)));
+    assert_eq!(
+        StoragePeers::next_message(&mut busy).await,
+        Message::GetData(vec![id(0xf1).into()])
+    );
+    responses.push(set.ready().await.unwrap().call(request(0xf2)));
+
+    for byte in 1..=LIMIT {
+        responses.push(set.ready().await.unwrap().call(request(byte)));
+    }
+    assert_eq!(set.held_tx_requests.len(), usize::from(LIMIT));
+    assert_eq!(idle.written_now().await, None);
+
+    responses.push(set.ready().await.unwrap().call(request(LIMIT + 1)));
+    assert_eq!(
+        set.held_tx_requests.len(),
+        usize::from(LIMIT),
+        "a request past the limit is not held"
+    );
+    assert_eq!(
+        idle.written_now().await,
+        Some(Message::GetData(vec![id(LIMIT + 1).into()])),
+    );
+}
+
+/// kogany: a transaction download is tracked for its retry until it completes, or until its
+/// caller drops it.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_finished_or_dropped_tx_download_is_forgotten() {
+    let _init_guard = zakura_test::init();
+    let tx = test_transaction();
+    let id = tx.id();
+
+    for completes in [true, false] {
+        let mut peer = TestPeer::spawn(1);
+        let (set, _guard) = peer_set_with_peers(&mut [&mut peer], crate::Config::default());
+        let announcers = set.tx_announcers.clone();
+        // Only an untracked transaction can begin a download.
+        let is_tracked = || announcers.begin(id, peer.addr, None).is_none();
+        let (driver, _adverts) =
+            crate::peer_set::driver::spawn(set, zakura_rt::sync::CancellationToken::new());
+
+        // The peer set runs while a caller holds it.
+        let mut response = driver
+            .clone()
+            .oneshot(Request::TransactionsById(iter::once(id).collect()))
+            .boxed();
+        assert!(futures::poll!(&mut response).is_pending());
+        let getdata = tokio::time::timeout(Duration::from_secs(1), peer.peer_outbound.next())
+            .await
+            .expect("the peer is asked promptly");
+        assert_eq!(getdata, Some(Message::GetData(vec![id.into()])));
+        // Hand the routed response over to the caller.
+        assert!(futures::poll!(&mut response).is_pending());
+        assert!(is_tracked(), "an active download is tracked");
+
+        if completes {
+            peer.peer_inbound
+                .send(Ok(Message::Tx(tx.clone())))
+                .await
+                .expect("connection is open");
+            assert!(matches!(response.await, Ok(Response::Transactions(_))));
+        } else {
+            drop(response);
+        }
+        assert!(
+            !is_tracked(),
+            "a download is forgotten (completes: {completes})"
+        );
+    }
+}
+
 /// kogany (ZS-9): a transaction that a busy peer announces on the wire arrives from that peer,
 /// although another peer is idle and the peer set has not seen the announcement.
 #[tokio::test(start_paused = true)]
