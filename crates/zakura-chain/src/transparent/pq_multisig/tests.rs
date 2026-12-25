@@ -186,12 +186,11 @@ fn decode_multisig_address(text: &str, version: [u8; 3]) -> Result<[u8; 32], Add
     let Ok(payload) = <[u8; 35]>::try_from(&payload[..]) else {
         return Err(AddressError::Length(payload.len()));
     };
-    let (got, hash) = payload.split_at(3);
-    let got: [u8; 3] = got.try_into().expect("3 of 35 bytes");
-    if got != version {
-        return Err(AddressError::Version(got));
+    let [v0, v1, v2, hash @ ..] = payload;
+    if [v0, v1, v2] != version {
+        return Err(AddressError::Version([v0, v1, v2]));
     }
-    Ok(hash.try_into().expect("32 of 35 bytes"))
+    Ok(hash)
 }
 
 /// Every `keys` row: the key is a Falcon key, its hash is `SHA256(0x02 || pk)`, and each of its
