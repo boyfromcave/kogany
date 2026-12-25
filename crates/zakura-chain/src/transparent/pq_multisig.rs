@@ -6,7 +6,10 @@
 //! `docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository). The policy parser
 //! and the policy hash are also ycash6's `ParsePQMultisigPolicy` and `PQMultisigPolicyHash`
 //! (`src/script/pqmultisig.cpp`); the output form and the sizes have the specification as
-//! their authority (sections 3 and 3.4), not ycash6 code.
+//! their authority (sections 3 and 3.4). ycash6's twin package (`b7/ms-policy`, not on
+//! `upgrade/pqready` yet) has the same rules in `src/policy/pqmultisigpolicy.cpp`:
+//! [`pq_multisig_spend_input_size`] answers as its `PQMultisigSpendInputSize` and
+//! [`PqMultisigSpend::parse`] reads a scriptSig as its `PQMultisigInputSigOps`.
 //!
 //! ```text
 //! policy     = k:1 || n:1 || keyHash_1:32 || .. || keyHash_n:32
@@ -145,7 +148,9 @@ pub struct PqMultisigSpend {
 
 impl PqMultisigSpend {
     /// Reads `script_sig`: `Some` if every opcode is a push (`CScript::IsPushOnly`) and the data
-    /// of the last one is a well-formed policy. Tests no size and no count.
+    /// of the last one is a well-formed policy. Tests no size and no count: a push may be
+    /// above 520 bytes, as for ycash6 `PQMultisigInputSigOps` ("the scriptSig may have any
+    /// form").
     pub fn parse(script_sig: &[u8]) -> Option<Self> {
         let tokens = tokenize(script_sig)?;
         if tokens
@@ -186,7 +191,8 @@ fn push_size(len: usize) -> usize {
 }
 
 /// The length of the scriptSig of a spend by `k` signers of an `n`-key policy (multisig spec
-/// 3.4): `1,575k`, and the policy's push.
+/// 3.4): `1,575k`, and the policy's push. The formula alone: it does not ask whether a policy
+/// may have this `k` and `n` ([`pq_multisig_spend_input_size`] does).
 pub fn pq_multisig_script_sig_size(k: usize, n: usize) -> usize {
     let signer: usize = PQ_MULTISIG_CHUNK_SIZES
         .iter()
@@ -197,8 +203,12 @@ pub fn pq_multisig_script_sig_size(k: usize, n: usize) -> usize {
 }
 
 /// The serialized size of the input that spends a multisig output (multisig spec 3.4): the
-/// outpoint, the sequence, the scriptSig's compact size and the scriptSig.
+/// outpoint, the sequence, the scriptSig's compact size and the scriptSig. 0 unless
+/// `1 <= k <= n <= 16`, as ycash6 `PQMultisigSpendInputSize`: no policy has another `k` and `n`.
 pub fn pq_multisig_spend_input_size(k: usize, n: usize) -> usize {
+    if k < 1 || k > n || n > MAX_PQ_MULTISIG_KEYS {
+        return 0;
+    }
     let script_sig = pq_multisig_script_sig_size(k, n);
     let compact = if script_sig > 252 { 3 } else { 1 };
     40usize.saturating_add(compact).saturating_add(script_sig)

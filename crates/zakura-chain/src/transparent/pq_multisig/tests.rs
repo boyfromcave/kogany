@@ -523,6 +523,21 @@ fn spend_parse() {
     // cut inside a push, and empty
     assert_eq!(PqMultisigSpend::parse(&good[..good.len() - 1]), None);
     assert_eq!(PqMultisigSpend::parse(&[]), None);
+
+    // The size of a push is not asked (ycash6 `PQMultisigInputSigOps`: "the scriptSig may have
+    // any form"): a push above 520 bytes, of each width, before the policy of a 1-of-1.
+    let policy = raw_policy(1, 1);
+    for big in [
+        [&[0x4d, 0x09, 0x02][..], &[0; 521]].concat(),
+        [&[0x4d, 0xff, 0xff][..], &[0; 65_535]].concat(),
+        [&[0x4e, 0x09, 0x02, 0x00, 0x00][..], &[0; 521]].concat(),
+        [&[0x4e, 0x00, 0x00, 0x01, 0x00][..], &[0; 65_536]].concat(),
+    ] {
+        let script_sig = [&big[..], &[0x00, 0x00, 0x00], &push(&policy)].concat();
+        let spend = PqMultisigSpend::parse(&script_sig).expect("a large push is a push");
+        assert_eq!((spend.policy.k, spend.pushes), (1, 5));
+        assert!(spend.has_exact_pushes());
+    }
 }
 
 /// Sizes: the table of the multisig spec 3.4, its corners and its formula.
@@ -563,6 +578,32 @@ fn sizes_are_the_specifications() {
         pq_multisig_spend_input_size(MAX_STANDARD_PQ_MULTISIG_K, MAX_PQ_MULTISIG_KEYS),
         8_435
     );
+    // ycash6's rows (`spend_input_size`, `src/test/pq_multisig_policy_tests.cpp`)
+    for (k, n, size) in [
+        (2, 3, 3_293),
+        (3, 5, 4_932),
+        (5, 9, 8_211),
+        (5, 16, 8_435),
+        (6, 16, 9_967 + 43),
+    ] {
+        assert_eq!(pq_multisig_spend_input_size(k, n), size, "{k} of {n}");
+    }
+    // and 0 for a `k` and `n` no policy has: ycash6's five pairs, then every pair up to 20
+    for (k, n) in [(0, 1), (0, 0), (2, 1), (1, 17), (17, 17)] {
+        assert_eq!(pq_multisig_spend_input_size(k, n), 0, "{k} of {n}");
+    }
+    for n in 0..=20usize {
+        for k in 0..=20usize {
+            let in_range = (1..=MAX_PQ_MULTISIG_KEYS).contains(&n) && (1..=n).contains(&k);
+            assert_eq!(
+                pq_multisig_spend_input_size(k, n) != 0,
+                in_range,
+                "{k} of {n}"
+            );
+        }
+    }
+    assert_eq!(pq_multisig_spend_input_size(usize::MAX, usize::MAX), 0);
+    assert_eq!(pq_multisig_spend_input_size(1, usize::MAX), 0);
     assert_eq!(pq_multisig_spend_pushes(0), 1);
     assert_eq!(pq_multisig_spend_pushes(5), 21);
     assert_eq!(pq_multisig_spend_pushes(255), 1_021);
