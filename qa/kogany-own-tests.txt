@@ -251,6 +251,8 @@ zakura-chain ycash+yugen zakura_chain::transparent::address::tests::ycash_transp
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_newly_registered_scheme_qualifies_without_a_rule_change
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_wrong_length_is_not_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::an_unregistered_scheme_is_not_eligible
+zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::bonsai_is_eligible_from_its_height_once_built
+zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::bonsai_is_not_eligible_while_it_is_not_built
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::each_registered_scheme_is_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::the_legacy_shapes_are_not_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::the_predicate_agrees_with_the_registry_for_every_scheme_number
@@ -295,6 +297,7 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_t
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::only_a_coinbase_is_examined
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::post_quantum_outputs_are_valid_from_step2
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::the_scheme_is_judged_at_the_blocks_height
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::the_verifier_exempts_a_post_quantum_coinbase_output_in_the_grace_period
 zakura-consensus yugen zakura_consensus::transaction::check::pq_coinbase_tests::the_yugen_record_run_is_under_the_rule
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::two_broken_tests_are_refused_in_ycashd_order
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::without_a_step2_height_nothing_is_refused
@@ -592,6 +595,12 @@ zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::yc
 zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::ycash_one_point_zero_batch_members_with_ids_the_server_does_not_take
 zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::ycash_one_point_zero_batch_with_a_failing_entry
 zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::ycash_one_point_zero_null_absent_and_empty_params_are_no_arguments
+zakura-script ycash zakura_script::pq_hooks_tests::a_leader_is_checked_over_the_shared_message_only
+zakura-script ycash zakura_script::pq_hooks_tests::scheme_3_is_refused_and_reaches_the_stub_only_with_its_flag
+zakura-script ycash zakura_script::pq_hooks_tests::the_bonsai_flag_follows_the_switch_and_the_height
+zakura-script ycash zakura_script::pq_hooks_tests::the_precheck_is_asked_first
+zakura-script ycash zakura_script::pq_hooks_tests::the_stubs_change_no_verdict
+zakura-script ycash zakura_script::script_error_text::tests::multisig_and_empty_if_are_ycashds_texts
 zakura-script ycash zakura_script::script_error_text::tests::verify_failures_are_ycashds_texts
 zakura-script ycash zakura_script::ycash_tests::check_sequence_reads_the_input_sequence
 zakura-script ycash zakura_script::ycash_tests::deposit_inputs_sign_the_deposit_sighash_under_sighash_all_only
@@ -612,6 +621,7 @@ zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::an_ex
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::before_step1_every_coinbase_output_must_be_shielded
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::from_step2_earlier_coinbase_is_released
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::in_the_grace_period_only_post_quantum_coinbase_is_exempt
+zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::the_state_verifier_decides_the_exemption_per_spent_output
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::the_steps_only_matter_where_coinbase_must_be_shielded
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::without_a_step2_height_legacy_coinbase_is_never_released
 zakura-state ycash+yugen zakura_state::service::check::tests::sequence_locks::vault_bip68_calculate

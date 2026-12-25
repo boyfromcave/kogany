@@ -565,3 +565,92 @@ fn the_yugen_record_run_is_under_the_rule() {
     // Below step 1 nothing is examined.
     assert_eq!(judged(15, &pqpkh(2), 300), (1, Ok(())));
 }
+
+/// The grace period's exemption as the transaction verifier asks it: a post-quantum coinbase
+/// output goes on to the maturity check, any other is under the forced-shielding rule.
+#[test]
+fn the_verifier_exempts_a_post_quantum_coinbase_output_in_the_grace_period() {
+    use std::{collections::HashMap, sync::Arc};
+    use zakura_state::ValidateContextError::{
+        ImmatureTransparentCoinbaseSpend, UnshieldedTransparentCoinbaseSpend,
+    };
+
+    let network = Network::new_configured_testnet(
+        testnet::Parameters::new_regtest(RegtestParameters {
+            activation_heights: ConfiguredActivationHeights {
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
+                pqready: Some(PQREADY),
+                pq_coinbase_step1: Some(STEP1),
+                pq_coinbase_step2: Some(STEP2),
+                pq_falcon: Some(0),
+                ..Default::default()
+            },
+            shield_coinbase: true,
+            ..Default::default()
+        })
+        .expect("a valid schedule"),
+    );
+    let outpoint = transparent::OutPoint {
+        hash: zakura_chain::transaction::Hash([7u8; 32]),
+        index: 0,
+    };
+    let spender = Transaction::V4 {
+        inputs: vec![transparent::Input::PrevOut {
+            outpoint,
+            unlock_script: transparent::Script::new(&[]),
+            sequence: u32::MAX,
+        }],
+        outputs: vec![transparent::Output {
+            value: Amount::try_from(1).expect("valid"),
+            lock_script: transparent::Script::new(&p2pkh()),
+        }],
+        lock_time: LockTime::unlocked(),
+        expiry_height: Height(0),
+        joinsplit_data: None,
+        sapling_shielded_data: None,
+        yugen: None,
+    };
+    // A coinbase output created at height 1: immature at every height tried here.
+    let judged = |script: Vec<u8>, height: u32| {
+        let utxo = transparent::Utxo::new(
+            transparent::Output {
+                value: Amount::try_from(1_000).expect("valid"),
+                lock_script: transparent::Script::new(&script),
+            },
+            Height(1),
+            true,
+        );
+        super::tx_transparent_coinbase_spends_maturity(
+            &network,
+            &spender,
+            Height(height),
+            Arc::new(HashMap::new()),
+            &HashMap::from([(outpoint, utxo)]),
+        )
+        .map_err(|error| match error {
+            TransactionError::ValidateContextError(error) => *error,
+            other => panic!("unexpected {other:?}"),
+        })
+    };
+    let immature = |result: Result<(), zakura_state::ValidateContextError>| {
+        matches!(result, Err(ImmatureTransparentCoinbaseSpend { .. }))
+    };
+    let unshielded = |result: Result<(), zakura_state::ValidateContextError>| {
+        matches!(result, Err(UnshieldedTransparentCoinbaseSpend { .. }))
+    };
+
+    // Before step 1 the rule is on for every script.
+    assert!(unshielded(judged(pqpkh(1), STEP1 - 1)));
+    // The grace period.
+    for height in [STEP1, STEP2 - 1] {
+        assert!(immature(judged(pqpkh(1), height)), "{height}");
+        assert!(unshielded(judged(p2pkh(), height)), "{height}");
+        assert!(unshielded(judged(p2sh(), height)), "{height}");
+    }
+    // From step 2 only maturity is checked.
+    assert!(immature(judged(p2pkh(), STEP2)));
+}

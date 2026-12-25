@@ -662,7 +662,7 @@ pub fn pq_coinbase_outputs(
 
     if step >= 2 {
         if let Some(index) = transaction.outputs().iter().position(|output| {
-            !output.value.is_zero() && !output.lock_script.is_pq_coinbase_eligible()
+            !output.value.is_zero() && !output.lock_script.is_pq_coinbase_eligible(network, height)
         }) {
             return Err(TransactionError::CoinbaseOutputNotPq { index });
         }
@@ -841,7 +841,11 @@ pub fn tx_transparent_coinbase_spends_maturity(
             .or_else(|| spent_utxos.get(&spend).cloned())
             .expect("load_spent_utxos_fut.await should return an error if a utxo is missing");
 
-        let spend_restriction = tx.coinbase_spend_restriction(network, height);
+        // Ycash: the grace period's exemption of a post-quantum coinbase output.
+        let spend_restriction = network.pq_coinbase_spend_restriction(
+            tx.coinbase_spend_restriction(network, height),
+            &utxo.output.lock_script,
+        );
 
         zakura_state::check::transparent_coinbase_spend(spend, spend_restriction, &utxo)?;
     }

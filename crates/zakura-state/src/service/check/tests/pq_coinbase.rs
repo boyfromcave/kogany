@@ -140,7 +140,22 @@ fn spend(
     spend_height: u32,
 ) -> Result<(), ValidateContextError> {
     let restriction = spender(1, true).coinbase_spend_restriction(network, Height(spend_height));
-    check::utxo::transparent_coinbase_spend(outpoint(0), restriction, utxo)
+    checked(network, outpoint(0), restriction, utxo)
+}
+
+/// The state's check as its verifier runs it: the grace period's exemption decided for `utxo`
+/// on `network` first.
+fn checked(
+    network: &Network,
+    spend: transparent::OutPoint,
+    restriction: transparent::CoinbaseSpendRestriction,
+    utxo: &transparent::Utxo,
+) -> Result<(), ValidateContextError> {
+    check::utxo::transparent_coinbase_spend(
+        spend,
+        network.pq_coinbase_spend_restriction(restriction, &utxo.output.lock_script),
+        utxo,
+    )
 }
 
 fn unshielded() -> Result<(), ValidateContextError> {
@@ -251,9 +266,7 @@ fn a_mixed_input_transaction_is_refused_in_the_grace_period() {
         let restriction = tx.coinbase_spend_restriction(&network, Height(height));
         tx.spent_outpoints()
             .zip(&utxos)
-            .try_for_each(|(spend, utxo)| {
-                check::utxo::transparent_coinbase_spend(spend, restriction, utxo)
-            })
+            .try_for_each(|(spend, utxo)| checked(&network, spend, restriction, utxo))
     };
     assert_eq!(
         check_all(STEP1),
@@ -267,10 +280,7 @@ fn a_mixed_input_transaction_is_refused_in_the_grace_period() {
     let shielding = spender(2, false);
     let restriction = shielding.coinbase_spend_restriction(&network, Height(STEP1 - 1));
     for (spend, utxo) in shielding.spent_outpoints().zip(&utxos) {
-        assert_eq!(
-            check::utxo::transparent_coinbase_spend(spend, restriction, utxo),
-            Ok(())
-        );
+        assert_eq!(checked(&network, spend, restriction, utxo), Ok(()));
     }
 }
 
@@ -280,7 +290,7 @@ fn a_mixed_input_transaction_is_refused_in_the_grace_period() {
 fn from_step2_earlier_coinbase_is_released() {
     let network = network(Some(STEP2), true);
     for script in [p2pkh(), p2sh(), p2pk(), pqpkh(1), pqpkh(2), pqpkh(3)] {
-        let legacy = !script.is_pq_coinbase_eligible();
+        let legacy = !script.is_pq_coinbase_eligible(&network, Height(STEP2 - 1));
         let utxo = coinbase_utxo(script, PQREADY + 1);
         assert_eq!(
             spend(&network, &utxo, STEP2 - 1),
@@ -320,4 +330,86 @@ fn the_steps_only_matter_where_coinbase_must_be_shielded() {
     for height in [PQREADY + 2, STEP1, STEP2] {
         assert_eq!(spend(&shielded, &ordinary, height), Ok(()));
     }
+}
+
+/// The same decision through the state's verifier (`check::utxo::transparent_spend`): a block
+/// in the grace period whose second transaction spends its own coinbase output to a transparent
+/// output. A post-quantum coinbase output is exempt and fails on maturity; any other fails on
+/// the forced-shielding rule.
+#[test]
+fn the_state_verifier_decides_the_exemption_per_spent_output() {
+    use std::sync::Arc;
+    use zakura_chain::{block::Block, serialization::ZcashDeserializeInto};
+
+    use crate::{
+        config::Config, service::finalized_state::FinalizedState, SemanticallyVerifiedBlock,
+    };
+
+    let _init_guard = zakura_test::init();
+    let network = network(Some(STEP2), true);
+    let finalized = FinalizedState::new_with_debug(&Config::ephemeral(), &network, true, false)
+        .expect("opening an ephemeral database should succeed");
+
+    let judged = |script: transparent::Script, height: u32| {
+        let coinbase = Transaction::V4 {
+            inputs: vec![transparent::Input::Coinbase {
+                height: Height(height),
+                data: vec![0],
+                sequence: u32::MAX,
+            }],
+            outputs: vec![transparent::Output {
+                value: Amount::try_from(1_000).expect("valid"),
+                lock_script: script,
+            }],
+            lock_time: LockTime::unlocked(),
+            expiry_height: Height(0),
+            joinsplit_data: None,
+            sapling_shielded_data: None,
+            yugen: None,
+        };
+        let mut spender = spender(1, true);
+        if let Transaction::V4 { inputs, .. } = &mut spender {
+            inputs[0] = transparent::Input::PrevOut {
+                outpoint: transparent::OutPoint {
+                    hash: coinbase.hash(),
+                    index: 0,
+                },
+                unlock_script: transparent::Script::new(&[]),
+                sequence: u32::MAX,
+            };
+        }
+        let mut block = zakura_test::vectors::BLOCK_MAINNET_1_BYTES
+            .zcash_deserialize_into::<Block>()
+            .expect("block should deserialize");
+        block.transactions = vec![Arc::new(coinbase), Arc::new(spender)];
+        let block: SemanticallyVerifiedBlock = Arc::new(block).into();
+        assert_eq!(block.height, Height(height));
+        check::utxo::transparent_spend(&block, None, &finalized.db).map(|_| ())
+    };
+
+    for height in [STEP1, STEP2 - 1] {
+        for scheme in [1, 2] {
+            assert!(
+                matches!(
+                    judged(pqpkh(scheme), height),
+                    Err(ImmatureTransparentCoinbaseSpend { .. })
+                ),
+                "scheme {scheme} at {height}"
+            );
+        }
+        for script in [p2pkh(), p2sh()] {
+            assert!(
+                matches!(
+                    judged(script, height),
+                    Err(UnshieldedTransparentCoinbaseSpend { .. })
+                ),
+                "height {height}"
+            );
+        }
+    }
+    // Before step 1 the rule is on for a post-quantum output too.
+    assert!(matches!(
+        judged(pqpkh(1), STEP1 - 1),
+        Err(UnshieldedTransparentCoinbaseSpend { .. })
+    ));
 }

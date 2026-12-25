@@ -1413,7 +1413,9 @@ fn a_pq_coinbase_at_step2_carries_the_price_tag() {
             .zcash_deserialize_into()
             .expect("the coinbase parses");
         assert_eq!(tx.outputs().len(), 1, "the tag is no output");
-        assert!(tx.outputs()[0].lock_script.is_pq_coinbase_eligible());
+        assert!(tx.outputs()[0]
+            .lock_script
+            .is_pq_coinbase_eligible(&network, Height(40)));
     }
 }
 

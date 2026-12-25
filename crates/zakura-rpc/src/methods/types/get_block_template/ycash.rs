@@ -349,7 +349,9 @@ pub fn pq_run_conflict(
     let step = network.pq_coinbase_step(height);
     let paid = || run.iter().filter(|(_, value)| *value != 0);
     if step >= 2
-        && paid().any(|(script, _)| !transparent::Script::new(script).is_pq_coinbase_eligible())
+        && paid().any(|(script, _)| {
+            !transparent::Script::new(script).is_pq_coinbase_eligible(network, height)
+        })
     {
         return Some(
             "pq-coinbase-record-run-not-pq: a named Yugen bundle pays a prover at a script that \
@@ -785,7 +787,7 @@ impl YugenFilter {
                     let step2 = network.pq_coinbase_step(*height) >= 2;
                     if decoded.tree.payees().iter().any(|script| {
                         let script = transparent::Script::new(script);
-                        (step2 && !script.is_pq_coinbase_eligible())
+                        (step2 && !script.is_pq_coinbase_eligible(network, *height))
                             || network.is_pq_coinbase_scheme_inactive(*height, &script)
                     }) {
                         return None;

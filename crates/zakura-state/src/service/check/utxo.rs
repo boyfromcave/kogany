@@ -76,9 +76,11 @@ pub(crate) fn transparent_spend(
             // We don't want to use UTXOs from invalid pending blocks,
             // so we check transparent coinbase maturity and shielding
             // using known valid UTXOs during non-finalized chain validation.
-            let spend_restriction = transaction.coinbase_spend_restriction(
-                &finalized_state.network(),
-                semantically_verified.height,
+            // Ycash: the grace period's exemption of a post-quantum coinbase output.
+            let network = finalized_state.network();
+            let spend_restriction = network.pq_coinbase_spend_restriction(
+                transaction.coinbase_spend_restriction(&network, semantically_verified.height),
+                &utxo.as_ref().output.lock_script,
             );
             transparent_coinbase_spend(spend, spend_restriction, utxo.as_ref())?;
 
@@ -204,19 +206,9 @@ pub fn transparent_coinbase_spend(
 
     // # Consensus (Ycash, PQ coinbase step 1, pqready plan PQ-D4)
     //
-    // In the grace period a coinbase output paying a coinbase-eligible post-quantum script is
-    // exempt from the forced-shielding rule, and only its maturity (unchanged, 100 blocks) is
-    // checked. Every other coinbase output is refused as before, so a transaction that spends
-    // one exempt and one non-exempt coinbase output and has a transparent output is refused.
-    let spend_restriction = match spend_restriction {
-        DisallowCoinbaseSpendUnlessPq { spend_height }
-            if utxo.output.lock_script.is_pq_coinbase_eligible() =>
-        {
-            CheckCoinbaseMaturity { spend_height }
-        }
-        DisallowCoinbaseSpendUnlessPq { .. } => DisallowCoinbaseSpend,
-        other => other,
-    };
+    // The grace period's exemption of a coinbase output paying a coinbase-eligible post-quantum
+    // script depends on the network and the height, so the caller decides it first
+    // (`Network::pq_coinbase_spend_restriction`). An undecided restriction is refused below.
 
     match spend_restriction {
         CheckCoinbaseMaturity { spend_height } => {
