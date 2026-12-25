@@ -4,6 +4,7 @@ Changes of upstream Zakura that kogany refuses or adapts, and what fails if one 
 
 - Once merged, a refused commit is not offered again by git; a later upstream edit of the same lines conflicts, and the row says what wins.
 - **REFUSE**: a `ycash` build keeps its behaviour. **ADAPT**: the change comes in with the difference named here. **NOT MERGED**: the commit is after the pin; the next sync shows it again. **KOGANY**: a decision of kogany's own that upstream's code would undo.
+- The five commits picked before their sync (`13762b9fd`, `e68c40496`, `2015397fd`, `2eaa52c3c`, `000aa8250`) come without upstream's changelog files: their fragments in `docs/changelog/unreleased/`, and the change of `13762b9fd` to `docs/changelog/params.md`. Upstream's changelog rules do not apply to kogany's branches.
 - `python3 qa/kogany_audit.py decisions` checks the table: no row is gone (`DECISION_ROWS` there lists them), and every backticked name in "guard test" is a file of this tree or a test in `qa/kogany-own-tests.txt`. `none: <reason>` is for a NOT MERGED row, or for an ADAPT row with a section of its own below.
 - `python3 qa/kogany_audit.py guards --tests ycash=<list> --tests yugen=<list>` compares `qa/kogany-own-tests.txt` with `cargo nextest list`: a guard that is not built, is ignored or is filtered out fails. The jobs of `kogany-tests.yml` run it on what they built. The leg `pin-tests` writes the file.
 - The guards written for this table run with both features:
