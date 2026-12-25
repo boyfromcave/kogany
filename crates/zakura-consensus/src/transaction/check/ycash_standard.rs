@@ -1023,7 +1023,7 @@ fn any_opcode(script: &[u8], hit: impl Fn(u8, Option<u8>) -> bool) -> (bool, &[u
             let rest = &script[pos..];
             return (
                 rest.iter().any(|byte| {
-                    [OP_CHECKPQSIG, pq_multisig_standard::OP_CHECKPQMULTISIG].contains(byte)
+                    [OP_CHECKPQSIG, transparent::pq_multisig::OP_CHECKPQMULTISIG].contains(byte)
                 }),
                 &script[..0],
             );

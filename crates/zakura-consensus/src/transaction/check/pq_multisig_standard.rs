@@ -2,28 +2,220 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
-//! Ycash (kogany): relay policy of `OP_CHECKPQMULTISIG` (ycash6
-//! `src/policy/pqmultisigpolicy.{h,cpp}`).
+//! Ycash (kogany): the relay policy of Falcon multisig (multisig spec 3.6; ycash6
+//! `src/policy/pqmultisigpolicy.{h,cpp}` and its part of `src/policy/policy.cpp`). Never
+//! consensus.
+//!
+//! - [`has_pq_multisig_input`] (`HasPQMultisigInput`): the form test of the first-use refusal
+//!   `pq-multisig-not-yet`;
+//! - [`is_standard_input`]: the scriptSig of an input that spends a multisig output;
+//! - [`dust_threshold`]: every multisig output is priced as the largest standard spend;
+//! - [`pq_sig_op_count`] (`GetPQSigOpCount`): the policy sigops, with `0xc3`.
+//!
+//! Nothing calls this module yet. [`super::ycash_standard`] keeps its own rules until Falcon
+//! multisig is switched on (`PqFeature::Multisig`).
 
-use zakura_chain::{parameters::PqFeature, transaction::Transaction, transparent};
+use kogany_vault::script::{get_op, op::OP_16, tokenize};
+use zakura_chain::{
+    parameters::PqFeature,
+    transaction::Transaction,
+    transparent::{
+        self,
+        pq_multisig::{
+            pq_multisig_spend_input_size, PqMultisigSpend, MAX_PQ_MULTISIG_KEYS,
+            MAX_STANDARD_PQ_MULTISIG_K, OP_CHECKPQMULTISIG,
+        },
+    },
+};
 
-use super::ycash_standard::any_input_opcode;
+use super::ycash_standard::{
+    fee_at_rate, MAX_STANDARD_PQ_SCRIPTSIG, ONE_THIRD_DUST_THRESHOLD_RATE,
+};
 
-/// `OP_CHECKPQMULTISIG`.
-pub const OP_CHECKPQMULTISIG: u8 = 0xc3;
+/// `OP_CHECKPQSIG`.
+const OP_CHECKPQSIG: u8 = 0xc2;
 
-/// An input of `tx` runs a script that holds `OP_CHECKPQMULTISIG`, executed or not (ycash6
-/// `HasPQMultisigInput`). No height is asked. `false` while the feature is not built. `spent`
-/// has the coin of each input, in input order.
-pub fn has_pq_multisig_input(tx: &Transaction, spent: &[transparent::Output]) -> bool {
-    has_pq_multisig_input_if(tx, spent, PqFeature::is_built)
+/// The policy sigops of one `OP_CHECKPQMULTISIG` whose policy is not known: as many
+/// verifications as a policy has keys at most, `20 x 16`.
+// MAX_PQ_MULTISIG_KEYS is 16: the cast cannot truncate.
+pub const PQ_MULTISIG_SIGOP_COST: u32 = kogany_pq::SIGOP_COST * MAX_PQ_MULTISIG_KEYS as u32;
+
+/// The serialized size of a multisig output: the value, the script's length byte and its 35
+/// bytes.
+const OUTPUT_SIZE: usize = 8 + 1 + 35;
+
+/// `CScript::IsPayToScriptHash`: exactly `OP_HASH160 <20 bytes> OP_EQUAL`.
+fn is_pay_to_script_hash(script: &[u8]) -> bool {
+    matches!(script, [0xa9, 0x14, .., 0x87] if script.len() == 23)
+}
+
+/// The scripts an input runs: its scriptSig and, where the coin is known, the spent script.
+fn input_scripts<'a>(
+    tx: &'a Transaction,
+    spent_outputs: &'a [transparent::Output],
+) -> impl Iterator<Item = (&'a [u8], Option<&'a [u8]>)> {
+    tx.inputs()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, input)| match input {
+            transparent::Input::PrevOut { unlock_script, .. } => Some((
+                unlock_script.as_raw_bytes(),
+                spent_outputs
+                    .get(i)
+                    .map(|spent| spent.lock_script.as_raw_bytes()),
+            )),
+            transparent::Input::Coinbase { .. } => None,
+        })
+}
+
+// ---- the first-use form test ----------------------------------------------------------------
+
+/// Whether `script` holds the opcode `0xc3`, executed or not, and if not the data of its last
+/// opcode (ycash6 `AnyOpcode`). A script that does not parse holds it if the byte `0xc2` or
+/// `0xc3` occurs from the failing opcode on.
+fn holds_multisig_opcode(script: &[u8]) -> (bool, &[u8]) {
+    let mut last: &[u8] = &[];
+    let mut pos = 0;
+    while pos < script.len() {
+        let Some((token, next)) = get_op(script, pos) else {
+            let rest = script.get(pos..).unwrap_or_default();
+            return (
+                rest.iter()
+                    .any(|byte| matches!(*byte, OP_CHECKPQSIG | OP_CHECKPQMULTISIG)),
+                &[],
+            );
+        };
+        if token.op == OP_CHECKPQMULTISIG {
+            return (true, &[]);
+        }
+        last = token.data;
+        pos = next;
+    }
+    (false, last)
+}
+
+/// An input of `tx` runs a script that holds `OP_CHECKPQMULTISIG`, executed or not: its
+/// scriptSig, the spent script or, for a P2SH coin, the redeem script (ycash6
+/// `HasPQMultisigInput`). Asks no height. False while Falcon multisig is not built.
+/// `spent_outputs` has the coin of each input, in input order; an input without its coin is not
+/// looked at.
+pub fn has_pq_multisig_input(tx: &Transaction, spent_outputs: &[transparent::Output]) -> bool {
+    has_pq_multisig_input_if(tx, spent_outputs, PqFeature::is_built)
 }
 
 /// [`has_pq_multisig_input`] with `built` in place of [`PqFeature::is_built`], for tests.
-pub(crate) fn has_pq_multisig_input_if(
+pub fn has_pq_multisig_input_if(
     tx: &Transaction,
-    spent: &[transparent::Output],
+    spent_outputs: &[transparent::Output],
     built: fn(PqFeature) -> bool,
 ) -> bool {
-    built(PqFeature::Multisig) && any_input_opcode(tx, spent, |op, _| op == OP_CHECKPQMULTISIG)
+    if !built(PqFeature::Multisig) {
+        return false;
+    }
+    input_scripts(tx, spent_outputs).any(|(script_sig, prev)| {
+        let Some(prev) = prev else {
+            return false;
+        };
+        let (in_script_sig, redeem) = holds_multisig_opcode(script_sig);
+        in_script_sig
+            || holds_multisig_opcode(prev).0
+            || (is_pay_to_script_hash(prev) && holds_multisig_opcode(redeem).0)
+    })
 }
+
+// ---- the input ------------------------------------------------------------------------------
+
+/// Whether `script_sig` is a standard spend of a multisig output: at most
+/// [`MAX_STANDARD_PQ_SCRIPTSIG`] bytes, only pushes, the last one a well-formed policy, and
+/// exactly `4k + 1` of them. Otherwise the input is `bad-txns-nonstandard-inputs`.
+pub fn is_standard_input(script_sig: &[u8]) -> bool {
+    script_sig.len() <= MAX_STANDARD_PQ_SCRIPTSIG
+        && PqMultisigSpend::parse(script_sig).is_some_and(|spend| spend.has_exact_pushes())
+}
+
+// ---- dust -----------------------------------------------------------------------------------
+
+/// The dust limit of every multisig output at `rate_per_k` zatoshi per 1,000 bytes: 3 x the fee
+/// of the output and of the largest standard spend, 5-of-16. The output shows a hash, not `k`
+/// and `n`, so each one is priced as the largest.
+pub fn dust_threshold_at(rate_per_k: u64) -> u64 {
+    let spend = pq_multisig_spend_input_size(MAX_STANDARD_PQ_MULTISIG_K, MAX_PQ_MULTISIG_KEYS);
+    fee_at_rate(rate_per_k, OUTPUT_SIZE.saturating_add(spend)).saturating_mul(3)
+}
+
+/// The dust limit of `output` if it is a multisig output ([`dust_threshold_at`] the rate of
+/// `GetPQDustThreshold`), else `None`.
+pub fn dust_threshold(output: &transparent::Output) -> Option<u64> {
+    output
+        .lock_script
+        .pq_multisig_id()
+        .map(|_| dust_threshold_at(ONE_THIRD_DUST_THRESHOLD_RATE))
+}
+
+// ---- sigops ---------------------------------------------------------------------------------
+
+/// `GetPQSigOpCount(script)`: [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode and
+/// [`PQ_MULTISIG_SIGOP_COST`] for each `OP_CHECKPQMULTISIG`, executed or not and not inside a
+/// push, up to the first opcode that does not parse.
+pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
+    let mut n: u32 = 0;
+    let mut pos = 0;
+    while let Some((token, next)) = get_op(script, pos) {
+        n = n.saturating_add(match token.op {
+            OP_CHECKPQSIG => kogany_pq::SIGOP_COST,
+            OP_CHECKPQMULTISIG => PQ_MULTISIG_SIGOP_COST,
+            _ => 0,
+        });
+        pos = next;
+    }
+    n
+}
+
+/// The data of a push-only script's last opcode (empty for `OP_n` and for an empty script), as
+/// `GetSigOpCount(scriptSig)` reads the redeem script; `None` when an opcode fails to parse or
+/// is above `OP_16`.
+fn last_push_if_push_only(script: &[u8]) -> Option<&[u8]> {
+    let tokens = tokenize(script)?;
+    if tokens.iter().any(|token| token.op > OP_16) {
+        return None;
+    }
+    Some(tokens.last().map_or(&[][..], |token| token.data))
+}
+
+/// The policy sigops of the script an input spends, given its scriptSig.
+///
+/// A multisig output whose scriptSig has only pushes, the last one a well-formed policy, costs
+/// `20k`: that replaces the flat cost of its `0xc3`, it is not added to it. Any other script
+/// costs [`pq_sig_op_count_script`], and a P2SH coin also that of its redeem script.
+fn spent_script_sig_op_count(script_sig: &[u8], prev: &[u8]) -> u32 {
+    let flat = pq_sig_op_count_script(prev);
+    if transparent::Script::new(prev).pq_multisig_id().is_some() {
+        return PqMultisigSpend::parse(script_sig).map_or(flat, |spend| {
+            kogany_pq::SIGOP_COST.saturating_mul(u32::from(spend.policy.k))
+        });
+    }
+    if is_pay_to_script_hash(prev) {
+        if let Some(redeem) = last_push_if_push_only(script_sig) {
+            return flat.saturating_add(pq_sig_op_count_script(redeem));
+        }
+    }
+    flat
+}
+
+/// `GetPQSigOpCount(tx, view)` with the multisig rule: for each input the count of its
+/// scriptSig, and of the script it spends ([`pq_sig_op_count_script`], or `20k` for a multisig
+/// output whose scriptSig names its policy). `spent_outputs` is in input order; an input without
+/// its spent output counts its scriptSig only. Equal to
+/// [`super::ycash_standard::pq_sig_op_count`] where no script holds `0xc3`.
+pub fn pq_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) -> u32 {
+    if tx.is_coinbase() {
+        return 0;
+    }
+    input_scripts(tx, spent_outputs).fold(0u32, |n, (script_sig, prev)| {
+        n.saturating_add(pq_sig_op_count_script(script_sig))
+            .saturating_add(prev.map_or(0, |prev| spent_script_sig_op_count(script_sig, prev)))
+    })
+}
+
+#[cfg(test)]
+mod tests;
