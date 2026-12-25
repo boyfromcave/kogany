@@ -218,6 +218,11 @@ pub enum NonStandardTransactionError {
     #[cfg(feature = "ycash")]
     #[error("transaction scripts fail a standard script verification flag (non-mandatory-script-verify-flag): {0}")]
     NonMandatoryScriptVerifyFlag(String),
+    /// Ycash: a beta7 post-quantum feature below its first-use height, with ycashd's reason
+    /// (`pq-shared-signature-not-yet`, `pq-multisig-not-yet` or `pq-bonsai-not-yet`).
+    #[cfg(feature = "ycash")]
+    #[error("transaction uses a post-quantum feature that is not in use yet: {0}")]
+    PqFeatureNotYet(String),
 }
 
 /// Represents a set of transactions that have been removed from the mempool, either because

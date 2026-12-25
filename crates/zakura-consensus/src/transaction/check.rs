@@ -907,6 +907,11 @@ pub fn standard_script_kind(lock_script: &transparent::Script) -> Option<solver:
     solver::standard(&component)
 }
 
+/// Ycash relay policy of `OP_CHECKPQMULTISIG` and of shared post-quantum signatures (beta7).
+#[cfg(feature = "ycash")]
+pub mod pq_multisig_standard;
+#[cfg(feature = "ycash")]
+pub mod pq_shared_standard;
 /// Ycash relay standardness before and from the Vault upgrade (kogany W6-a).
 #[cfg(feature = "ycash")]
 pub mod ycash_standard;

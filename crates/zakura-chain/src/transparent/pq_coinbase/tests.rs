@@ -278,3 +278,54 @@ fn the_exemption_is_judged_at_the_spending_height() {
         }
     }
 }
+
+/// ycash6 `pq_hooks_tests.cpp`, `bonsai_coinbase_list`, the "unusable" lines: PQREADY 10, a
+/// Falcon height of 0, Bonsai 16, first use 18. A Bonsai script is unusable below the first-use
+/// height, and at every height on a network with no Bonsai height; a registry scheme and any
+/// other script do not depend on Bonsai.
+#[cfg(feature = "ycash")]
+#[test]
+fn a_bonsai_script_is_unusable_until_the_first_use_height() {
+    let all: fn(PqFeature) -> bool = |_| true;
+    let none: fn(PqFeature) -> bool = |_| false;
+    let schedule = |pq_bonsai: Option<u32>| {
+        Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            pqready: Some(10),
+            pq_falcon: Some(0),
+            pq_bonsai,
+            pq_features_use: Some(18),
+            ..Default::default()
+        }))
+    };
+    let (p, q) = (schedule(Some(16)), schedule(None));
+    let bonsai = Script::new(&pqpkh(32, 0x50 + SCHEME_BONSAI));
+    let falcon = Script::new(&pqpkh(32, 0x52));
+    let mut longer = pqpkh(32, 0x50 + SCHEME_BONSAI);
+    longer.push(0x61);
+    for height in 9..=20 {
+        let at = Height(height);
+        assert!(!p.is_pq_coinbase_scheme_inactive_if(at, &bonsai, all));
+        assert_eq!(
+            p.is_pq_coinbase_scheme_unusable_if(at, &bonsai, all),
+            height < 18,
+            "{height}"
+        );
+        assert!(!p.is_pq_coinbase_scheme_unusable_if(at, &Script::new(&longer), all));
+        assert!(!p.is_pq_coinbase_scheme_unusable_if(at, &Script::new(&[0x51]), all));
+        assert!(q.is_pq_coinbase_scheme_unusable_if(at, &bonsai, all));
+        for built in [all, none] {
+            assert_eq!(
+                p.is_pq_coinbase_scheme_unusable_if(at, &falcon, built),
+                height < 10
+            );
+        }
+        // Not built: an ordinary script, as "inactive" says.
+        assert!(!p.is_pq_coinbase_scheme_unusable_if(at, &bonsai, none));
+        assert!(!p.is_pq_coinbase_scheme_unusable(at, &bonsai));
+    }
+}

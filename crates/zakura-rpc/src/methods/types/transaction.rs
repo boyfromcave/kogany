@@ -270,7 +270,7 @@ pub(crate) fn pq_miner_address_refusal(
         });
     }
     let inactive = super::get_block_template::ycash::pq_miner_script(&key)
-        .is_none_or(|script| net.is_pq_coinbase_scheme_inactive(height, &script));
+        .is_none_or(|script| net.is_pq_coinbase_scheme_unusable(height, &script));
     if inactive {
         return Some(format!(
             "the signature scheme of the post-quantum mining.miner_address is not active at \

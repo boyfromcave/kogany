@@ -624,6 +624,18 @@ pub const STORAGE_TEXTS: &[(&str, u16, &str)] = &[
         REJECT_INVALID,
         "tx-expiring-soon",
     ),
+    // NonStandardTransactionError::PqFeatureNotYet: policy/pqfeatures.cpp, main.cpp:2300.
+    (
+        "pq-shared-signature-not-yet",
+        REJECT_NONSTANDARD,
+        "pq-shared-signature-not-yet",
+    ),
+    (
+        "pq-multisig-not-yet",
+        REJECT_NONSTANDARD,
+        "pq-multisig-not-yet",
+    ),
+    ("pq-bonsai-not-yet", REJECT_NONSTANDARD, "pq-bonsai-not-yet"),
     ("transaction is dust", REJECT_NONSTANDARD, "dust"),
     (
         "transaction scriptSig is too large",

@@ -32,7 +32,7 @@ use tower::{Service, ServiceExt};
 use zakura_chain::{
     block::{self, merkle, Block, Header, Height, YugenProofEntry, YugenSidecar},
     fmt::HexDebug,
-    parameters::{Network, NetworkKind, NetworkUpgrade},
+    parameters::{Network, NetworkKind, NetworkUpgrade, PqFeature},
     serialization::ZcashSerialize,
     transaction::{self, UnminedTx},
     work::{difficulty::CompactDifficulty, equihash::Solution},
@@ -173,6 +173,8 @@ fn payees_all(tx: &UnminedTx, pred: impl Fn(&zakura_chain::transparent::Script) 
 ///   (`bad-cb-pq-only-output-not-pq`): `yugen-bundle-payee-not-pq`;
 /// - from step 1 a bundle with a payee script of a post-quantum scheme that is not active at
 ///   `next` has none either (`bad-cb-pq-scheme-inactive`): `yugen-bundle-payee-scheme-inactive`.
+///   The same for a scheme that is not in use yet
+///   ([`Network::is_pq_coinbase_scheme_unusable`], ycashd `IsPQCoinbaseSchemeUnusable`).
 ///
 /// `None` for anything else, and for every transaction that is no bundle. The mempool refuses
 /// such a bundle at admission and removes it when the tip moves to where it is refused
@@ -182,13 +184,24 @@ pub fn payee_policy_refusal(
     network: &Network,
     next: block::Height,
 ) -> Option<&'static str> {
+    payee_policy_refusal_if(tx, network, next, PqFeature::is_built)
+}
+
+/// [`payee_policy_refusal`] with `built` in place of [`PqFeature::is_built`] for the scheme in
+/// use, for tests.
+fn payee_policy_refusal_if(
+    tx: &UnminedTx,
+    network: &Network,
+    next: block::Height,
+    built: fn(PqFeature) -> bool,
+) -> Option<&'static str> {
     let step = network.pq_coinbase_step(next);
     if step >= 2 && !payees_all(tx, |script| script.is_pq_coinbase_eligible(network, next)) {
         return Some("yugen-bundle-payee-not-pq");
     }
     if step >= 1
         && !payees_all(tx, |script| {
-            !network.is_pq_coinbase_scheme_inactive(next, script)
+            !network.is_pq_coinbase_scheme_unusable_if(next, script, built)
         })
     {
         return Some("yugen-bundle-payee-scheme-inactive");
@@ -923,6 +936,34 @@ mod tests {
                     ..
                 }
             ));
+        }
+
+        // A Bonsai payee, with Bonsai built: refused until the first-use height (ycashd
+        // `IsPQCoinbaseSchemeUnusable`), also where the scheme is active. Not built: an
+        // ordinary script, which the grace period takes.
+        let all: fn(PqFeature) -> bool = |_| true;
+        let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            vault: Some(16),
+            yugen: Some(32),
+            pq_bonsai: Some(40),
+            pq_features_use: Some(48),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        }));
+        let mut bonsai = pqpkh.clone();
+        bonsai[33] = 0x53;
+        let bonsai = bundle_paying(&bonsai);
+        for next in [39, 40, 47, 48] {
+            assert_eq!(
+                payee_policy_refusal_if(&bonsai, &network, Height(next), all),
+                (next < 48).then_some("yugen-bundle-payee-scheme-inactive"),
+                "{next}"
+            );
+            assert_eq!(payee_policy_refusal(&bonsai, &network, Height(next)), None);
         }
     }
 

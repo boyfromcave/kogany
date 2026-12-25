@@ -679,6 +679,15 @@ where
                         &network,
                         req.height(),
                     )?;
+                } else {
+                    // The first use of the post-quantum features is asked where standardness is
+                    // not required too (ycash6 `AcceptToMemoryPool`, `PQFeatureRelayRefusal`).
+                    check::ycash_standard::mempool_pq_feature_check(
+                        tx.as_ref(),
+                        &spent_outputs,
+                        &network,
+                        req.height(),
+                    )?;
                 }
                 #[cfg(not(feature = "ycash"))]
                 check::mempool_standard_input_scripts(tx.as_ref(), &spent_outputs)?;

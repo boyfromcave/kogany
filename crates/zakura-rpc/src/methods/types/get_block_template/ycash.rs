@@ -48,12 +48,13 @@ use kogany_yellowback::codecs::{
 use zakura_chain::{
     amount::NegativeOrZero,
     block::{self, Height},
-    parameters::Network,
+    parameters::{Network, PqFeature},
     transaction::{self, Transaction, VerifiedUnminedTx},
     transparent,
 };
 use zakura_consensus::{
-    error::TransactionError, transaction::check::ycash_standard::pq_sig_op_count,
+    error::TransactionError,
+    transaction::check::ycash_standard::{pq_feature_relay_refusal_if, pq_sig_op_count},
 };
 use zcash_transparent::coinbase::MAX_COINBASE_SCRIPT_LEN;
 
@@ -338,13 +339,25 @@ impl PqCoinbaseInfo {
 /// - from step 2, a run that pays a prover at a script that is not a coinbase-eligible
 ///   post-quantum script;
 /// - from step 1, a run that pays a prover at a post-quantum script whose scheme is not active
-///   at `height` ([`Network::is_pq_coinbase_scheme_inactive`]).
+///   at `height`, or not in use yet ([`Network::is_pq_coinbase_scheme_unusable`], ycashd
+///   `IsPQCoinbaseSchemeUnusable`).
 ///
 /// `None` below step 1 and for a run the rule accepts. A zero-value entry is not examined.
 pub fn pq_run_conflict(
     network: &Network,
     height: Height,
     run: &[(Vec<u8>, u64)],
+) -> Option<String> {
+    pq_run_conflict_if(network, height, run, PqFeature::is_built)
+}
+
+/// [`pq_run_conflict`] with `built` in place of [`PqFeature::is_built`] for the scheme in use,
+/// for tests.
+pub(super) fn pq_run_conflict_if(
+    network: &Network,
+    height: Height,
+    run: &[(Vec<u8>, u64)],
+    built: fn(PqFeature) -> bool,
 ) -> Option<String> {
     let step = network.pq_coinbase_step(height);
     let paid = || run.iter().filter(|(_, value)| *value != 0);
@@ -361,7 +374,11 @@ pub fn pq_run_conflict(
     }
     if step >= 1
         && paid().any(|(script, _)| {
-            network.is_pq_coinbase_scheme_inactive(height, &transparent::Script::new(script))
+            network.is_pq_coinbase_scheme_unusable_if(
+                height,
+                &transparent::Script::new(script),
+                built,
+            )
         })
     {
         return Some(
@@ -653,6 +670,9 @@ pub fn pq_sigops(tx: &VerifiedUnminedTx) -> u32 {
 /// block limits): the vault half, then the YED half.
 pub struct TemplateFilter {
     height: Height,
+    /// The network and its "built" test, for the first use of the beta7 post-quantum features
+    /// (`None`: not asked).
+    pq_features: Option<(Network, fn(PqFeature) -> bool)>,
     vault: VaultFilter,
     yed: Option<Box<dyn YedTemplateFilter>>,
     /// kogany (Yugen M5, Y10): the Yugen half, asked first (`None`: Yugen inactive).
@@ -695,7 +715,7 @@ pub struct YugenFilter {
     /// 1: the record run would pay a bundle's payees from the coinbase, so from step 2 a bundle
     /// whose payee table names a script that is not a coinbase-eligible post-quantum script is
     /// left out, and from step 1 one that names a post-quantum script of a scheme that is not
-    /// active at that height.
+    /// active at that height, or not in use yet.
     pq_coinbase: Option<(Network, Height)>,
 }
 
@@ -781,14 +801,15 @@ impl YugenFilter {
                 // The PQ coinbase rule (template policy over a consensus rule): the record run
                 // pays the payees from the coinbase. From step 2 a coinbase pays value only to
                 // post-quantum scripts, and from step 1 to none of a scheme that is not active
-                // at the height. The run's pays are not known here, so a bundle with any such
-                // payee script is left out (ycashd `TestForBlock`, `TxRunScriptsAll`).
+                // at the height, or not in use yet. The run's pays are not known here, so a
+                // bundle with any such payee script is left out (ycashd `TestForBlock`,
+                // `TxRunScriptsAll`, `IsPQCoinbaseSchemeUnusable`).
                 if let Some((network, height)) = &self.pq_coinbase {
                     let step2 = network.pq_coinbase_step(*height) >= 2;
                     if decoded.tree.payees().iter().any(|script| {
                         let script = transparent::Script::new(script);
                         (step2 && !script.is_pq_coinbase_eligible(network, *height))
-                            || network.is_pq_coinbase_scheme_inactive(*height, &script)
+                            || network.is_pq_coinbase_scheme_unusable(*height, &script)
                     }) {
                         return None;
                     }
@@ -992,6 +1013,7 @@ impl TemplateFilter {
         };
         Self {
             height,
+            pq_features: Some((network.clone(), PqFeature::is_built)),
             vault,
             yed: hooks.yed_template_filter(height, parent).await,
             #[cfg(feature = "yugen")]
@@ -1026,6 +1048,7 @@ impl TemplateFilter {
     ) -> Self {
         Self {
             height,
+            pq_features: None,
             vault: match vault {
                 Some((state, rules)) => VaultFilter::Running {
                     state: Box::new(state),
@@ -1045,11 +1068,20 @@ impl TemplateFilter {
     pub fn unavailable(height: Height) -> Self {
         Self {
             height,
+            pq_features: None,
             vault: VaultFilter::Unavailable,
             yed: None,
             #[cfg(feature = "yugen")]
             yugen: None,
         }
+    }
+
+    /// This filter asking the first use of the post-quantum features on `network`, with `built`
+    /// in place of [`PqFeature::is_built`].
+    #[cfg(test)]
+    pub fn with_pq_features(mut self, network: &Network, built: fn(PqFeature) -> bool) -> Self {
+        self.pq_features = Some((network.clone(), built));
+        self
     }
 
     /// The running set state, `None` unless the vault half runs.
@@ -1065,6 +1097,24 @@ impl TemplateFilter {
     /// the vault commit (`src/miner.cpp:555-609`): keep `tx` and apply its effect, or skip it and
     /// change nothing.
     pub fn keep(&mut self, tx: &VerifiedUnminedTx) -> bool {
+        // ycash6 `src/miner.cpp`, `PQFeatureRelayRefusal`: a transaction the pool held from before
+        // a reorganisation is not mined below the first-use height.
+        if let Some((network, built)) = &self.pq_features {
+            if let Some(reason) = pq_feature_relay_refusal_if(
+                tx.transaction.transaction(),
+                &tx.spent_outputs,
+                network,
+                self.height,
+                *built,
+            ) {
+                tracing::debug!(
+                    txid = ?tx.transaction.id().mined_id(),
+                    reason,
+                    "template filter: skipping a candidate"
+                );
+                return false;
+            }
+        }
         #[cfg(feature = "yugen")]
         let yugen = match &self.yugen {
             Some(filter) => match filter.check(tx) {

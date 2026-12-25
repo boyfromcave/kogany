@@ -19,7 +19,7 @@
 //! number and the scheme registry answers (`kogany_vault::template::is_known_pq_scheme`, ycash6
 //! `pq::IsKnownScheme`), so a newly registered scheme qualifies with no change to this rule.
 //! Scheme 0x03 (Bonsai) is no registry scheme: it is a plain coin's only, and eligible from the
-//! network's Bonsai height ([`is_plain_scheme`], ycash6 `IsPQCoinbaseScript`).
+//! network's Bonsai height ([`is_plain_scheme_if`], ycash6 `IsPQCoinbaseScript`).
 //! Whether the scheme is *active* (FN-DSA-512 behind the Falcon height) is not asked by that
 //! predicate. A second one asks it, [`Network::is_pq_coinbase_scheme_inactive`]: from step 1 a
 //! coinbase output with a non-zero value may not pay a coinbase-eligible script whose scheme
@@ -176,6 +176,33 @@ impl Network {
     /// script (`zakura_consensus::transaction::check::pq_coinbase_outputs`).
     pub fn is_pq_coinbase_scheme_inactive(&self, height: Height, script: &Script) -> bool {
         self.is_pq_coinbase_scheme_inactive_if(height, script, PqFeature::is_built)
+    }
+
+    /// **Policy, never consensus**: should a template for the block at `next_height` not pay
+    /// `script` (ycash6 `IsPQCoinbaseSchemeUnusable`, `src/main.cpp`)? An inactive scheme
+    /// ([`Network::is_pq_coinbase_scheme_inactive`]), or, where Bonsai is built, a Bonsai
+    /// TX_PQPKH while Bonsai is not usable at `next_height`
+    /// ([`Network::is_pq_feature_usable`]): below its height the coin could not be spent, and
+    /// below the first-use height no spend of it is relayed.
+    pub fn is_pq_coinbase_scheme_unusable(&self, next_height: Height, script: &Script) -> bool {
+        self.is_pq_coinbase_scheme_unusable_if(next_height, script, PqFeature::is_built)
+    }
+
+    /// [`Network::is_pq_coinbase_scheme_unusable`] with `built` in place of
+    /// [`PqFeature::is_built`], for tests.
+    #[doc(hidden)]
+    pub fn is_pq_coinbase_scheme_unusable_if(
+        &self,
+        next_height: Height,
+        script: &Script,
+        built: fn(PqFeature) -> bool,
+    ) -> bool {
+        if self.is_pq_coinbase_scheme_inactive_if(next_height, script, built) {
+            return true;
+        }
+        built(PqFeature::Bonsai)
+            && eligible_scheme(script.as_raw_bytes(), |scheme| scheme == SCHEME_BONSAI).is_some()
+            && !self.is_pq_feature_usable_if(PqFeature::Bonsai, next_height, built)
     }
 
     /// [`Network::is_pq_coinbase_scheme_inactive`] with `built` in place of

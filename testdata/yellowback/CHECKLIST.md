@@ -467,3 +467,17 @@ rules, the transaction verifier's quick checks and the Yugen check, and the tran
 | `cases[].checks[].height`, `.valid`, `.validWithoutW` | `shared_vectors_2_replay_with_the_schedule` (with and without W; block, and mempool unless a coinbase); `shared_vectors_2_parse_and_rule` (the rule alone) |
 | `cases[].checks[].reason.kogany` | `shared_vectors_2_replay_with_the_schedule` (the first refusal: a `TransactionError` variant, a Yugen reject reason, or `parse:<SerializationError>`) |
 | `cases[].checks[].reason.ycashd` | not consumed (ycashd's reason, contract rule 7) |
+
+## The beta7 post-quantum feature vectors (IN-7a)
+
+Pinned with the hooks, before their rules exist here: no Rust test reads them yet, so every key is
+"not consumed" until the package named below adds its section and tests.
+
+| file | C++ tests (ycash6) | consumer |
+|---|---|---|
+| `pq_shared_vectors.json` | `src/test/pq_shared_tests.cpp` | SS-10 (shared signatures) |
+| `pq_multisig_static.json` | `src/test/pq_multisig_tests.cpp` | MS-9 (Falcon multisig) |
+| `pq_multisig_spends.json` | `src/test/pq_multisig_tests.cpp` | MS-9 |
+| `pq_bonsai_kat.json` | `src/test/pq_bonsai_tests.cpp` | BZ-5 (Bonsai) |
+| `pq_bonsai_vectors.json` | `src/test/pq_bonsai_tests.cpp` | BZ-5 |
+| `pq_combined_vectors.json` | `src/test/pq_combined_tests.cpp` | the last of SS-10, MS-9 and BZ-5 to merge |

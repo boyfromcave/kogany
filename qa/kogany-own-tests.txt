@@ -53,6 +53,7 @@ kogany ycash+yugen zakurad::components::mempool::storage::tests::zip401::sync_gu
 kogany ycash+yugen zakurad::components::mempool::storage::tests::zip401::sync_guard_zip401_never_evicts_an_ancestor
 kogany ycash+yugen zakurad::components::mempool::storage::tests::zip401::ycash_zip401_admits_newcomer_and_evicts_one_at_random
 kogany ycash+yugen zakurad::components::mempool::storage::tests::zip401::ycash_zip401_keeps_the_newcomers_ancestors
+kogany ycash+yugen zakurad::components::mempool::storage::ycash_policy::pq_feature_tests::the_insert_check_refuses_a_feature_until_tip_plus_one_is_the_first_use_height
 kogany yugen zakurad::components::mempool::storage::yugen_pool::tests::a_bundle_supersedes_the_leaves_it_carries
 kogany yugen zakurad::components::mempool::storage::yugen_pool::tests::a_deposit_coin_spent_by_a_plain_pooled_transaction_is_a_conflict
 kogany yugen zakurad::components::mempool::storage::yugen_pool::tests::a_second_spend_of_a_pooled_nullifier_is_refused
@@ -248,6 +249,7 @@ zakura-chain ycash+yugen zakura_chain::transaction::unmined::zip317::tests::zip3
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_round_trips
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_shared_vectors
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::ycash_transparent_prefixes_parse
+zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_bonsai_script_is_unusable_until_the_first_use_height
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_newly_registered_scheme_qualifies_without_a_rule_change
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_wrong_length_is_not_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::an_unregistered_scheme_is_not_eligible
@@ -312,6 +314,15 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::sapling_no_de
 zakura-consensus yugen zakura_consensus::transaction::check::sapling_no_deposit_tests::the_network_form_is_keyed_on_the_height_alone
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::sapling_no_deposit_tests::the_score_is_zero_in_the_mempool_and_100_in_a_block
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::sapling_no_deposit_tests::the_sign_boundary_is_the_serialized_field
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::a_feature_waits_for_the_first_use_height
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::a_shared_spend_waits_for_the_first_use_height
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::bonsai_is_an_op_checkpqsig_not_after_op_1_or_op_2
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::every_script_an_input_runs_is_read
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::nothing_is_refused_while_no_feature_is_built
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_reasons_are_asked_in_ycashds_order
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_standardness_precheck_asks_the_first_use_before_the_inputs
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_verifiers_error_carries_the_reason_and_no_score
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::without_a_first_use_height_a_feature_waits_for_its_own
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::act_op_return_size
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::mempool_set_state_failure_classification
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::mempool_set_state_previous_branch
@@ -478,6 +489,7 @@ zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::ycash_getblock_v1_bl
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::ycash_long_poll_before_step2_keeps_serving_a_legacy_miner
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::ycash_protocol_version_and_standard_fee
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_block_over_the_size_or_sigop_limit_is_refused
+zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_bonsai_payout_and_run_wait_for_the_first_use_height
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_legacy_record_run_is_refused_from_step2
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_pq_coinbase_at_step2_is_valid_and_carries_no_fund_output
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_pq_payout_is_payable_from_pqready
@@ -505,6 +517,7 @@ zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::te
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::a_pq_coinbase_writes_the_miner_data
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::a_pq_miner_address_of_an_inactive_scheme_is_refused
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::a_pq_miner_mines_from_pqready
+zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::a_template_skips_a_post_quantum_feature_below_its_first_use_height
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::build_tag_follows_build_tag_script
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::coinbase_flags_of_skips_two_operations
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::ycash::tests::coinbase_pays_the_configured_fund_share_after_the_mandate
@@ -573,6 +586,7 @@ zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_inputs::tests::other_sc
 zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_inputs::tests::parent_reads_are_bounded_and_leave_room_for_other_callers
 zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_inputs::tests::post_quantum_inputs_are_named_in_the_d9_form
 zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_reject::tests::a_block_on_an_invalidated_parent_is_bad_prevblk
+zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_reject::tests::a_post_quantum_feature_before_its_first_use_is_reject_nonstandard
 zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_reject::tests::already_queued_is_waited_for
 zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_reject::tests::block_reasons_are_bip22_strings
 zakura-rpc ycash+yugen zakura_rpc::methods::types::ycash_reject::tests::contextual_header_reasons_are_ycashds
