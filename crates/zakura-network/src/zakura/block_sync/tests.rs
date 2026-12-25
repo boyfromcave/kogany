@@ -13808,6 +13808,7 @@ async fn stale_needed_block_completion_cannot_clear_a_newer_query() {
     let BlockSyncAction::QueryNeededBlocks {
         query_id: second_query_id,
         scope: second_scope,
+        best_header_tip: block::Height(11),
         ..
     } = next_action(&mut actions).await
     else {
@@ -13891,7 +13892,6 @@ async fn failed_needed_block_query_retries_without_losing_newer_query_ownership(
     let BlockSyncAction::QueryNeededBlocks {
         query_id: second_query_id,
         scope: second_scope,
-        best_header_tip: block::Height(11),
         ..
     } = next_action(&mut actions).await
     else {
