@@ -1016,7 +1016,7 @@ pub fn vault_template_fails_on_set_state(
 /// of `script`? An unparsable rest counts if it holds the byte of `OP_CHECKPQSIG` or
 /// `OP_CHECKPQMULTISIG`. Also returns the data of the script's last opcode (empty for a
 /// non-push or an unparsable script), where a P2SH spend has its redeem script.
-fn any_opcode<'a>(script: &'a [u8], hit: impl Fn(u8, Option<u8>) -> bool) -> (bool, &'a [u8]) {
+fn any_opcode(script: &[u8], hit: impl Fn(u8, Option<u8>) -> bool) -> (bool, &[u8]) {
     let (mut pos, mut prev, mut last) = (0, None, &script[..0]);
     while pos < script.len() {
         let Some((op, data, next)) = get_op(script, pos) else {
