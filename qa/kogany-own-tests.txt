@@ -297,6 +297,7 @@ zakura-consensus yugen zakura_consensus::block::yugen::tests::leaf_proofs_are_ve
 zakura-consensus yugen zakura_consensus::block::yugen::tests::w3_bounds_the_block_with_its_sidecar_from_yugen_on
 zakura-consensus ycash+yugen zakura_consensus::checkpoint::tests::sync_guard_the_checkpoint_verifier_knows_the_equihash_parameters_of_a_height
 zakura-consensus ycash+yugen zakura_consensus::router::tests::sync_guard_a_pre_canopy_block_is_never_verified_semantically
+zakura-consensus ycash+yugen zakura_consensus::script::tests::a_panic_in_a_script_check_ends_the_process
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::a_shielded_coinbase_output_is_refused_from_step2
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::a_value_output_to_an_inactive_scheme_is_refused_from_step1
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_tests::a_value_output_to_another_script_is_refused_from_step2

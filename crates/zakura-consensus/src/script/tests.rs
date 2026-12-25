@@ -156,3 +156,55 @@ async fn cancelled_script_caller_keeps_block_charge_until_worker_finishes() {
         "settlement must follow actual payload release"
     );
 }
+
+/// A panic in a script check ends the process: the Rayon pool that runs the check has no panic
+/// handler, and nothing on the way catches the panic. The post-quantum verifiers rely on it
+/// (`kogany-pq`, `bonsai::verify_with_context`): a caught panic would be the verdict "invalid".
+///
+/// The check panics in a child process, this test run again with `CHILD` set.
+#[test]
+fn a_panic_in_a_script_check_ends_the_process() {
+    const CHILD: &str = "KOGANY_A_SCRIPT_CHECK_PANICS";
+    const SURVIVED: &str = "the process outlived the panic";
+
+    if std::env::var_os(CHILD).is_some() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a current-thread runtime needs no resources");
+        let result = runtime.block_on(async {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                crate::primitives::spawn_fifo_and_convert(|| -> Result<(), std::io::Error> {
+                    panic!("a script check panics")
+                }),
+            )
+            .await
+        });
+        println!("{SURVIVED}: {result:?}");
+        std::process::exit(0);
+    }
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "script::tests::a_panic_in_a_script_check_ends_the_process",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr),
+    );
+    assert!(stderr.contains("a script check panics"), "{stderr}");
+    assert!(!stdout.contains(SURVIVED), "{stdout}");
+    assert!(!child.status.success(), "{:?}", child.status);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        // 6 is SIGABRT.
+        assert_eq!(child.status.signal(), Some(6), "{:?}", child.status);
+    }
+}
