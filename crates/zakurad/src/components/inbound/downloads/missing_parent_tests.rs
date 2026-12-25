@@ -520,6 +520,50 @@ async fn kogany_a_deferred_block_is_not_admitted_to_a_full_queue() {
     assert_eq!(deferred, 0);
 }
 
+/// kogany: a deferred block that another peer's announcement already started is dropped when its
+/// own peer's slot frees. Starting it twice would panic under the admission lock.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_deferred_block_already_downloading_is_not_started_again() {
+    let [first, second] = [block_1(), block_2()];
+    let mut harness = Harness::new([first.clone(), second.clone()]);
+    harness.slow_verifier();
+
+    assert_eq!(
+        harness
+            .downloads
+            .download_and_verify(first.hash(), Some(legacy(1))),
+        DownloadAction::AddedToQueue
+    );
+    assert_eq!(
+        harness.next_request().await,
+        request_from(first.hash(), legacy(1))
+    );
+    // The second block is still being verified when the first one finishes.
+    tokio::time::sleep(VERIFY_TIME / 2).await;
+    for (source, action) in [
+        (legacy(1), DownloadAction::Deferred),
+        (legacy(2), DownloadAction::AddedToQueue),
+    ] {
+        assert_eq!(
+            harness
+                .downloads
+                .download_and_verify(second.hash(), Some(source)),
+            action
+        );
+    }
+
+    assert_eq!(harness.next_commit().await, first.hash());
+    assert_eq!(harness.next_commit().await, second.hash());
+    assert_eq!(
+        harness.drain_requests().await,
+        [request_from(second.hash(), legacy(2))],
+        "the second block is requested once"
+    );
+    let admission = harness.downloads.spawner.admission();
+    assert!(admission.deferred.is_empty());
+    assert_eq!(admission.queue_len(), 0);
+}
+
 /// kogany: a peer that sends a poisoned body loses its deferred block, and the poisoned block's
 /// re-request takes the freed slot. This needs no Zcash-only vectors, so it also runs on Ycash.
 #[tokio::test(start_paused = true)]
