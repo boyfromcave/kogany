@@ -42,6 +42,12 @@ pub fn verify(pk: &[u8], msg: &[u8; MSG_SIZE], sig: &[u8]) -> bool {
 /// A panic of the library is not caught. ycash6 catches one (`src/rust/src/bonsai.rs`, `guard`)
 /// only in builds that unwind; its release build aborts. A caught panic would here be the
 /// verdict "invalid", which no ycash6 node gives.
+///
+/// The node keeps that only while nothing above catches the panic either. Block validation
+/// runs a script check in the Rayon pool (`zakura-consensus`, `primitives::spawn_fifo`); the
+/// pool has no panic handler (`zakurad`, `application.rs`), so Rayon aborts the process, in
+/// every profile. A panic handler on that pool, or a `catch_unwind` around the check, would
+/// make the panic a refused spend.
 pub fn verify_with_context(pk: &[u8], msg: &[u8], context: &[u8], sig: &[u8]) -> bool {
     if pk.len() != PUBKEY_SIZE || sig.len() != SIG_SIZE {
         return false;
