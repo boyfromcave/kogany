@@ -1,5 +1,5 @@
 # Byte-identical copies of the C++ lines' cross-line vector files (plan §4.2 rule 4 (i)).
-# Source: boyfromcave/ycash6 @ 5a6d771fdc (ycash6 upgrade/pqready with the parameters of the post-quantum features and rpcversion 15). Never edit; a change is a PIN bump.
+# Source: boyfromcave/ycash6 @ 0a72f53021 (ycash6 upgrade/pqready with the hooks of the post-quantum features and their vector files). Never edit; a change is a PIN bump.
 # sha256  kogany-path  ycash6-path
 2f7a3ab2fc909bca4772957f15696e8ed5f6feec6914f957e016adf5d0fd7dc8  testdata/yellowback/vault_vectors.json  src/test/data/vault_vectors.json
 1a146175d7815b825a3c961bb41d85a5a3b59ae7f62b468a8550ec5bd1f23be5  testdata/yellowback/pq_vectors.json  src/test/data/pq_vectors.json
@@ -14,3 +14,9 @@ dbbd1da05d995d659e1e9f8a671197e141c272998722d6cca85cdbdb52b61797  testdata/yello
 2e5acbacfde9e00e86e2b7891975a1a17593cdfbf49eb7795822a674eee5d1cb  testdata/yellowback/yellowback_tag_vectors.json  src/test/data/yellowback_tag_vectors.json
 e8d4280a2f0ed6d8b6d76dfed3f37e27777d9950db3ef363a8753f73b81588ba  testdata/yellowback/sapling_no_deposit_vectors.json  src/test/data/sapling_no_deposit_vectors.json
 6bb4d5f143d6c388bf93a2dfb480f9db8fbab672fcd5f52ca93dc17f1cded7ce  testdata/yellowback/sapling_no_deposit_vectors_2.json  src/test/data/sapling_no_deposit_vectors_2.json
+5dad808fcbd9ca1f25796e19097886677452d152b68c5a7ac1bc2c48aa1ad874  testdata/yellowback/pq_shared_vectors.json  src/test/data/pq_shared_vectors.json
+d027bf3c0f30b51b6911ba32a015c3419e153c2e0157e626e580c9cb59b211d7  testdata/yellowback/pq_multisig_static.json  src/test/data/pq_multisig_static.json
+e6e8ed1b8019c0cc0e19c0cfbe73e9d4fb85d69c8828d441df28f1cb0c1d2594  testdata/yellowback/pq_multisig_spends.json  src/test/data/pq_multisig_spends.json
+fa06fb28292d49c3011a534a690dcce866311c1bcc60281a1870cebc550a0dbb  testdata/yellowback/pq_bonsai_kat.json  src/test/data/pq_bonsai_kat.json
+3559a45209da5d471b9454fb88238586d35e7a2e8bfe4319ac4b301377b71a75  testdata/yellowback/pq_bonsai_vectors.json  src/test/data/pq_bonsai_vectors.json
+966c326a061d26d23bf250b5017ff3a8cbcc672462eba27ec49eb9ea5c8b2bcd  testdata/yellowback/pq_combined_vectors.json  src/test/data/pq_combined_vectors.json
