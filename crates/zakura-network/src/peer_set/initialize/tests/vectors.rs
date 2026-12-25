@@ -23,22 +23,29 @@ use std::{
 };
 
 use chrono::Utc;
-use futures::{channel::mpsc, future, FutureExt, StreamExt};
+use futures::{channel::mpsc, future, FutureExt, SinkExt, StreamExt};
 use indexmap::IndexSet;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpSocket, TcpStream},
     task::{JoinError, JoinHandle},
 };
+use tokio_util::codec::Framed;
 use tower::{service_fn, Layer, Service, ServiceExt};
 
-use zakura_chain::{block, chain_tip::NoChainTip, parameters::Network, serialization::DateTime32};
+use zakura_chain::{
+    block,
+    chain_tip::NoChainTip,
+    parameters::Network,
+    serialization::DateTime32,
+    transaction::{self, UnminedTxId},
+};
 
 #[cfg(not(feature = "ycash"))]
 use crate::zakura::{ZakuraPeerId, DEFAULT_ZAKURA_BOOTSTRAP_PEERS};
 use crate::{
     address_book_updater::AddressBookUpdater,
-    config::CacheDir,
+    config::{CacheDir, P2pStack},
     constants, init,
     meta_addr::{MetaAddr, PeerAddrState},
     peer::{self, ClientTestHarness, ConnectedAddr, HandshakeRequest, OutboundConnectorRequest},
@@ -53,11 +60,16 @@ use crate::{
             ReplenishmentBudget, OUTBOUND_PEER_REPLENISHMENT_TARGET_DENOMINATOR,
             OUTBOUND_PEER_REPLENISHMENT_TARGET_NUMERATOR,
         },
+        inventory_registry::MAX_INV_PER_MAP,
         set::MorePeers,
         ActiveConnectionCounter, CandidateSet, ConnectionTracker,
     },
-    protocol::{external::types::Version, types::PeerServices},
-    AddressBook, BannedIps, BoxError, Config, ConnectedPeer, PeerSocketAddr, Request, Response,
+    protocol::{
+        external::{types::Version, Codec, Message},
+        types::{Nonce, PeerServices},
+    },
+    AddressBook, BannedIps, BoxError, Config, ConnectedPeer, PeerSocketAddr, PeerSource, Request,
+    Response, VersionMessage,
 };
 
 use Network::*;
@@ -4110,6 +4122,178 @@ async fn add_initial_peers_deadlock() {
     tokio::time::timeout(TIME_LIMIT, init_future)
         .await
         .expect("should not timeout");
+}
+
+/// A remote legacy peer on a real TCP connection that `init` dialed.
+struct WirePeer {
+    addr: PeerSocketAddr,
+    /// Writes messages to the node.
+    sender: tokio::sync::mpsc::UnboundedSender<Message>,
+    /// The `getaddr` and `getdata` messages the node wrote.
+    requests: tokio::sync::mpsc::UnboundedReceiver<Message>,
+}
+
+impl WirePeer {
+    /// Accepts one connection on `listener`, completes the handshake, and answers `ping` and
+    /// `getaddr`.
+    fn spawn(listener: TcpListener, network: Network) -> Self {
+        let addr = listener
+            .local_addr()
+            .expect("the listener has an address")
+            .into();
+        let (sender, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
+        let (requests_tx, requests) = tokio::sync::mpsc::unbounded_channel();
+
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("the node dials this peer");
+            let mut stream = Framed::new(stream, Codec::builder().for_network(&network).finish());
+
+            loop {
+                let received = tokio::select! {
+                    Some(message) = outgoing.recv() => {
+                        stream.send(message).await.expect("the node is connected");
+                        continue;
+                    }
+                    received = stream.next() => received,
+                };
+                let Some(Ok(message)) = received else { return };
+
+                let replies = match &message {
+                    Message::Version(version) => {
+                        let version = VersionMessage {
+                            nonce: Nonce::default(),
+                            ..version.clone()
+                        };
+                        vec![Message::Version(version), Message::Verack]
+                    }
+                    Message::Ping(nonce) => vec![Message::Pong(*nonce)],
+                    Message::GetAddr => vec![Message::Addr(Vec::new())],
+                    _ => Vec::new(),
+                };
+                for reply in replies {
+                    stream.send(reply).await.expect("the node is connected");
+                }
+                if message == Message::Verack {
+                    stream.codec_mut().reconfigure_full_body_len();
+                }
+                if matches!(message, Message::GetAddr | Message::GetData(_)) {
+                    let _ = requests_tx.send(message);
+                }
+            }
+        });
+
+        Self {
+            addr,
+            sender,
+            requests,
+        }
+    }
+
+    fn send(&self, message: Message) {
+        self.sender.send(message).expect("the peer task is running");
+    }
+}
+
+/// kogany: `init` passes the announcements that peers send to the transaction retries, so a
+/// second announcer is asked after the first one misses.
+///
+/// The second peer's `inv` lists the transaction after [`MAX_INV_PER_MAP`] others. The inventory
+/// registry drops it there, so only the hook on the inbound service can name the second peer.
+#[tokio::test]
+async fn kogany_init_observes_transaction_announcers() {
+    const WAIT: Duration = Duration::from_secs(10);
+
+    let _init_guard = zakura_test::init();
+
+    // This test requires an IPv4 network stack. Localhost should be enough.
+    if zakura_test::net::zebra_skip_network_tests() {
+        return;
+    }
+
+    let mut peers = Vec::new();
+    for _ in 0..2 {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a localhost listener binds");
+        peers.push(WirePeer::spawn(listener, Mainnet));
+    }
+    let [mut first, mut second] = <[_; 2]>::try_from(peers).ok().expect("there are two peers");
+
+    let config = Config {
+        initial_mainnet_peers: [&first, &second]
+            .map(|peer| peer.addr.remove_socket_addr_privacy().to_string())
+            .into_iter()
+            .collect(),
+        peerset_initial_target_size: 2,
+        max_connections_per_ip: 2,
+        network: Mainnet,
+        listen_addr: "127.0.0.1:0".parse().expect("valid test bind address"),
+        cache_dir: CacheDir::disabled(),
+        ..Config::for_test(P2pStack::Legacy)
+    };
+
+    let (adverts_tx, mut adverts) = tokio::sync::mpsc::unbounded_channel();
+    let inbound_service = service_fn(move |request| {
+        if let Request::AdvertiseTransactionIds(ids, source) = request {
+            let _ = adverts_tx.send((ids, source));
+        }
+        async { Ok(Response::Nil) }
+    });
+    let (peer_set, _address_book, _misbehavior) = init(
+        config,
+        tower::util::BoxCloneSyncService::new(inbound_service),
+        NoChainTip,
+        "Test user agent".to_string(),
+        PeerServices::NODE_NETWORK,
+    )
+    .await;
+
+    // The initial `getaddr` goes out once both startup dials are in the peer set.
+    let getaddr = tokio::time::timeout(WAIT, async {
+        tokio::select! {
+            request = first.requests.recv() => request,
+            request = second.requests.recv() => request,
+        }
+    })
+    .await
+    .expect("the node connects to both peers");
+    assert_eq!(getaddr, Some(Message::GetAddr));
+
+    let wanted = UnminedTxId::Legacy(transaction::Hash([0xff; 32]));
+    let _response = tokio::spawn(peer_set.oneshot(Request::TransactionsByIdFrom {
+        ids: [wanted].into(),
+        source: PeerSource::LegacySocket(first.addr),
+    }));
+    let getdata = Some(Message::GetData(vec![wanted.into()]));
+    assert_eq!(
+        tokio::time::timeout(WAIT, first.requests.recv())
+            .await
+            .expect("the named announcer is asked first"),
+        getdata
+    );
+
+    let others = (0..MAX_INV_PER_MAP).map(|index| {
+        let mut hash = [0; 32];
+        hash[..8].copy_from_slice(&index.to_le_bytes());
+        UnminedTxId::Legacy(transaction::Hash(hash))
+    });
+    second.send(Message::Inv(
+        others.chain([wanted]).map(Into::into).collect(),
+    ));
+    let (ids, source) = tokio::time::timeout(WAIT, adverts.recv())
+        .await
+        .expect("the announcement reaches the inbound service")
+        .expect("the inbound service is running");
+    assert!(ids.contains(&wanted));
+    assert_eq!(source, Some(PeerSource::LegacySocket(second.addr)));
+
+    first.send(Message::NotFound(vec![wanted.into()]));
+    assert_eq!(
+        tokio::time::timeout(WAIT, second.requests.recv())
+            .await
+            .expect("the second announcer is asked after the first one misses"),
+        getdata
+    );
 }
 
 /// Open a local listener on `listen_addr` for `network`.

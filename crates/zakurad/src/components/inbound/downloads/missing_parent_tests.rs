@@ -20,6 +20,7 @@ use zakura_chain::{block::Block, serialization::ZcashDeserializeInto};
 use zakura_network::InventoryResponse::Available;
 
 use super::*;
+use crate::components::auth_download_height::poison_coinbase_height;
 
 type TestNetwork = BoxCloneService<zn::Request, zn::Response, BoxError>;
 type TestVerifier = BoxCloneService<zakura_consensus::Request, block::Hash, BoxError>;
@@ -29,6 +30,9 @@ type TestState = BoxCloneService<zs::Request, zs::Response, BoxError>;
 ///
 /// Time is paused in these tests, so this only bounds a hang.
 const EXPECTED_WAIT: Duration = Duration::from_secs(5);
+
+/// How long [`Harness::slow_verifier`] takes for each block.
+const VERIFY_TIME: Duration = Duration::from_secs(2);
 
 /// How long the harness waits to show that something does not happen.
 ///
@@ -311,6 +315,18 @@ impl Harness {
         requests
     }
 
+    /// Makes the verifier take [`VERIFY_TIME`] for each block.
+    fn slow_verifier(&mut self) {
+        let verifier = self.downloads.spawner.verifier.clone();
+        self.downloads.spawner.verifier = BoxCloneService::new(service_fn(move |request| {
+            let verifier = verifier.clone();
+            async move {
+                tokio::time::sleep(VERIFY_TIME).await;
+                verifier.oneshot(request).await
+            }
+        }));
+    }
+
     fn parent_recoveries(&self) -> usize {
         self.downloads.spawner.admission().parent_recoveries.len()
     }
@@ -413,6 +429,174 @@ async fn child_before_slow_parent_attaches_to_the_parent_download() {
 
     assert_eq!(harness.next_commit().await, parent.hash());
     assert_eq!(harness.next_commit().await, child.hash());
+}
+
+/// kogany (ZS-9): a peer announces a second block while its first is still being verified. Both
+/// commit from its two announcements; no syncer runs here.
+#[tokio::test(start_paused = true)]
+async fn kogany_two_blocks_announced_by_one_peer_are_both_fetched() {
+    let [first, second] = [block_1(), block_2()];
+    let mut harness = Harness::new([first.clone(), second.clone()]);
+    harness.slow_verifier();
+
+    harness
+        .downloads
+        .download_and_verify(first.hash(), Some(legacy(1)));
+    assert_eq!(
+        harness.next_request().await,
+        request_from(first.hash(), legacy(1))
+    );
+    tokio::time::sleep(VERIFY_TIME / 2).await;
+    harness
+        .downloads
+        .download_and_verify(second.hash(), Some(legacy(1)));
+
+    assert_eq!(
+        harness.drain_requests().await,
+        [request_from(second.hash(), legacy(1))],
+        "the second block is requested from its announcer once the first is verified"
+    );
+    assert_eq!(harness.next_commit().await, first.hash());
+    assert_eq!(harness.next_commit().await, second.hash());
+}
+
+/// kogany (ZS-9): of the blocks a busy peer announces, only the newest waits for its slot.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_busy_peers_newest_announcement_replaces_the_one_before() {
+    let [first, newest] = [block_1(), block_2()];
+    let mut harness = Harness::new([first.clone(), newest.clone()]);
+    harness.slow_verifier();
+
+    for hash in [first.hash(), unavailable(9), newest.hash()] {
+        harness.downloads.download_and_verify(hash, Some(legacy(1)));
+    }
+
+    assert_eq!(
+        harness.drain_requests().await,
+        [
+            request_from(first.hash(), legacy(1)),
+            request_from(newest.hash(), legacy(1)),
+        ]
+    );
+    let admission = harness.downloads.spawner.admission();
+    assert!(admission.deferred.is_empty());
+    assert_eq!(admission.queue_len(), 0);
+}
+
+/// kogany: a deferred announcement is dropped when the inbound queue is full.
+///
+/// A finished download frees a queue slot before its peer's deferred block is admitted, so this
+/// asks for the admission directly.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_deferred_block_is_not_admitted_to_a_full_queue() {
+    let mut harness = Harness::new([]);
+    let limit = harness.downloads.spawner.full_verify_concurrency_limit;
+    for octet in 1..=u8::try_from(limit).expect("the test queue is small") {
+        assert_eq!(
+            harness
+                .downloads
+                .download_and_verify(unavailable(octet), Some(legacy(octet))),
+            DownloadAction::AddedToQueue
+        );
+    }
+
+    let spawner = &harness.downloads.spawner;
+    let mut admission = spawner.admission();
+    let source = legacy(0xff);
+    admission.deferred.insert(
+        source.clone().into(),
+        (unavailable(0xff), Some(source.clone())),
+    );
+    let admitted = spawner
+        .admit_deferred(&mut admission, source.into())
+        .is_some();
+    let queue_len = admission.queue_len();
+    let deferred = admission.deferred.len();
+    // A failed assertion must not poison the lock that dropping the downloads takes.
+    drop(admission);
+
+    assert!(!admitted, "the full queue refuses the deferred block");
+    assert_eq!(queue_len, limit);
+    assert_eq!(deferred, 0);
+}
+
+/// kogany: a deferred block that another peer's announcement already started is dropped when its
+/// own peer's slot frees. Starting it twice would panic under the admission lock.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_deferred_block_already_downloading_is_not_started_again() {
+    let [first, second] = [block_1(), block_2()];
+    let mut harness = Harness::new([first.clone(), second.clone()]);
+    harness.slow_verifier();
+
+    assert_eq!(
+        harness
+            .downloads
+            .download_and_verify(first.hash(), Some(legacy(1))),
+        DownloadAction::AddedToQueue
+    );
+    assert_eq!(
+        harness.next_request().await,
+        request_from(first.hash(), legacy(1))
+    );
+    // The second block is still being verified when the first one finishes.
+    tokio::time::sleep(VERIFY_TIME / 2).await;
+    for (source, action) in [
+        (legacy(1), DownloadAction::Deferred),
+        (legacy(2), DownloadAction::AddedToQueue),
+    ] {
+        assert_eq!(
+            harness
+                .downloads
+                .download_and_verify(second.hash(), Some(source)),
+            action
+        );
+    }
+
+    assert_eq!(harness.next_commit().await, first.hash());
+    assert_eq!(harness.next_commit().await, second.hash());
+    assert_eq!(
+        harness.drain_requests().await,
+        [request_from(second.hash(), legacy(2))],
+        "the second block is requested once"
+    );
+    let admission = harness.downloads.spawner.admission();
+    assert!(admission.deferred.is_empty());
+    assert_eq!(admission.queue_len(), 0);
+}
+
+/// kogany: a peer that sends a poisoned body loses its deferred block, and the poisoned block's
+/// re-request takes the freed slot. This needs no Zcash-only vectors, so it also runs on Ycash.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_poisoned_block_drops_its_peers_deferred_block() {
+    let poisoned = poison_coinbase_height(&block_1(), block::Height(5));
+    assert_eq!(poisoned.hash(), block_1().hash());
+    let mut harness = Harness::new([poisoned.clone()]);
+    harness.downloads.spawner.full_verify_concurrency_limit = 2;
+
+    for (hash, source, action) in [
+        (poisoned.hash(), legacy(1), DownloadAction::AddedToQueue),
+        (unavailable(2), legacy(1), DownloadAction::Deferred),
+        (unavailable(3), legacy(2), DownloadAction::AddedToQueue),
+    ] {
+        assert_eq!(
+            harness.downloads.download_and_verify(hash, Some(source)),
+            action
+        );
+    }
+
+    let (error, _) = harness
+        .downloads
+        .next()
+        .await
+        .expect("the poisoned download finishes")
+        .expect_err("a poisoned tip child is rejected");
+    assert!(error.is::<GossipedTipChildHeightMismatch>(), "{error}");
+    assert!(harness.downloads.spawner.admission().deferred.is_empty());
+    assert_eq!(
+        harness.downloads.retry_poisoned(poisoned.hash()),
+        Some(DownloadAction::AddedToQueue),
+        "the re-request takes the slot the poisoned download freed"
+    );
 }
 
 /// Two children of the same missing parent share one parent download.
