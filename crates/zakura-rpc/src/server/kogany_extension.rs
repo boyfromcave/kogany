@@ -176,8 +176,12 @@ impl RpcExtension {
                         "RPC extension method {name:?} is already registered"
                     )));
                 }
-                if surface != RpcSurface::Restricted || *access == ExtensionAccess::Unauthenticated
-                {
+                let exposed = match surface {
+                    RpcSurface::Restricted => *access == ExtensionAccess::Unauthenticated,
+                    RpcSurface::WithAdmin => *access != ExtensionAccess::Test,
+                    RpcSurface::Full => true,
+                };
+                if exposed {
                     enabled.push(*name);
                 }
             }
@@ -248,7 +252,11 @@ impl RpcServer {
         // Keep in step with `RpcServer::start` (server.rs).
         conf.validate().map_err(std::io::Error::other)?;
 
-        let surface = super::primary_rpc_surface(rpc.network(), conf.enable_cookie_auth);
+        let surface = super::primary_rpc_surface(
+            rpc.network(),
+            conf.enable_cookie_auth,
+            conf.allow_unauthenticated_admin,
+        );
 
         Self::start_inner(rpc, conf, surface, OPENED_RPC_ENDPOINT_MSG, extension).await
     }
@@ -334,6 +342,25 @@ mod tests {
             _max_response_size: usize,
         ) -> Option<Pin<Box<dyn Future<Output = MethodResponse> + Send + 'a>>> {
             None
+        }
+    }
+
+    /// The admin surface answers the operator's methods, never the test methods.
+    #[test]
+    fn sync_guard_the_admin_surface_has_no_test_methods() {
+        let extension = RpcExtension::new(
+            Two,
+            &[
+                ("kogany_a", ExtensionAccess::Admin),
+                ("kogany_b", ExtensionAccess::Test),
+            ],
+        );
+        for (surface, methods) in [
+            (RpcSurface::Restricted, &[][..]),
+            (RpcSurface::WithAdmin, &["kogany_a"]),
+            (RpcSurface::Full, &["kogany_a", "kogany_b"]),
+        ] {
+            assert_eq!(extension.enabled_methods(&[], surface).unwrap(), methods);
         }
     }
 

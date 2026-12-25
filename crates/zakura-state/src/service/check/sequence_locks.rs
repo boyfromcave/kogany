@@ -126,7 +126,7 @@ pub fn block_sequence_locks_are_satisfied(
     if !network.is_vault_active(height) {
         return Ok(());
     }
-    for transaction in &semantically_verified.block.transactions {
+    for transaction in semantically_verified.block.view().transactions() {
         transparent_sequence_locks(network, transaction, height, |outpoint| {
             spent_utxos.get(outpoint).map(|utxo| utxo.utxo.height)
         })?;

@@ -564,7 +564,7 @@ pub fn build_coinbase(
         output_description_v4(&bundle)?.as_slice(),
     )
     .map_err(|error| format!("Sapling output: {error}"))?
-    .into_output();
+    .0;
     let value_balance = Amount::<NegativeAllowed>::try_from(-i64::from(amounts.amount))
         .map_err(|error| error.to_string())?;
     let shielded_data = |binding_sig| sapling::ShieldedData {

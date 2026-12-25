@@ -8,7 +8,6 @@ mod auth_digest;
 mod hash;
 mod joinsplit;
 mod lock_time;
-mod memo;
 mod serialize;
 mod sighash;
 mod txid;
@@ -24,9 +23,8 @@ mod tests;
 
 pub use auth_digest::AuthDigest;
 pub use hash::{Hash, WtxId};
-pub use joinsplit::JoinSplitData;
+pub use joinsplit::{JoinSplitData, JoinSplitPubKey, JoinSplitSig};
 pub use lock_time::LockTime;
-pub use memo::Memo;
 use redjubjub::{Binding, Signature};
 pub use sapling::FieldNotPresent;
 pub use serialize::{
@@ -52,7 +50,7 @@ use crate::{
         ConsensusBranchId, Network, NetworkUpgrade, OVERWINTER_VERSION_GROUP_ID,
         SAPLING_VERSION_GROUP_ID, TX_V5_VERSION_GROUP_ID,
     },
-    primitives::{ed25519, Bctv14Proof, Groth16Proof},
+    primitives::{Bctv14Proof, Groth16Proof},
     sapling,
     serialization::ZcashSerialize,
     sprout,
@@ -181,6 +179,22 @@ pub enum Transaction {
         /// The Ironwood data for this transaction, if any.
         ironwood_shielded_data: Option<ironwood::ShieldedData>,
     },
+}
+
+impl AsRef<Transaction> for Transaction {
+    fn as_ref(&self) -> &Transaction {
+        self
+    }
+}
+
+impl Transaction {
+    /// Returns the bytes this transaction's inline value and heap allocations occupy.
+    ///
+    /// This is deterministic accounting, not an exact process RSS measurement.
+    pub fn retained_memory_size_bytes(&self) -> u64 {
+        crate::memory::inline_size_bytes::<Self>()
+            .saturating_add(AttributedMemorySize::attributed_memory_size_bytes(self))
+    }
 }
 
 impl AttributedMemorySize for Transaction {
@@ -374,6 +388,14 @@ impl ShieldedActionCounts {
 }
 
 impl Transaction {
+    /// Measure this decoded transaction's inline value and nested allocations.
+    ///
+    /// This is deterministic attribution, not exact process memory. It excludes
+    /// allocator overhead and `Arc` control blocks.
+    pub fn decoded_memory_size_bytes(&self) -> u64 {
+        inline_size_bytes::<Self>().saturating_add(self.attributed_memory_size_bytes())
+    }
+
     // identifiers and hashes
 
     /// Compute the hash (mined transaction ID) of this transaction.
@@ -507,11 +529,6 @@ impl Transaction {
     /// Does this transaction have transparent outputs?
     pub fn has_transparent_outputs(&self) -> bool {
         !self.outputs().is_empty()
-    }
-
-    /// Does this transaction have transparent inputs or outputs?
-    pub fn has_transparent_inputs_or_outputs(&self) -> bool {
-        self.has_transparent_inputs() || self.has_transparent_outputs()
     }
 
     /// Does this transaction have transparent or shielded inputs?
@@ -960,7 +977,8 @@ impl Transaction {
 
     /// Access the JoinSplit public validating key in this transaction,
     /// regardless of version, if any.
-    pub fn sprout_joinsplit_pub_key(&self) -> Option<ed25519::VerificationKeyBytes> {
+    #[cfg(any(test, feature = "proptest-impl"))]
+    pub fn sprout_joinsplit_pub_key(&self) -> Option<JoinSplitPubKey> {
         match self {
             // JoinSplits with Bctv14 Proofs
             Transaction::V2 {
@@ -1743,7 +1761,7 @@ impl Transaction {
     ///
     /// ## Note
     /// JoinSplits are deprecated in favor of Sapling and Orchard
-    pub fn joinsplit_pub_key(&self) -> Option<ed25519::VerificationKeyBytes> {
+    pub fn joinsplit_pub_key(&self) -> Option<JoinSplitPubKey> {
         match self {
             Transaction::V2 {
                 joinsplit_data: Some(joinsplit_data),
@@ -1768,7 +1786,7 @@ impl Transaction {
     ///
     /// ## Note
     /// JoinSplits are deprecated in favor of Sapling and Orchard
-    pub fn joinsplit_sig(&self) -> Option<ed25519::Signature> {
+    pub fn joinsplit_sig(&self) -> Option<JoinSplitSig> {
         match self {
             Transaction::V2 {
                 joinsplit_data: Some(joinsplit_data),
@@ -1914,18 +1932,43 @@ impl Transaction {
         nu: NetworkUpgrade,
         branch_id: ConsensusBranchId,
     ) -> Result<zcash_primitives::transaction::Transaction, crate::Error> {
-        if self.network_upgrade().is_some_and(|tx_nu| tx_nu != nu) {
-            return Err(crate::Error::InvalidConsensusBranchId);
-        }
-
-        let Ok(branch_id) = consensus::BranchId::try_from(branch_id) else {
-            return Err(crate::Error::InvalidConsensusBranchId);
-        };
-
+        let branch_id = self.librustzcash_branch_id(nu, branch_id)?;
         Ok(zcash_primitives::transaction::Transaction::read(
             &self.zcash_serialize_to_vec()?[..],
             branch_id,
         )?)
+    }
+
+    /// Converts [`Transaction`] to the data of a
+    /// [`zcash_primitives::transaction::Transaction`], without computing its transaction ID.
+    ///
+    /// Checks `nu` and `branch_id` as [`Self::to_librustzcash_with_branch`] does.
+    pub(crate) fn to_librustzcash_data_with_branch(
+        &self,
+        nu: NetworkUpgrade,
+        branch_id: ConsensusBranchId,
+    ) -> Result<
+        zcash_primitives::transaction::TransactionData<zcash_primitives::transaction::Authorized>,
+        crate::Error,
+    > {
+        let branch_id = self.librustzcash_branch_id(nu, branch_id)?;
+        Ok(zcash_primitives::transaction::TransactionData::read(
+            &self.zcash_serialize_to_vec()?[..],
+            branch_id,
+        )?)
+    }
+
+    /// Returns the `librustzcash` form of `branch_id`, if this transaction can belong to `nu`.
+    fn librustzcash_branch_id(
+        &self,
+        nu: NetworkUpgrade,
+        branch_id: ConsensusBranchId,
+    ) -> Result<consensus::BranchId, crate::Error> {
+        if self.network_upgrade().is_some_and(|tx_nu| tx_nu != nu) {
+            return Err(crate::Error::InvalidConsensusBranchId);
+        }
+
+        consensus::BranchId::try_from(branch_id).map_err(|_| crate::Error::InvalidConsensusBranchId)
     }
 
     // Common Sapling & Orchard Properties

@@ -54,7 +54,7 @@ use kogany_yellowback::{
     },
 };
 use zakura_chain::{
-    block::{self, Block, Height},
+    block::{self, BlockRef, Height},
     parameters::{subsidy::halving_block_subsidy, Network},
     transaction,
 };
@@ -403,7 +403,7 @@ impl YedBlockInput {
     /// subsidy at its height (Ycash has no ZIP 234).
     pub fn from_block(
         network: &Network,
-        block: &Block,
+        block: &BlockRef,
         height: Height,
         hash: block::Hash,
         transaction_hashes: &[transaction::Hash],
@@ -411,7 +411,7 @@ impl YedBlockInput {
         YedBlockInput {
             height,
             hash,
-            parent: block.header.previous_block_hash,
+            parent: block.header().previous_block_hash,
             txs: vault_txs(block, transaction_hashes),
             subsidy_zat: halving_block_subsidy(height, network)
                 .map(i64::from)

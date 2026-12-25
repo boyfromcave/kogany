@@ -139,7 +139,7 @@ Blocking means a candidate for a required status check (see "Turning Actions on"
 GitHub-hosted 4-core runner, not measurements: kogany's Actions first ran on 2026-11-02 (push 38f785543).
 
 **The upstream pin.** The audit legs compare against the upstream Zakura commit the tree is
-synced to, which `qa/UPSTREAM_PIN` names (since the 2026-11-02 sync, `b44ec121d`), not against
+synced to, which `qa/UPSTREAM_PIN` names (since the beta7 sync, `23b79deda`, release v1.8.9), not against
 upstream's moving `main` (already past the sync, with tests the tree does not have yet) and not
 against `kogany-legacy` until that branch is moved to the pin. An upstream sync bumps
 `qa/UPSTREAM_PIN` in its merge; `kogany-legacy` is fast-forwarded to it afterwards (the audit

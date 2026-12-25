@@ -24,6 +24,9 @@ the vault rules (W6) and the YED module is registered (W5-f):
   `bad-txns-nonfinal` (a lock time and a BIP68 lock), `bad-txns-vault-timelock`, a script failure
   (`rejected`: ycashd checks a block's scripts in parallel, without a reason), the vault act rules
   (`bad-vault-act-version`, `bad-vault-act-type`, W4-d) and `-22 Block decode failed`;
+- `getblocktemplate` in proposal mode: a valid block, one with other bytes after it, and blocks with
+  one or two of a time too far ahead, a wrong Merkle root and a second coinbase, or with one coin
+  spent twice, one of the two spends expired or locked;
 - `setmocktime`: `getblocktemplate.curtime` follows it on both nodes.
 
 The answers must be equal: the error code and message of `sendrawtransaction`, the result of
@@ -37,8 +40,10 @@ imports ycash6's `qa/rpc-tests/test_framework` (`--ycash6-qa`, default the harne
 """
 
 import argparse
+import copy
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -56,6 +61,17 @@ VAULT_BRANCH = '6d5b7a31'
 COIN = mp.COIN
 SEQUENCE_TYPE_FLAG = 1 << 22      # BIP68's time-based flag, invalid from Vault (bad-txns-vault-timelock)
 OP_CSV, OP_CHECKSETSIG = b'\xb2', b'\xc0'
+
+# kogany's proposal text (its error's name in kebab case) and ycashd's reason.
+PROPOSAL_REASONS = [
+    (r'invalidblocktime', 'time-too-new'),
+    (r'timetoolate', 'time-too-far-ahead-of-mtp'),
+    (r'badmerkleroot', 'bad-txnmrklroot'),
+    (r'coinbaseafterfirst|multiplecoinbase', 'bad-cb-multiple'),
+    (r'expiredtransaction', 'tx-overwinter-expired'),
+    (r'locked', 'bad-txns-nonfinal'),
+    (r'duplicatetransparentspend|doublespend', 'bad-txns-inputs-missingorspent'),
+]
 
 
 def push(data):
@@ -98,7 +114,25 @@ class Cases:
         b = self.answer(self.z.call('submitblock', block_hex))
         self.record('block/' + case, a, b, lambda r: r.get('result') not in (None, 'duplicate'))
 
-    def solve(self, txs_hex):
+    def proposal(self, case, want, after='', txs=(), kogany=None, **faults):
+        """The reason both nodes give in `getblocktemplate`'s proposal mode for a block with
+        `faults` (see `solve`). kogany names its error in its own words: `PROPOSAL_REASONS`.
+        `kogany` is its reason where it is known to name the other of two faults."""
+        params = {'mode': 'proposal', 'data': self.solve(txs, **faults) + after}
+        a = self.answer(self.y.call('getblocktemplate', params))
+        b = self.answer(self.z.call('getblocktemplate', params))
+        text = b.get('result')
+        for pattern, reason in PROPOSAL_REASONS:
+            if text and re.search(pattern, text):
+                b = {'result': reason}
+                print('    kogany says: %s' % text)
+                break
+        if kogany:
+            print('    known difference: kogany names %s' % b.get('result'))
+            b = {'result': want} if b == {'result': kogany} else b
+        self.record('proposal/' + case, a, b, lambda r: r == {'result': want})
+
+    def solve(self, txs_hex, time=None, second_coinbase=False, wrong_root=False):
         """A block on the common tip carrying `txs_hex`: ycashd's template header and coinbase
         (less the template transactions' fees), solved for regtest Equihash (48, 5)."""
         from test_framework.mininode import CBlock, CTransaction
@@ -110,15 +144,22 @@ class Cases:
         block.nVersion = gbt['version']
         block.hashPrevBlock = int(gbt['previousblockhash'], 16)
         block.hashBlockCommitments = int(gbt['blockcommitmentshash'], 16)
-        block.nTime = gbt['curtime']
+        block.nTime = time or gbt['curtime']
         block.nBits = int(gbt['bits'], 16)
         block.vtx = [cb]
+        if second_coinbase:
+            other = copy.deepcopy(cb)     # not equal: ycashd names a repeated transaction first
+            other.vout[0].nValue -= 1
+            other.sha256 = None
+            block.vtx.append(other)
         for h in txs_hex:
             tx = CTransaction()
             tx.deserialize(BytesIO(bytes.fromhex(h)))
             block.vtx.append(tx)
         block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
+        if wrong_root:                    # for a proposal, whose proof of work is not checked
+            block.hashMerkleRoot ^= 1
         return block.serialize().hex()
 
     def failures(self):
@@ -173,7 +214,7 @@ def run_cases(c, clock_base):
     nxt = tip + 1
 
     # Coins for the lock-time cases, one block deep, and the script outputs.
-    fresh = [fund(chain, pay, 2 * COIN) for _ in range(3)]
+    fresh = [fund(chain, pay, 2 * COIN) for _ in range(4)]
     redeem_verify = b'\x00\x69\x51'                  # OP_0 OP_VERIFY OP_1
     redeem_bad = b'\xbb'                             # an undefined opcode
     redeem_csv = b'\x55' + OP_CSV                    # OP_5 OP_CHECKSEQUENCEVERIFY
@@ -224,6 +265,33 @@ def run_cases(c, clock_base):
     b = c.answer(z.call('submitblock', '00'))
     c.record('block/decode-failed', a, b, lambda r: r.get('code') == -22)
 
+    # Proposals: a block is judged by its time, then its Merkle root, then its coinbase, and bytes
+    # after it that are no proof sidecar are ignored.
+    c.proposal('valid', None)
+    c.proposal('trailing-bytes', None, after='ff')
+    c.proposal('merkle-root', 'bad-txnmrklroot', wrong_root=True)
+    c.proposal('coinbase', 'bad-cb-multiple', second_coinbase=True)
+    c.proposal('merkle-root+coinbase', 'bad-txnmrklroot', wrong_root=True, second_coinbase=True)
+    c.proposal('time-mtp', 'time-too-far-ahead-of-mtp',
+               time=y.ok('getblocktemplate')['curtime'] + 3 * 3600 + 60)
+
+    # One coin spent twice: an expired or locked spend is named first, in either order of the two.
+    def spend(value, **kw):
+        return chain.build([(value, pay)], 10000, coin=fresh[3], **kw)
+    good, nxt = spend(COIN), chain.tip() + 1
+    c.proposal('double-spend', 'bad-txns-inputs-missingorspent', txs=[good, spend(COIN - 1)])
+    for name, want, bad in (
+            ('expired', 'tx-overwinter-expired', spend(COIN - 2, expiry=nxt - 1)),
+            ('locked-height', 'bad-txns-nonfinal', spend(COIN - 3, lock_time=nxt + 5, sequence=final - 1)),
+            ('locked-time', 'bad-txns-nonfinal',
+             spend(COIN - 4, lock_time=int(time.time()) + 30 * 86400, sequence=final - 1))):
+        c.proposal('double-spend+%s-second' % name, want, txs=[good, bad])
+        c.proposal('double-spend+%s-first' % name, want, txs=[bad, good])
+
+    # ycashd names the first fault in the block's order, kogany the double spend.
+    c.proposal('non-BIP68-final+double-spend', 'bad-txns-nonfinal', kogany='bad-txns-inputs-missingorspent',
+               txs=[bip68, good, spend(COIN - 1)])
+
     # setmocktime moves getblocktemplate.curtime on both nodes.
     mock = clock_base + 1801
     a = c.answer(y.call('setmocktime', mock))
@@ -236,6 +304,16 @@ def run_cases(c, clock_base):
     now = int(time.time())
     curtime = z.ok('getblocktemplate')['curtime']
     c.record('setmocktime-0/curtime', {'near-now': True}, {'near-now': abs(curtime - now) <= 120})
+
+    # A time too far ahead of the clock (four hours) is within three hours of the chain's median
+    # time once that is two hours ahead. kogany judges it by the machine's clock, not `setmocktime`.
+    y.ok('setmocktime', now + 2 * 3600)
+    chain.mine(12)
+    y.ok('setmocktime', now)
+    ahead = now + 4 * 3600 + 15 * 60
+    c.proposal('time', 'time-too-new', time=ahead)
+    c.proposal('time+merkle-root', 'time-too-new', time=ahead, wrong_root=True)
+    c.proposal('time+coinbase', 'time-too-new', time=ahead, second_coinbase=True)
 
 
 def run(args):

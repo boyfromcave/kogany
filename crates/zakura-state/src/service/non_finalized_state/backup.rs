@@ -1,11 +1,12 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::DirEntry,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
+use zakura_node_services::block_memory::BlockHandle;
 
 use hex::ToHex;
 use zakura_chain::{
@@ -75,7 +76,7 @@ fn restore_blocks(
         for block in blocks {
             #[cfg(test)]
             let commit_result = if non_finalized_state
-                .any_chain_contains(&block.block.header.previous_block_hash)
+                .any_chain_contains(&block.block.header().previous_block_hash)
             {
                 non_finalized_state.commit_block(block, finalized_state)
             } else {
@@ -112,24 +113,14 @@ pub(super) fn update_non_finalized_state_backup(
     non_finalized_state: &NonFinalizedState,
     mut backup_blocks: HashMap<block::Hash, PathBuf>,
 ) {
-    // kogany: every chain holds its own copy of the blocks it shares with the others, and the
-    // filter below takes a block for missing the second time it meets its hash (the first
-    // meeting removed it from `backup_blocks`). So each block is looked at once. The Ycash build
-    // writes the backup before every tip update (F-S5-7), not every five seconds: with a side
-    // chain in the state each new block otherwise rewrote every block the chains share.
-    #[cfg(feature = "ycash")]
-    let mut seen = std::collections::HashSet::new();
+    // A block below a fork is on every chain that shares it. Visit it once: a second visit
+    // would find its entry already removed from `backup_blocks` and write the file again.
+    let mut visited = HashSet::new();
 
     for block in non_finalized_state
         .chain_iter()
         .flat_map(|chain| chain.blocks.values())
-        .filter(|_block| {
-            #[cfg(feature = "ycash")]
-            let first_copy = seen.insert(_block.hash);
-            #[cfg(not(feature = "ycash"))]
-            let first_copy = true;
-            first_copy
-        })
+        .filter(|block| visited.insert(block.hash))
         // Remove blocks from `backup_blocks` that are present in the non-finalized state
         .filter(|block| backup_blocks.remove(&block.hash).is_none())
     {
@@ -193,7 +184,7 @@ pub(super) async fn run_backup_task(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NonFinalizedBlockBackup {
-    block: Arc<Block>,
+    block: BlockHandle,
     deferred_pool_balance_change: Amount,
 }
 
@@ -240,7 +231,8 @@ impl NonFinalizedBlockBackup {
             block: Arc::new(
                 Block::zcash_deserialize_with_sidecar(&mut &block_bytes[..])
                     .map_err(|err| io::Error::new(ErrorKind::InvalidData, err))?,
-            ),
+            )
+            .into(),
             deferred_pool_balance_change: Amount::from_bytes(
                 deferred_pool_balance_change_bytes
                     .try_into()
@@ -458,7 +450,7 @@ mod tests {
             with_sidecar += usize::from(!block.yugen_proofs.is_empty());
 
             let backup = NonFinalizedBlockBackup {
-                block: block.clone(),
+                block: block.clone().into(),
                 deferred_pool_balance_change: Amount::try_from(7).unwrap(),
             };
             let bytes = backup.as_bytes();
@@ -469,7 +461,7 @@ mod tests {
             );
             let read = NonFinalizedBlockBackup::from_bytes(bytes).unwrap();
             assert_eq!(read, backup, "{}", vector["name"]);
-            assert_eq!(read.block.yugen_proofs, block.yugen_proofs);
+            assert_eq!(*read.block.yugen_proofs(), block.yugen_proofs);
             assert_eq!(read.block.hash(), block.hash());
             let mut committed = Vec::new();
             read.block

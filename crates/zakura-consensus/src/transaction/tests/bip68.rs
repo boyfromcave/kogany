@@ -99,6 +99,16 @@ async fn mempool_verify(
             .await
             .expect("the verifier asks the state")
             .respond(zakura_state::Response::UnspentBestChainUtxo(Some(utxo)));
+        state
+            .expect_request_that(|req| {
+                matches!(
+                    req,
+                    zakura_state::Request::CheckBestChainTipNullifiersAndAnchors(_)
+                )
+            })
+            .await
+            .expect("the verifier asks the state")
+            .respond(zakura_state::Response::ValidBestChainTipNullifiersAndAnchors);
         if vault_active {
             let tip = height
                 .previous()
@@ -115,16 +125,6 @@ async fn mempool_verify(
                     },
                 )));
         }
-        state
-            .expect_request_that(|req| {
-                matches!(
-                    req,
-                    zakura_state::Request::CheckBestChainTipNullifiersAndAnchors(_)
-                )
-            })
-            .await
-            .expect("the verifier asks the state")
-            .respond(zakura_state::Response::ValidBestChainTipNullifiersAndAnchors);
         // kogany (W6-c): from Vault the verifier asks the YED module last.
         #[cfg(feature = "ycash")]
         if vault_active {

@@ -58,6 +58,13 @@ off     zakura-pr-node-reaper.yml      K-15: DigitalOcean fleet (resource reaper
 off     zakura-vct-handoff-canary.yml  K-15: DigitalOcean fleet (Mainnet VCT canary)
 off     zakura-mempool-gossip.yml      K-15: DigitalOcean fleet (mempool experiments)
 off     zakura-mempool-load.yml        K-15: DigitalOcean fleet (mempool experiments)
+off     fuzz-campaign.yml              v1.8.9: upstream's reusable fuzz campaign; header-fuzz.yml and rpc-fuzz.yml carry their own jobs
+off     fuzz-campaign-check.yml        v1.8.9: upstream's check of the campaign it calls
+off     p2p-fuzz.yml                   v1.8.9: fuzzing of the v2 network stack, which no Ycash node runs
+off     sim-fuzz.yml                   v1.8.9: fuzzing of the v2 stack's simulator
+off     release-notes.yml              v1.8.9: release pipeline (upstream's release notes)
+off     temporary-ci-smoke.yml         v1.8.9: upstream's self-hosted runner check
+off     update-testnet-checkpoints.yml v1.8.9: Zcash testnet checkpoints
 
 kogany  kogany-audit.yml               plan §5: audit legs (a)-(e), dormancy, workflow classification and triggers; one job per leg
 kogany  kogany-build.yml               plan §5: cargo check ycash off/on, clippy per crate group, rustfmt

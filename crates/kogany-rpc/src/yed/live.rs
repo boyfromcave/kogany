@@ -35,9 +35,9 @@ use zakura_chain::{
     block::{self, Height},
     chain_tip::ChainTip,
     parameters::{subsidy::halving_block_subsidy, Network, NetworkUpgrade},
-    serialization::ZcashDeserializeInto,
     transaction::{self, Transaction},
 };
+use zakura_node_services::block_memory::{is_read_capacity_refusal, BlockHandle};
 use zakura_state::{BoxError, HashOrHeight, ReadRequest, ReadResponse};
 
 pub use super::live_index::LiveIndex;
@@ -404,7 +404,7 @@ where
         if i64::from(height.0) < i64::from(p.start_height) {
             return Ok(None);
         }
-        let Some(cb) = block.transactions.first() else {
+        let Some(cb) = block.view().transactions().next() else {
             return Ok(None);
         };
         let vtx = zakura_state::vault::vault_tx(cb, &cb.hash());
@@ -419,8 +419,7 @@ where
     /// (`VerifyAllInputs`: the standard flags, the vault flags by height, the set state at the
     /// tip).
     async fn validate_raw_transaction(&self, raw: &[u8]) -> Result<TxValidation, YedError> {
-        let tx: Transaction = raw
-            .zcash_deserialize_into()
+        let tx = Transaction::zcash_deserialize_bounded(&mut &*raw)
             .map_err(|_| YedError::plain(YedErrorKind::Deserialization, "TX decode failed"))?;
         let txid = tx.hash();
         let (snap, p) = self.yed_snapshot().await?;
@@ -523,7 +522,7 @@ where
         let height = block.coinbase_height().map_or(-1, |h| i64::from(h.0));
         let tip = snap.index_tip();
         let parent_is_tip = match &tip {
-            Some(t) => block.header.previous_block_hash.0 == t.block_hash.0,
+            Some(t) => block.header().previous_block_hash.0 == t.block_hash.0,
             None => height == i64::from(p.start_height),
         };
         if !parent_is_tip {
@@ -537,8 +536,8 @@ where
             ));
         }
         let txs: Vec<VaultTx> = block
-            .transactions
-            .iter()
+            .view()
+            .transactions()
             .map(|t| zakura_state::vault::vault_tx(t, &t.hash()))
             .collect();
         let subsidy = match (NETWORK.get(), u32::try_from(height)) {
@@ -593,6 +592,10 @@ where
                 &mined.tx,
                 &transaction::Hash(txid.0),
             )),
+            // Not the index-only row either: the transaction is stored, the read was refused.
+            Err(e) if is_read_capacity_refusal(&*e) => {
+                return Err(YedError::plain(YedErrorKind::Internal, e.to_string()))
+            }
             _ => None,
         };
         let row = s.index.tx_info_with(txid, tx.as_ref());
@@ -685,14 +688,10 @@ where
         };
         let vault = OutPoint { txid: *txid, n: 0 };
         let block = match u32::try_from(n.height) {
-            Ok(h) => match self.block(HashOrHeight::Height(Height(h)), false).await {
-                Ok(b) => b,
-                Err(e) if e == YedError::pruned() => return Err(e),
-                Err(_) => None,
-            },
+            Ok(h) => self.block(HashOrHeight::Height(Height(h)), false).await?,
             Err(_) => None,
         };
-        for tx in block.iter().flat_map(|b| b.transactions.iter()) {
+        for tx in block.iter().flat_map(|b| b.view().transactions()) {
             let vt = zakura_state::vault::vault_tx(tx, &tx.hash());
             let scripts: Vec<&[u8]> = vt
                 .outputs
@@ -755,7 +754,7 @@ where
         &self,
         at: HashOrHeight,
         any_chain: bool,
-    ) -> Result<Option<Arc<block::Block>>, YedError> {
+    ) -> Result<Option<BlockHandle>, YedError> {
         let request = if any_chain {
             ReadRequest::AnyChainBlock(at)
         } else {
@@ -777,10 +776,7 @@ where
 
     /// A block off the best chain: a side chain, an `invalidateblock` record or a recently
     /// rejected block (`ReadRequest::OffChainBlock`).
-    async fn off_chain_block(
-        &self,
-        hash: block::Hash,
-    ) -> Result<Option<Arc<block::Block>>, YedError> {
+    async fn off_chain_block(&self, hash: block::Hash) -> Result<Option<BlockHandle>, YedError> {
         match self
             .read_state
             .clone()
@@ -984,6 +980,7 @@ fn script_error_text(e: &zakura_script::Error) -> String {
 mod pruned_tests {
     use super::*;
     use zakura_chain::{block::genesis::regtest_genesis_block, chain_tip::NoChainTip};
+    use zakura_node_services::block_memory::HeaderHandle;
 
     /// A read state that stores no body, knows one header (`known` at `header_height`) and
     /// reports `pruning` (`None`: an archive node).
@@ -999,7 +996,7 @@ mod pruned_tests {
             + Sync
             + 'static,
     > {
-        let header = regtest_genesis_block().header.clone();
+        let header = HeaderHandle::Shared(regtest_genesis_block().header.clone());
         let svc = tower::service_fn(move |req: ReadRequest| {
             let header = header.clone();
             async move {
@@ -1123,5 +1120,25 @@ mod payout_tests {
         let o = zakura_rpc::server::jsonrpc::ErrorObject::from(e);
         assert_eq!(o.code(), -8);
         assert!(s.held_quote().is_none());
+    }
+
+    /// A read refused for lack of memory is an error, not the index-only row.
+    #[tokio::test]
+    async fn a_refused_transaction_read_fails_the_call() {
+        let refused = zakura_node_services::block_memory::ReadMemoryExhausted;
+        let svc = tower::service_fn(move |_: ReadRequest| async move {
+            Err::<ReadResponse, BoxError>(refused.into())
+        });
+        let s = LiveYedState::new(NoChainTip, svc);
+        let mock = crate::yed::mock::MockYedState::new(NoChainTip);
+        let snapshot = mock.snapshot().await.expect("answers").expect("healthy");
+        let e = s
+            .tx_info(&snapshot, &Hash32([1; 32]))
+            .await
+            .expect_err("refused");
+        assert_eq!(
+            e,
+            YedError::plain(YedErrorKind::Internal, refused.to_string())
+        );
     }
 }

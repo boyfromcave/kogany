@@ -20,6 +20,12 @@ pub trait AddressBookPeers {
         None
     }
 
+    /// Ycash: the misbehavior score of `peer` (`getpeerinfo`'s `banscore`).
+    #[cfg(feature = "ycash")]
+    fn misbehavior_score(&self, _peer: PeerSocketAddr) -> u32 {
+        0
+    }
+
     /// Add a peer to the address book.
     fn add_peer(&mut self, peer: PeerSocketAddr) -> bool;
 

@@ -10,7 +10,7 @@ Legs (`all` runs every one; kogany-audit.yml runs each leg as its own job):
 
   consensus-diff  (a) report-only. The delta of the consensus path set
                   (qa/kogany-consensus-paths.txt) and of the forked crates' Cargo.lock entries,
-                  against --base (default: tag kogany-baseline, else the upstream pin). Writes
+                  against --base (default: the upstream pin). Writes
                   consensus-diff.patch and consensus-diff.md: the artefact the two reviewers read.
   frozen          (b) report-only. Any delta of qa/kogany-frozen-files.txt against --upstream
                   (default: the upstream pin, below). A non-zero report is a plan §9 finding.
@@ -121,7 +121,6 @@ def pick_ref(repo, explicit, candidates, what):
 
 
 UPSTREAM_REFS = ("kogany-legacy", "origin/kogany-legacy", "refs/remotes/origin/kogany-legacy")
-BASE_REFS = ("kogany-baseline", "refs/tags/kogany-baseline")
 UPSTREAM_PIN = "qa/UPSTREAM_PIN"
 # Upstream's moving branch, when the checkout has it: commits reachable from it are upstream's.
 UPSTREAM_MAIN_REFS = ("upstream/main", "refs/remotes/upstream/main")
@@ -682,10 +681,11 @@ DECISION_CLASSES = ("REFUSE", "ADAPT", "NOT MERGED", "KOGANY")
 # The least the ledger holds: the commits of every row, and the files of a KOGANY row. A decision
 # that is dropped on purpose is dropped here too.
 DECISION_ROWS = (
-    "92525097a",
+    "92525097a", "94d8e99fb",
     "1fa18828c", "07e0d81dc", "96bffdcda", "aa66c7740", "d78cfd213", "aa403617b",
     "3216729d4",
     "2eea5cc96",
+    "c70007fe5", "9902d9d46",
     "1aab17764", "e5aa2e4ce", "05e9f2eac",
     "754079b1d",
     "1e3755827",
@@ -693,10 +693,13 @@ DECISION_ROWS = (
     "41a5d9b3d",
     "78911a2df",
     "94ba5c418",
+    "376d7c497",
     "822587946",
+    "18e6b8100",
     "4b890507f",
     "crates/zakurad/src/components/sync/end_of_support.rs",
     "Cargo.lock",
+    "crates/zakura-consensus/src/checkpoint.rs",
     "519381522", "da148cf0a", "a42e3ccc8",
     "6ca556225",
     "022cdb9be",
@@ -866,7 +869,7 @@ def main(argv=None):
     ap.add_argument("legs", nargs="+", choices=sorted(LEGS) + sorted(LIST_LEGS) + ["all"])
     ap.add_argument("--repo", default=None, help="the kogany checkout (default: this file's repository)")
     ap.add_argument("--base", default=os.environ.get("KOGANY_AUDIT_BASE"),
-                    help="consensus-diff base (default: kogany-baseline, else the upstream pin)")
+                    help="consensus-diff base (default: the upstream pin)")
     ap.add_argument("--upstream", default=os.environ.get("KOGANY_AUDIT_UPSTREAM"),
                     help="the upstream pin (default: qa/UPSTREAM_PIN, else kogany-legacy)")
     ap.add_argument("--tests", action="append", default=[], metavar="FEATURE=FILE",
@@ -881,8 +884,7 @@ def main(argv=None):
         if legs == ["guards"]:  # needs no baseline, so a shallow checkout is enough
             return leg_guards(repo, None, None, args.out, args)
         upstream = pick_upstream(repo, args.upstream)
-        base = pick_ref(repo, args.base, BASE_REFS, "consensus-diff base") if args.base or any(
-            resolves(repo, r) for r in BASE_REFS) else upstream
+        base = pick_ref(repo, args.base, (), "consensus-diff base") if args.base else upstream
         rc = 0
         for leg in legs:
             rc |= {**LEGS, **LIST_LEGS}[leg](repo, base, upstream, args.out, args)

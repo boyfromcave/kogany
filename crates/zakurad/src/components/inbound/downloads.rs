@@ -433,7 +433,7 @@ struct TaskSpawner<ZN, ZV, ZS> {
     /// task ends, as ycashd's `Misbehaving` does on receipt, rather than when the inbound service
     /// next drains the results (which waits for the next peer request).
     #[cfg(feature = "ycash")]
-    misbehavior_sender: Option<tokio::sync::mpsc::Sender<(PeerSocketAddr, u32)>>,
+    misbehavior: Option<zn::MisbehaviorReporter>,
 
     /// kogany (S5-K12): woken when a gossiped block cannot connect (too far ahead of the tip, or
     /// a missing parent with no recovery started), so the syncer runs its next `FindBlocks`
@@ -455,7 +455,7 @@ impl<ZN: Clone, ZV: Clone, ZS: Clone> Clone for TaskSpawner<ZN, ZV, ZS> {
             admission: self.admission.clone(),
             spawned_sender: self.spawned_sender.clone(),
             #[cfg(feature = "ycash")]
-            misbehavior_sender: self.misbehavior_sender.clone(),
+            misbehavior: self.misbehavior.clone(),
             #[cfg(feature = "ycash")]
             gossip_gap: self.gossip_gap.clone(),
         }
@@ -613,7 +613,7 @@ where
                 admission: Arc::default(),
                 spawned_sender,
                 #[cfg(feature = "ycash")]
-                misbehavior_sender: None,
+                misbehavior: None,
                 #[cfg(feature = "ycash")]
                 gossip_gap: None,
             },
@@ -624,13 +624,10 @@ where
     }
 
     /// Ycash (S5): score a failed block's advertiser from the download task itself
-    /// ([`TaskSpawner::misbehavior_sender`]).
+    /// ([`TaskSpawner::misbehavior`]).
     #[cfg(feature = "ycash")]
-    pub fn with_misbehavior_sender(
-        mut self,
-        sender: tokio::sync::mpsc::Sender<(PeerSocketAddr, u32)>,
-    ) -> Self {
-        self.spawner.misbehavior_sender = Some(sender);
+    pub fn with_misbehavior(mut self, reporter: zn::MisbehaviorReporter) -> Self {
+        self.spawner.misbehavior = Some(reporter);
         self
     }
 
@@ -1087,7 +1084,7 @@ where
             // the new block until the next sync round, which is what leaves a mining backend
             // issuing work on an obsolete tip.
             if let Some(expected_height) =
-                tip_child_mismatch(block.header.previous_block_hash, block_height, best_tip)
+                tip_child_mismatch(block.header().previous_block_hash, block_height, best_tip)
             {
                 debug!(
                     ?hash,
@@ -1140,8 +1137,9 @@ where
 
             if !has_sufficient_work(
                 &chain_network,
+                tip_height,
                 block_height,
-                block.header.difficulty_threshold,
+                block.header().difficulty_threshold,
             ) {
                 metrics::counter!("gossip.insufficient_work.dropped.block.count").increment(1);
                 return Err((
@@ -1154,7 +1152,7 @@ where
             // verify can start a recovery, and before the source lock, so a recovery is not
             // delayed by earlier blocks from the same source.
             if kind == DownloadKind::Advertised {
-                let parent = block.header.previous_block_hash;
+                let parent = block.header().previous_block_hash;
                 let one_hop_from_tip = tip_height
                     .and_then(|tip| tip + MAX_PARENT_RECOVERY_CHILD_HEIGHT_ABOVE_TIP)
                     .is_some_and(|max_height| block_height <= max_height);
@@ -1168,7 +1166,7 @@ where
                     );
 
                 if parent_is_missing {
-                    let header = block.header.clone();
+                    let header = *block.header();
                     let proof_of_work_is_valid = tokio::task::spawn_blocking(move || {
                         zakura_consensus::proof_of_work_is_valid(
                             &header,
@@ -1241,7 +1239,7 @@ where
 
         let task_admission = self.admission.clone();
         #[cfg(feature = "ycash")]
-        let misbehavior_sender = self.misbehavior_sender.clone();
+        let misbehavior = self.misbehavior.clone();
         let task = tokio::spawn(async move {
             // Prefer the cancel handle if both are ready.
             let result = tokio::select! {
@@ -1255,9 +1253,9 @@ where
             };
 
             #[cfg(feature = "ycash")]
-            if let (Some(sender), Err((err, _, advertiser_addr))) = (&misbehavior_sender, &result) {
-                if let Some(update) = super::block_misbehavior(err, *advertiser_addr) {
-                    let _ = sender.try_send(update);
+            if let (Some(misbehavior), Err((err, _, advertiser_addr))) = (&misbehavior, &result) {
+                if let Some((addr, score)) = super::block_misbehavior(err, *advertiser_addr) {
+                    misbehavior.report(addr, score);
                 }
             }
 
@@ -1520,7 +1518,7 @@ mod tests {
                     .cloned()
                     .expect("test network has a block for the requested hash");
 
-                Ok(zn::Response::Blocks(vec![Available((block, None))]))
+                Ok(zn::Response::Blocks(vec![Available((block.into(), None))]))
             }
         }));
 
@@ -1723,7 +1721,10 @@ mod tests {
                 else {
                     return Err("unexpected network request".into());
                 };
-                Ok(zn::Response::Blocks(vec![Available((substitute, None))]))
+                Ok(zn::Response::Blocks(vec![Available((
+                    substitute.into(),
+                    None,
+                ))]))
             }
         }));
 
@@ -1837,7 +1838,7 @@ mod tests {
                 let block = block.clone();
                 async move {
                     Ok(zn::Response::Blocks(vec![Available((
-                        block,
+                        block.into(),
                         Some(advertiser_addr),
                     ))]))
                 }
@@ -1924,44 +1925,56 @@ mod tests {
     async fn mainnet_work_floor_rejects_gossip_before_parent_recovery() {
         use zakura_chain::work::difficulty::ParameterDifficulty as _;
 
-        let tip_height = Network::Mainnet.checkpoint_list().max_height();
-        let height = tip_height.next().unwrap();
-        let canonical: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES
-            .zcash_deserialize_into()
-            .expect("test vector deserializes");
-        let mut candidate = poison_coinbase_height(&canonical, height);
-        let block = Arc::make_mut(&mut candidate);
-        *Arc::make_mut(&mut block.transactions[0]).expiry_height_mut() = height;
-        let header = Arc::make_mut(&mut block.header);
-        header.previous_block_hash = hash(0x55);
-        header.difficulty_threshold = Network::Mainnet.target_difficulty_limit().to_compact();
-        header.merkle_root = block.transactions.iter().map(|tx| tx.hash()).collect();
-        let candidate_hash = candidate.hash();
-        let advertiser_addr = "127.0.0.1:8233".parse().unwrap();
-        let (_tip_sender, latest_chain_tip) = chain_tip_at(tip_height, hash(0xAA));
-        let mut downloads = downloads_returning(candidate, advertiser_addr, latest_chain_tip);
-        downloads.spawner.verifier = BoxCloneService::new(service_fn(|_| async {
-            Err::<block::Hash, BoxError>("weak-work block reached semantic verification".into())
-        }));
+        let floor = crate::components::download_work::MAINNET_WORK_FLOOR_HEIGHT;
+        for tip_height in [floor.previous().unwrap(), floor] {
+            // An unrelated parent skips tip-child authentication. Neither an old nor a
+            // new claimed height can bypass the floor once our tip reaches the fixed height.
+            for height in [floor.previous().unwrap(), floor, floor.next().unwrap()] {
+                if tip_height < floor && height <= floor {
+                    continue;
+                }
+                let canonical: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_1687107_BYTES
+                    .zcash_deserialize_into()
+                    .expect("test vector deserializes");
+                let mut candidate = poison_coinbase_height(&canonical, height);
+                let block = Arc::make_mut(&mut candidate);
+                *Arc::make_mut(&mut block.transactions[0]).expiry_height_mut() = height;
+                let header = Arc::make_mut(&mut block.header);
+                header.previous_block_hash = hash(0x55);
+                header.difficulty_threshold =
+                    Network::Mainnet.target_difficulty_limit().to_compact();
+                header.merkle_root = block.transactions.iter().map(|tx| tx.hash()).collect();
+                let candidate_hash = candidate.hash();
+                let advertiser_addr = "127.0.0.1:8233".parse().unwrap();
+                let (_tip_sender, latest_chain_tip) = chain_tip_at(tip_height, hash(0xAA));
+                let mut downloads =
+                    downloads_returning(candidate, advertiser_addr, latest_chain_tip);
+                downloads.spawner.verifier = BoxCloneService::new(service_fn(|_| async {
+                    Err::<block::Hash, BoxError>(
+                        "weak-work block reached semantic verification".into(),
+                    )
+                }));
 
-        assert_eq!(
-            downloads.download_and_verify(
-                candidate_hash,
-                Some(zn::PeerSource::LegacySocket(advertiser_addr)),
-            ),
-            DownloadAction::AddedToQueue
-        );
-        let (error, addr) = tokio::time::timeout(Duration::from_secs(5), downloads.next())
-            .await
-            .expect("the work floor rejects without waiting on the parent")
-            .unwrap()
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("Mainnet admission floor"),
-            "{error}"
-        );
-        assert_eq!(addr, Some(advertiser_addr));
-        assert!(crate::components::inbound::block_misbehavior(&error, addr).is_none());
+                assert_eq!(
+                    downloads.download_and_verify(
+                        candidate_hash,
+                        Some(zn::PeerSource::LegacySocket(advertiser_addr)),
+                    ),
+                    DownloadAction::AddedToQueue
+                );
+                let (error, addr) = tokio::time::timeout(Duration::from_secs(5), downloads.next())
+                    .await
+                    .expect("the work floor rejects without waiting on the parent")
+                    .unwrap()
+                    .unwrap_err();
+                assert!(
+                    error.to_string().contains("Mainnet admission floor"),
+                    "{error}"
+                );
+                assert_eq!(addr, Some(advertiser_addr));
+                assert!(crate::components::inbound::block_misbehavior(&error, addr).is_none());
+            }
+        }
     }
 
     /// A gossiped block that is not a tip child keeps the existing behind-tip policy, and stays

@@ -300,7 +300,7 @@ static BLOCK_VERIFY_TRANSCRIPT_GENESIS: LazyLock<
             .into();
     let hash = Ok(block.hash());
 
-    vec![(Request::Commit(block), hash)]
+    vec![(Request::Commit(block.into()), hash)]
 });
 
 static BLOCK_VERIFY_TRANSCRIPT_GENESIS_FAIL: LazyLock<
@@ -311,7 +311,10 @@ static BLOCK_VERIFY_TRANSCRIPT_GENESIS_FAIL: LazyLock<
             .unwrap()
             .into();
 
-    vec![(Request::Commit(block), Err(ExpectedTranscriptError::Any))]
+    vec![(
+        Request::Commit(block.into()),
+        Err(ExpectedTranscriptError::Any),
+    )]
 });
 
 static NO_COINBASE_TRANSCRIPT: LazyLock<
@@ -320,7 +323,7 @@ static NO_COINBASE_TRANSCRIPT: LazyLock<
     let block = block_no_transactions();
 
     vec![(
-        Request::Commit(Arc::new(block)),
+        Request::Commit(Arc::new(block).into()),
         Err(ExpectedTranscriptError::Any),
     )]
 });
@@ -348,7 +351,7 @@ static STATE_VERIFY_TRANSCRIPT_GENESIS: LazyLock<
 
     vec![(
         zs::Request::Block(hash.into()),
-        Ok(zs::Response::Block(Some(block))),
+        Ok(zs::Response::Block(Some(block.into()))),
     )]
 });
 
@@ -516,7 +519,11 @@ async fn semantic_child_cannot_end_checkpoint_sync_early() {
     for mined in [true, false] {
         let mut state_config = zs::Config::ephemeral();
         state_config.vct_fast_sync = false;
-        let (state, _read, _tip, _change) = zs::init(state_config, &network, boundary, 0)
+        let zakura_state::InitializedState {
+            state,
+            read_state: _read,
+            ..
+        } = zs::init(state_config, &network, boundary, 0)
             .await
             .expect("ephemeral state opens");
         let state = Buffer::new(state, 32);
@@ -550,7 +557,7 @@ async fn semantic_child_cannot_end_checkpoint_sync_early() {
                 .ready()
                 .await
                 .unwrap()
-                .call(Request::Commit(genesis.clone()))
+                .call(Request::Commit(genesis.clone().into()))
                 .await
                 .unwrap(),
             genesis.hash()
@@ -588,11 +595,14 @@ async fn semantic_child_cannot_end_checkpoint_sync_early() {
         };
         let request = if mined {
             Request::CommitMined {
-                block: candidate,
+                size: zakura_chain::serialization::ZcashSerialize::zcash_serialized_size(
+                    &candidate,
+                ),
+                block: candidate.into(),
                 admission: zs::BlockAdmission::pending(),
             }
         } else {
-            Request::Commit(candidate)
+            Request::Commit(candidate.into())
         };
         let candidate_response = tokio::spawn(router.ready().await.unwrap().call(request));
 
@@ -630,7 +640,7 @@ async fn semantic_child_cannot_end_checkpoint_sync_early() {
                     .ready()
                     .await
                     .unwrap()
-                    .call(Request::Commit(block.clone()))
+                    .call(Request::Commit(block.clone().into()))
                     .await
                     .unwrap(),
                 block.hash(),
@@ -747,7 +757,7 @@ async fn forged_lookahead_height_is_rejected_before_checkpoint_routing() {
         };
         let error = tokio::time::timeout(
             Duration::from_secs(5),
-            router.oneshot(Request::Commit(Arc::new(block))),
+            router.oneshot(Request::Commit(Arc::new(block).into())),
         )
         .await
         .unwrap()
@@ -843,7 +853,7 @@ async fn forged_expiry_with_authentic_height_is_a_payload_mismatch() {
             .unwrap()
         };
         let checkpoint_error = in_progress_checkpoint()
-            .oneshot(block.clone())
+            .oneshot(block.clone().into())
             .await
             .unwrap_err();
         assert_eq!(
@@ -858,7 +868,7 @@ async fn forged_expiry_with_authentic_height_is_a_payload_mismatch() {
             crate::transaction::boxed_state(unknown_block_state),
             crate::transaction::boxed_transaction_verifier(transaction),
         )
-        .oneshot(Request::Commit(block.clone()))
+        .oneshot(Request::Commit(block.clone().into()))
         .await
         .unwrap_err();
         assert_eq!(
@@ -879,7 +889,7 @@ async fn forged_expiry_with_authentic_height_is_a_payload_mismatch() {
                 ),
             };
             let error = router
-                .oneshot(Request::Commit(block.clone()))
+                .oneshot(Request::Commit(block.clone().into()))
                 .await
                 .unwrap_err();
             assert_eq!(
@@ -949,7 +959,7 @@ async fn forged_height_across_upgrade_is_a_payload_mismatch() {
         ),
     };
     let error = router
-        .oneshot(Request::Commit(Arc::new(block)))
+        .oneshot(Request::Commit(Arc::new(block).into()))
         .await
         .unwrap_err();
     assert_eq!(
@@ -957,4 +967,83 @@ async fn forged_height_across_upgrade_is_a_payload_mismatch() {
         BodyVerificationClass::PayloadMismatch(BodyCommitmentKind::TransactionMerkleRoot),
         "{error:?}"
     );
+}
+
+/// With a checkpoint list that ends below Canopy, a pre-Canopy block above its last checkpoint is
+/// refused by the checkpoint verifier: the semantic verifier has no rules for it. Canopy's first block is
+/// verified semantically.
+#[cfg(feature = "ycash")]
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_guard_a_pre_canopy_block_is_never_verified_semantically() {
+    let _init_guard = zakura_test::init();
+    let network = Network::Mainnet;
+    // Real mainnet blocks: the last before Canopy, and Canopy's first. Each is only a coinbase.
+    let [before, canopy] = [
+        include_str!("../../../../testdata/ycash-mainnet/1100005.hex"),
+        include_str!("../../../../testdata/ycash-mainnet/1100006.hex"),
+    ]
+    .map(|block| {
+        let bytes = hex::decode(block.trim()).expect("hex");
+        Arc::<Block>::zcash_deserialize(&bytes[..]).expect("a block")
+    });
+    let last = network.mandatory_checkpoint_height();
+    assert_eq!(before.coinbase_height(), Some(last));
+
+    let state = tower::service_fn(|request| async move {
+        Ok::<_, BoxError>(match request {
+            zs::Request::KnownBlock(_) => zs::Response::KnownBlock(None),
+            zs::Request::CommitSemanticallyVerifiedBlock(block) => {
+                zs::Response::Committed(block.hash)
+            }
+            request => panic!("unexpected request {request:?}"),
+        })
+    });
+    let transactions = Buffer::new(
+        BoxService::new(transaction::Verifier::new_for_tests(&network, state)),
+        1,
+    );
+    let state = crate::transaction::boxed_state(state);
+    let genesis = (block::Height(0), network.genesis_hash());
+    let end = (block::Height(1), block::Hash([1; 32]));
+    let router = |tip| BlockVerifierRouter {
+        checkpoint: CheckpointVerifier::from_list(
+            [genesis, end],
+            &network,
+            Some(tip),
+            state.clone(),
+        )
+        .expect("a checkpoint list"),
+        max_checkpoint_height: end.0,
+        block: SemanticBlockVerifier::new(
+            &network,
+            state.clone(),
+            crate::transaction::boxed_transaction_verifier(transactions.clone()),
+        ),
+    };
+
+    assert_eq!(
+        router(end)
+            .call(Request::Commit(canopy.clone().into()))
+            .await
+            .expect("Canopy's first block"),
+        canopy.hash()
+    );
+    // Before and after the last checkpoint is verified.
+    for tip in [genesis, end] {
+        let error = router(tip)
+            .call(Request::Commit(before.clone().into()))
+            .await
+            .expect_err("a pre-Canopy block");
+        let RouterError::Checkpoint { source } = &error else {
+            panic!("not the checkpoint verifier's refusal: {error:?}");
+        };
+        match **source {
+            VerifyCheckpointError::TooHigh { height, max_height } if tip == genesis => {
+                assert_eq!((height, max_height), (last, end.0));
+            }
+            VerifyCheckpointError::Finished if tip == end => {}
+            _ => panic!("{error:?}"),
+        }
+        assert_eq!(error.misbehavior_score(), 0);
+    }
 }

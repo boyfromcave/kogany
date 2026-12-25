@@ -158,6 +158,11 @@ impl Family for Block {
                 )
         )
     }
+
+    /// Block storage answers each stage in one completion.
+    fn commits(_: BlockKind) -> bool {
+        false
+    }
 }
 
 /// Which block operations a hold or trigger names.
@@ -173,12 +178,21 @@ pub type Hold = policy::Hold<BlockKind, BlockAllow>;
 pub type Predicates = policy::Predicates<Block>;
 
 /// Why a block scenario can't wait for `trigger`, if no event the node
-/// records drives it: [`Trigger::Handled`](policy::Trigger::Handled), or
+/// records drives it: [`Trigger::Handled`](policy::Trigger::Handled), a
+/// header reactor's reservation or admission, or
 /// [`Trigger::ReplyTaken`](policy::Trigger::ReplyTaken) on anything but a
 /// range read. The module doc says why.
 pub fn undriven(trigger: &Trigger) -> Option<String> {
     let found = trigger.find(&|trigger| match trigger {
-        policy::Trigger::Handled(_) => true,
+        policy::Trigger::Handled(_)
+        | policy::Trigger::Committed(_)
+        | policy::Trigger::Released
+        | policy::Trigger::ReservationOpened(_)
+        | policy::Trigger::SessionAdmitted(_)
+        | policy::Trigger::SessionEnded(_)
+        | policy::Trigger::Retired(_)
+        | policy::Trigger::HeadroomWait(_)
+        | policy::Trigger::StorageStopped(_) => true,
         policy::Trigger::ReplyTaken(select) => {
             !matches!(select.kind, Some(BlockKind::Read | BlockKind::MirrorRead))
         }
@@ -188,6 +202,26 @@ pub fn undriven(trigger: &Trigger) -> Option<String> {
         policy::Trigger::Handled(_) => format!(
             "a block scenario can't wait for {found:?}: nothing the block node records \
              witnesses block sync handling a reply"
+        ),
+        policy::Trigger::Released => format!(
+            "a block scenario can't wait for {found:?}: only a header scenario's control \
+             steps release a hold"
+        ),
+        policy::Trigger::Committed(_) => format!(
+            "a block scenario can't wait for {found:?}: block storage commits and replies in \
+             one completion"
+        ),
+        policy::Trigger::StorageStopped(_) => format!(
+            "a block scenario can't wait for {found:?}: only a header node's storage stop \
+             records one"
+        ),
+        policy::Trigger::ReservationOpened(_)
+        | policy::Trigger::SessionAdmitted(_)
+        | policy::Trigger::SessionEnded(_)
+        | policy::Trigger::Retired(_)
+        | policy::Trigger::HeadroomWait(_) => format!(
+            "a block scenario can't wait for {found:?}: only a header reactor's tap reports \
+             reservations, admissions, session ends, retirements and headroom waits"
         ),
         _ => format!(
             "a block scenario can't wait for {found:?}: only a range read's caller takes its \

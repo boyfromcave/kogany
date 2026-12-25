@@ -276,8 +276,7 @@ proptest! {
     ///
     /// The strategy skips script and signature errors.
     /// `upgrade_dependent_failures_ban_only_v5_and_later` covers them.
-    #[test]
-    fn scored_failures_ban_unless_they_depend_on_the_tip(error in any::<TransactionError>()) {
+    fn scored_failures_property(error in any::<TransactionError>()) {
         let peer = zn::PeerSocketAddr::from(([203, 0, 113, 7], 8233));
         let failure = TransactionDownloadVerifyError::Invalid {
             error: error.clone(),
@@ -295,8 +294,7 @@ proptest! {
 
     /// Cooldowns only replace failures that the previous mempool policy banned, except Ycash's
     /// Sapling no-deposit refusal, which ycashd scores 0.
-    #[test]
-    fn cooldowns_only_replace_previous_bans(error in any::<TransactionError>()) {
+    fn cooldowns_property(error in any::<TransactionError>()) {
         for transaction_version in [4, 5, 6] {
             let failure = TransactionDownloadVerifyError::Invalid {
                 error: error.clone(),
@@ -322,6 +320,29 @@ proptest! {
                 ), "{:?}", error);
             }
         }
+    }
+}
+
+#[test]
+fn scored_failures_ban_unless_they_depend_on_the_tip() {
+    on_a_larger_stack(scored_failures_property);
+}
+
+#[test]
+fn cooldowns_only_replace_previous_bans() {
+    on_a_larger_stack(cooldowns_property);
+}
+
+/// kogany: with Ycash's error variants the strategy of [`TransactionError`] needs more stack in a
+/// debug build for x86-64 than the 2 MiB of a test thread.
+fn on_a_larger_stack(property: fn()) {
+    let result = std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(property)
+        .expect("a thread starts")
+        .join();
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
     }
 }
 
@@ -615,8 +636,9 @@ fn setup(
         sync_status,
         latest_chain_tip,
         chain_tip_change,
-        tokio::sync::mpsc::channel(1).0,
+        crate::components::test_misbehavior::reporter(),
         Vec::new(),
+        zn::UnconditionalPeers::default(),
     );
 
     let mut transaction_receiver = mempool_transaction_subscriber.subscribe();

@@ -56,12 +56,14 @@ pub fn ycashd_block(name: &str) -> (Block, Vec<u8>) {
 }
 
 /// The chain so far, genesis first.
+#[derive(Clone)]
 pub struct Chain {
     pub blocks: Vec<Arc<Block>>,
     network: Network,
     /// The chain history tree after the tip.
     pub history: HistoryTree,
-    template: Block,
+    /// Gives every block its header and its coinbase.
+    pub template: Block,
 }
 
 impl Chain {
@@ -91,11 +93,12 @@ impl Chain {
         let height = Height(self.blocks.len() as u32);
         let mut coinbase = (*self.template.transactions[0]).clone();
         match &mut coinbase {
-            Transaction::V1 { inputs, .. } => match &mut inputs[0] {
+            Transaction::V1 { inputs, .. } | Transaction::V4 { inputs, .. } => match &mut inputs[0]
+            {
                 transparent::Input::Coinbase { height: h, .. } => *h = height,
-                input => panic!("the vector's first transaction is a coinbase: {input:?}"),
+                input => panic!("the template's first transaction is a coinbase: {input:?}"),
             },
-            tx => panic!("the vector's coinbase is version 1: {tx:?}"),
+            tx => panic!("a coinbase of version 1 or 4: {tx:?}"),
         }
         let mut block = Block {
             header: self.template.header.clone(),
@@ -115,7 +118,7 @@ impl Chain {
         self.history
             .push(
                 &self.network,
-                block.clone(),
+                &block,
                 &sapling::tree::NoteCommitmentTree::default().root(),
                 &Default::default(),
                 &Default::default(),

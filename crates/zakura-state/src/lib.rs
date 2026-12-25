@@ -18,6 +18,10 @@
 // them into type aliases would not make the code clearer.
 #![allow(clippy::type_complexity)]
 
+// Ycash spends from Sprout at every height, so the state keeps the Sprout tree and its anchors.
+#[cfg(all(feature = "ycash", not(feature = "sprout")))]
+compile_error!("the `ycash` feature of zakura-state needs its `sprout` feature");
+
 #[macro_use]
 extern crate tracing;
 
@@ -45,7 +49,8 @@ mod tests;
 pub use config::{
     check_and_delete_old_databases, check_and_delete_old_state_databases,
     database_format_version_on_disk, state_database_format_version_on_disk, Config, PruningConfig,
-    StorageMode,
+    StorageMode, DEFAULT_READ_RESULT_CEILING_BYTES, DEFAULT_READ_RESULT_PEERS,
+    READ_RESULT_BLOCKS_PER_PEER,
 };
 pub use constants::{
     state_database_format_version_in_code, MAX_BLOCK_REORG_HEIGHT,
@@ -80,6 +85,7 @@ pub use response::{
 #[cfg(any(test, feature = "header-fuzz"))]
 pub use service::finalized_state::{replay_recovery_rows_bytes, RecoveryRowsReplaySummary};
 pub use service::{
+    block_announcements::{BlockAnnouncements, BlockOrigin, CommittedBlockAnnouncement},
     chain_tip::{ChainTipBlock, ChainTipChange, ChainTipSender, LatestChainTip, TipAction},
     check,
     finalized_state::FinalizedState,
@@ -87,7 +93,7 @@ pub use service::{
     non_finalized_state::NonFinalizedState,
     spawn_init_read_only,
     watch_receiver::WatchReceiver,
-    OutputLocation, ReadState, State, TransactionIndex, TransactionLocation,
+    InitializedState, OutputLocation, ReadState, State, TransactionIndex, TransactionLocation,
 };
 
 // Allow use in the scanner and external tests
@@ -134,7 +140,12 @@ pub use service::finalized_state::{
     validate_final_frontiers_bytes, FinalFrontiersGenerationError, FinalFrontiersValidationError,
 };
 #[cfg(feature = "internal-bench")]
-pub use service::non_finalized_state::{benchmark_height_map, HeightMapBenchmarkSample};
+pub use service::non_finalized_state::{
+    benchmark_chain_snapshot_cycle, benchmark_height_map, benchmark_transparent_indexes,
+    benchmark_transparent_spend_check, AllocationProbe, ChainSnapshotBenchmarkConfig,
+    ChainSnapshotBenchmarkSample, HeightMapBenchmarkSample, TransparentIndexBenchmarkConfig,
+    TransparentIndexBenchmarkSample,
+};
 // kogany (beta3 R1): the record of a refused reorganisation, checked before the node starts.
 #[cfg(feature = "ycash")]
 pub use service::non_finalized_state::reorg_guard::recorded_for as recorded_reorg_refusal;

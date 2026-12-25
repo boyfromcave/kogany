@@ -345,6 +345,8 @@ pub fn transaction_reject(error: &TransactionError, context: Context) -> CxxReje
         | E::SproutJoinSplitsExceedBlockLimit { .. }
         | E::ShieldedCostExceedsBlockBudget { .. }
         | E::Io { .. }
+        | E::StateUnavailable { .. }
+        | E::SproutVerifierNotBuilt
         | E::TryFromSlice { .. }
         | E::OrchardProofSize
         | E::IronwoodProofSize

@@ -267,10 +267,9 @@ fn finalized_rows_equal_the_oracle_and_survive_restart() {
             Some(state_database_format_version_in_code()),
             "{name}: a new database is created in the current format"
         );
-        // kogany (Yugen M5, Y6): the `yugen` build is one minor version on (the Yugen pool state).
         assert_eq!(
             state_database_format_version_in_code().minor,
-            3 + u64::from(cfg!(feature = "yugen"))
+            if cfg!(feature = "yugen") { 8 } else { 3 }
         );
         assert_rows(&state.db, &fx, 0..fx.blocks.len(), "fresh");
         // By hash too, and nothing above the tip.
@@ -614,7 +613,7 @@ fn upgrade_on_a_pruned_database_counts_but_does_not_monitor() {
     let db = &state.db;
     let len = fx.blocks.len();
     assert!(
-        db.block(height(len / 2).into()).is_none(),
+        db.block(height(len / 2).into()).unwrap().is_none(),
         "bodies are pruned"
     );
     // A pruned node that synced on this format has every row: it wrote them as it committed.

@@ -28,7 +28,7 @@ use zakura_chain::{
         testnet::{ConfiguredActivationHeights, Parameters},
         Network, NetworkUpgrade, GLOBAL_SHIELDED_BUDGET, ORCHARD_PROTOCOL_BLOCK_ACTION_LIMIT,
     },
-    primitives::{ed25519, Groth16Proof},
+    primitives::Groth16Proof,
     sapling,
     serialization::{
         AtLeastOne, DateTime32, ZcashDeserialize, ZcashDeserializeInto, ZcashSerialize,
@@ -44,6 +44,9 @@ use zakura_chain::{
     transparent::{self, CoinbaseSpendRestriction},
 };
 use zakura_chain::{ironwood, orchard};
+
+#[cfg(feature = "sprout")]
+use ed25519_zebra as ed25519;
 
 use zakura_node_services::mempool;
 use zakura_state::ValidateContextError;
@@ -68,6 +71,105 @@ mod sync_guard;
 
 #[cfg(feature = "ycash")]
 mod mempool_precheck;
+
+#[tokio::test]
+async fn cancelled_owned_transaction_verification_keeps_queued_script_charge() {
+    use std::task::{Context, Waker};
+    use zakura_node_services::block_memory::{Admission, DecodedBlockPool};
+
+    let block =
+        Block::zcash_deserialize(&zakura_test::vectors::BLOCK_MAINNET_434873_BYTES[..]).unwrap();
+    let height = block.coinbase_height().unwrap();
+    let time = block.header.time;
+    let index = block
+        .transactions
+        .iter()
+        .position(|tx| {
+            matches!(
+                tx.as_ref(),
+                Transaction::V4 {
+                    joinsplit_data: None,
+                    sapling_shielded_data: None,
+                    ..
+                }
+            ) && !tx.is_coinbase()
+        })
+        .expect("the block contains a transparent V4 spend");
+    let bytes = block.attributed_memory_size_bytes();
+    let pool = DecodedBlockPool::for_pipeline(std::num::NonZeroU64::MAX, bytes);
+    let owner = pool.try_admit(block, Admission::WithinLimit).unwrap();
+    let transaction = owner.transaction(index).unwrap();
+    let known_utxos: HashMap<_, _> = transaction
+        .spent_outpoints()
+        .map(|outpoint| {
+            (
+                outpoint,
+                transparent::OrderedUtxo {
+                    utxo: transparent::Utxo {
+                        output: transparent::Output {
+                            value: 0.try_into().unwrap(),
+                            lock_script: transparent::Script::new(&[]),
+                        },
+                        height: Height(1),
+                        from_coinbase: false,
+                    },
+                    tx_index_in_block: 0,
+                },
+            )
+        })
+        .collect();
+    let known_outpoint_hashes = known_utxos.keys().map(|outpoint| outpoint.hash).collect();
+    let mut verifier = Verifier::new_for_tests(
+        &Network::Mainnet,
+        service_fn(|_| async { panic!("all spent outputs are supplied by the request") }),
+    );
+    let mut future = verifier.call(Request::Block {
+        transaction_id: transaction.unmined_id(),
+        transaction,
+        known_utxos: Arc::new(known_utxos),
+        known_outpoint_hashes: Arc::new(known_outpoint_hashes),
+        parent_utxos: Arc::new(HashMap::new()),
+        height,
+        time,
+        vault_snapshot: None,
+    });
+    drop(owner);
+    let workers = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    workers.install(|| {
+        let result = future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        assert!(
+            result.is_pending(),
+            "verification must queue script work: {result:?}"
+        );
+        drop(future);
+        assert_eq!(
+            pool.reserved_bytes(),
+            bytes,
+            "the transaction verifier must pass ownership to its queued script jobs"
+        );
+    });
+    timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let available = pool.capacity().notified();
+            tokio::pin!(available);
+            available.as_mut().enable();
+            if pool.reserved_bytes() == 0 {
+                break;
+            }
+            available.await;
+        }
+    })
+    .await
+    .expect("queued script workers release their ownership");
+}
+
+// kogany: upstream's `mempool_precheck.rs`; that name is taken by a test file of kogany.
+mod mempool_chain_precheck;
 
 /// Returns the timeout duration for tests, extended when running under coverage
 /// instrumentation to account for the performance overhead.
@@ -121,10 +223,11 @@ fn block_lookup_fixture_from(
         orchard_shielded_data: None,
     });
     let request = Request::Block {
-        transaction_hash: transaction.hash(),
-        transaction,
+        transaction_id: transaction.unmined_id(),
+        transaction: transaction.into(),
         known_outpoint_hashes: Arc::new(HashSet::new()),
         known_utxos: Arc::new(known_utxos),
+        parent_utxos: Arc::new(HashMap::new()),
         height: Height(2),
         time: Utc::now(),
         vault_snapshot: None,
@@ -470,6 +573,9 @@ async fn block_utxo_lookup_refills_window_and_cancels_on_drop() {
 async fn mempool_utxo_lookups_remain_serial_and_preserve_input_order() {
     let (block_request, expected) = block_lookup_fixture(4, 0);
     let transaction = block_request.transaction();
+    let super::TransactionHandle::Shared(mempool_transaction) = &transaction else {
+        panic!("the fixture supplies a shared transaction");
+    };
     let outpoints: Vec<_> = transaction
         .inputs()
         .iter()
@@ -498,7 +604,7 @@ async fn mempool_utxo_lookups_remain_serial_and_preserve_input_order() {
         async move { response.await.unwrap() }
     });
     let request = Request::Mempool {
-        transaction: transaction.clone().into(),
+        transaction: mempool_transaction.clone().into(),
         height: Height(2),
     };
     let lookup = Verifier::spent_utxos(
@@ -1243,9 +1349,14 @@ async fn mempool_request_with_missing_input_is_rejected() {
         let verifier = Verifier::new_for_tests(&net, state.clone());
 
         let (height, tx) = transactions_from_blocks(net.block_iter())
-            .find(|(_, tx)| !(tx.is_coinbase() || tx.inputs().is_empty()))
+            .find(|(_, tx)| {
+                tx.version() >= 4
+                    && !tx.is_coinbase()
+                    && !tx.inputs().is_empty()
+                    && !tx.lock_time_is_time()
+            })
             .expect(
-                "At least one non-coinbase transaction with transparent inputs in test vectors",
+                "test vectors include a supported non-coinbase transaction with transparent inputs and no time lock",
             );
 
         let input_outpoint = match tx.inputs()[0] {
@@ -1253,8 +1364,7 @@ async fn mempool_request_with_missing_input_is_rejected() {
             transparent::Input::Coinbase { .. } => panic!("requires a non-coinbase transaction"),
         };
 
-        // The first non-coinbase transaction with transparent inputs in our test vectors
-        // does not use a lock time, so we don't see Request::BestChainNextMedianTimePast here
+        // The fixture needs no median-time lookup, so the missing input is the first query.
 
         let state_req = state
             .expect_request(zakura_state::Request::UnspentBestChainUtxo(input_outpoint))
@@ -1268,6 +1378,49 @@ async fn mempool_request_with_missing_input_is_rejected() {
         let (rsp, _) = futures::join!(verifier_req, state_req);
 
         assert_eq!(rsp, Err(TransactionError::TransparentInputNotFound));
+    }
+}
+
+/// Only a lookup timeout reports a missing input. A state refusal reports the state as
+/// unavailable, so a mempool caller cannot mistake lost capacity for missing data.
+#[tokio::test]
+async fn mempool_lookup_refusal_stays_distinct_from_a_missing_input() {
+    let net = Network::Mainnet;
+    // The mempool rejects an unsupported version before it looks up any input.
+    let (height, tx) = transactions_from_blocks(net.block_iter())
+        .find(|(_, tx)| {
+            tx.version() >= 4
+                && !tx.is_coinbase()
+                && !tx.inputs().is_empty()
+                && !tx.lock_time_is_time()
+        })
+        .expect(
+            "test vectors include a supported non-coinbase transaction with transparent inputs and no time lock",
+        );
+
+    for elapsed in [false, true] {
+        let state = service_fn(move |_: zakura_state::Request| async move {
+            Err::<zakura_state::Response, BoxError>(if elapsed {
+                tower::timeout::error::Elapsed::new().into()
+            } else {
+                zakura_node_services::block_memory::AdmissionFailure::Capacity.into()
+            })
+        });
+        let error = Verifier::new_for_tests(&net, state)
+            .oneshot(Request::Mempool {
+                transaction: tx.clone().into(),
+                height,
+            })
+            .await
+            .unwrap_err();
+        if elapsed {
+            assert_eq!(error, TransactionError::TransparentInputNotFound);
+        } else {
+            assert!(
+                matches!(error, TransactionError::StateUnavailable(_)),
+                "{error}"
+            );
+        }
     }
 }
 
@@ -1721,7 +1874,7 @@ async fn dont_skip_verification_of_block_transactions_in_mempool() {
         orchard_shielded_data: None,
     };
 
-    let tx_hash = tx.hash();
+    let tx_id = tx.unmined_id();
     let input_outpoint = match tx.inputs()[0] {
         transparent::Input::PrevOut { outpoint, .. } => outpoint,
         transparent::Input::Coinbase { .. } => panic!("requires a non-coinbase transaction"),
@@ -1802,10 +1955,11 @@ async fn dont_skip_verification_of_block_transactions_in_mempool() {
     );
 
     let make_request = |known_outpoint_hashes| Request::Block {
-        transaction_hash: tx_hash,
-        transaction: Arc::new(tx),
+        transaction_id: tx_id,
+        transaction: Arc::new(tx).into(),
         known_outpoint_hashes,
         known_utxos: Arc::new(HashMap::new()),
+        parent_utxos: Arc::new(HashMap::new()),
         height,
         time: Utc::now(),
         vault_snapshot: None,
@@ -2229,9 +2383,10 @@ async fn v5_transaction_is_rejected_before_nu5_activation() {
         assert_eq!(
             verifier
                 .oneshot(Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: Arc::new(tx),
+                    transaction_id: tx.unmined_id(),
+                    transaction: Arc::new(tx).into(),
                     known_utxos: Arc::new(HashMap::new()),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     height: sapling.activation_height(&net).expect("height"),
                     time: DateTime::<Utc>::MAX_UTC,
@@ -2260,9 +2415,10 @@ async fn v5_transaction_is_accepted_after_nu5_activation() {
 
         let verif_res = Verifier::new_for_tests(&net, state)
             .oneshot(Request::Block {
-                transaction_hash: tx.hash(),
-                transaction: Arc::new(tx),
+                transaction_id: tx.unmined_id(),
+                transaction: Arc::new(tx).into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height: tx_height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -2316,9 +2472,10 @@ async fn v4_transaction_with_transparent_transfer_is_accepted() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2364,9 +2521,10 @@ async fn v4_transaction_with_last_valid_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2413,9 +2571,10 @@ async fn v4_coinbase_transaction_with_low_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2464,9 +2623,10 @@ async fn v4_transaction_with_too_low_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2518,9 +2678,10 @@ async fn v4_transaction_with_exceeding_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2578,9 +2739,10 @@ async fn v4_coinbase_transaction_with_exceeding_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2633,9 +2795,10 @@ async fn v4_coinbase_transaction_is_accepted() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2692,9 +2855,10 @@ async fn v4_transaction_with_transparent_transfer_is_rejected_by_the_script() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2750,9 +2914,10 @@ async fn v4_transaction_with_conflicting_transparent_spend_is_rejected() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2776,7 +2941,6 @@ fn v4_transaction_with_conflicting_sprout_nullifier_inside_joinsplit_is_rejected
     let _init_guard = zakura_test::init();
     zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
         let network = Network::Mainnet;
-        let nu = NetworkUpgrade::Canopy;
 
         let canopy_activation_height = NetworkUpgrade::Canopy
             .activation_height(&network)
@@ -2786,14 +2950,14 @@ fn v4_transaction_with_conflicting_sprout_nullifier_inside_joinsplit_is_rejected
             (canopy_activation_height + 10).expect("transaction block height is too large");
 
         // Create a fake Sprout join split
-        let (mut joinsplit_data, signing_key) = mock_sprout_join_split_data();
+        let mut joinsplit_data = mock_sprout_join_split_data();
 
         // Make both nullifiers the same inside the joinsplit transaction
         let duplicate_nullifier = joinsplit_data.first.nullifiers[0];
         joinsplit_data.first.nullifiers[1] = duplicate_nullifier;
 
         // Create a V4 transaction
-        let mut transaction = Transaction::V4 {
+        let transaction = Transaction::V4 {
             inputs: vec![],
             outputs: vec![],
             lock_time: LockTime::Height(block::Height(0)),
@@ -2803,18 +2967,8 @@ fn v4_transaction_with_conflicting_sprout_nullifier_inside_joinsplit_is_rejected
             yugen: None,
         };
 
-        // Sign the transaction
-        let sighash = transaction
-            .sighash(nu, HashType::ALL, Arc::new(Vec::new()), None)
-            .expect("network upgrade should be valid for tx");
-
-        match &mut transaction {
-            Transaction::V4 {
-                joinsplit_data: Some(joinsplit_data),
-                ..
-            } => joinsplit_data.sig = signing_key.sign(sighash.as_ref()),
-            _ => unreachable!("Mock transaction was created incorrectly"),
-        }
+        // `check::spend_conflicts` rejects the duplicate before any signature is
+        // checked, so the JoinSplit signature can stay unsigned.
 
         let state_service =
             service_fn(|_| async { unreachable!("State service should not be called") });
@@ -2822,9 +2976,10 @@ fn v4_transaction_with_conflicting_sprout_nullifier_inside_joinsplit_is_rejected
 
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction: Arc::new(transaction),
+                transaction_id: transaction.unmined_id(),
+                transaction: Arc::new(transaction).into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height: transaction_block_height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -2847,7 +3002,6 @@ fn v4_transaction_with_conflicting_sprout_nullifier_across_joinsplits_is_rejecte
     let _init_guard = zakura_test::init();
     zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
         let network = Network::Mainnet;
-        let nu = NetworkUpgrade::Canopy;
 
         let canopy_activation_height = NetworkUpgrade::Canopy
             .activation_height(&network)
@@ -2857,7 +3011,7 @@ fn v4_transaction_with_conflicting_sprout_nullifier_across_joinsplits_is_rejecte
             (canopy_activation_height + 10).expect("transaction block height is too large");
 
         // Create a fake Sprout join split
-        let (mut joinsplit_data, signing_key) = mock_sprout_join_split_data();
+        let mut joinsplit_data = mock_sprout_join_split_data();
 
         // Duplicate a nullifier from the created joinsplit
         let duplicate_nullifier = joinsplit_data.first.nullifiers[1];
@@ -2870,7 +3024,7 @@ fn v4_transaction_with_conflicting_sprout_nullifier_across_joinsplits_is_rejecte
         joinsplit_data.rest.push(new_joinsplit);
 
         // Create a V4 transaction
-        let mut transaction = Transaction::V4 {
+        let transaction = Transaction::V4 {
             inputs: vec![],
             outputs: vec![],
             lock_time: LockTime::Height(block::Height(0)),
@@ -2880,18 +3034,8 @@ fn v4_transaction_with_conflicting_sprout_nullifier_across_joinsplits_is_rejecte
             yugen: None,
         };
 
-        // Sign the transaction
-        let sighash = transaction
-            .sighash(nu, HashType::ALL, Arc::new(Vec::new()), None)
-            .expect("network upgrade should be valid for tx");
-
-        match &mut transaction {
-            Transaction::V4 {
-                joinsplit_data: Some(joinsplit_data),
-                ..
-            } => joinsplit_data.sig = signing_key.sign(sighash.as_ref()),
-            _ => unreachable!("Mock transaction was created incorrectly"),
-        }
+        // `check::spend_conflicts` rejects the duplicate before any signature is
+        // checked, so the JoinSplit signature can stay unsigned.
 
         let state_service =
             service_fn(|_| async { unreachable!("State service should not be called") });
@@ -2899,9 +3043,10 @@ fn v4_transaction_with_conflicting_sprout_nullifier_across_joinsplits_is_rejecte
 
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction: Arc::new(transaction),
+                transaction_id: transaction.unmined_id(),
+                transaction: Arc::new(transaction).into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height: transaction_block_height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -2964,9 +3109,10 @@ async fn v5_transaction_with_transparent_transfer_is_accepted() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -2978,6 +3124,122 @@ async fn v5_transaction_with_transparent_transfer_is_accepted() {
         result.expect("unexpected error response").tx_id(),
         transaction_hash
     );
+}
+
+/// Parent caches request only omitted outputs and preserve input order across cache gaps.
+#[tokio::test]
+async fn block_transaction_with_parent_utxos_skips_state_lookups() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for retained_indices in [&[][..], &[0][..], &[0, 1][..], &[0, 1, 2][..], &[1][..]] {
+        let network = Network::new_default_testnet();
+        // kogany: Ycash has no NU5 and no version 5.
+        let network_upgrade = if cfg!(feature = "ycash") {
+            NetworkUpgrade::Canopy
+        } else {
+            NetworkUpgrade::Nu5
+        };
+        let transaction_block_height = (network_upgrade
+            .activation_height(&network)
+            .expect("the activation height is specified")
+            + 10)
+            .expect("transaction block height is valid");
+        let source_height = (transaction_block_height - 1).expect("source block height is valid");
+
+        let mut inputs = Vec::new();
+        let mut parent_utxos = HashMap::new();
+        for index in 0..3 {
+            let (mut input, _, mut utxos) = mock_transparent_transfer(
+                source_height,
+                true,
+                index,
+                Amount::try_from(1).expect("valid value"),
+            );
+            // Each input must unlock its own output, so reordered outputs fail verification.
+            let value = u8::try_from(index + 1).expect("three input values fit in a byte");
+            let transparent::Input::PrevOut { unlock_script, .. } = &mut input else {
+                unreachable!("the fixture spends a previous output");
+            };
+            *unlock_script = transparent::Script::new(&[1, value]);
+            for utxo in utxos.values_mut() {
+                // Push the matching value, then OP_EQUAL.
+                utxo.utxo.output.lock_script = transparent::Script::new(&[1, value, 0x87]);
+            }
+            inputs.push(input);
+            parent_utxos.extend(
+                utxos
+                    .into_iter()
+                    .map(|(outpoint, utxo)| (outpoint, utxo.utxo)),
+            );
+        }
+        #[cfg(feature = "ycash")]
+        let transaction = Transaction::V4 {
+            inputs,
+            outputs: vec![transparent_output(1)],
+            lock_time: LockTime::Height(block::Height(0)),
+            expiry_height: (transaction_block_height + 1).expect("expiry height is valid"),
+            joinsplit_data: None,
+            sapling_shielded_data: None,
+            yugen: None,
+        };
+        #[cfg(not(feature = "ycash"))]
+        let transaction = Transaction::V5 {
+            inputs,
+            outputs: vec![transparent_output(1)],
+            lock_time: LockTime::Height(block::Height(0)),
+            expiry_height: (transaction_block_height + 1).expect("expiry height is valid"),
+            sapling_shielded_data: None,
+            orchard_shielded_data: None,
+            network_upgrade,
+        };
+        let transaction_hash = transaction.unmined_id();
+
+        let mut uncached = HashMap::new();
+        for (index, input) in transaction.inputs().iter().enumerate() {
+            if retained_indices.contains(&index) {
+                continue;
+            }
+            let outpoint = input.outpoint().expect("all inputs spend parent outputs");
+            uncached.insert(outpoint, parent_utxos.remove(&outpoint).unwrap());
+        }
+        let uncached = Arc::new(uncached);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let state_reads = reads.clone();
+        let state_service = service_fn(move |request: zakura_state::Request| {
+            let uncached = uncached.clone();
+            let reads = state_reads.clone();
+            async move {
+                let zakura_state::Request::AwaitUtxo(outpoint) = request else {
+                    panic!("only uncached inputs require a state lookup: {request:?}");
+                };
+                let utxo = uncached
+                    .get(&outpoint)
+                    .expect("retained inputs must not be reread");
+                reads.fetch_add(1, Ordering::Relaxed);
+                Ok::<_, BoxError>(zakura_state::Response::Utxo(utxo.clone()))
+            }
+        });
+        let verifier = Verifier::new_for_tests(&network, state_service);
+
+        let result = verifier
+            .oneshot(Request::Block {
+                transaction_id: transaction.unmined_id(),
+                transaction: Arc::new(transaction).into(),
+                known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(parent_utxos),
+                known_outpoint_hashes: Arc::new(HashSet::new()),
+                height: transaction_block_height,
+                time: DateTime::<Utc>::MAX_UTC,
+                vault_snapshot: None,
+            })
+            .await;
+
+        assert_eq!(
+            result.expect("the transaction verifies").tx_id(),
+            transaction_hash
+        );
+        assert_eq!(reads.load(Ordering::Relaxed), 3 - retained_indices.len());
+    }
 }
 
 /// Tests if a non-coinbase V5 transaction with the last valid expiry height is
@@ -3016,9 +3278,10 @@ async fn v5_transaction_with_last_valid_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3065,9 +3328,10 @@ async fn v5_coinbase_transaction_expiry_height() {
     let result = verifier
         .clone()
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3089,9 +3353,10 @@ async fn v5_coinbase_transaction_expiry_height() {
     let result = verifier
         .clone()
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(new_transaction.clone()),
+            transaction_id: new_transaction.unmined_id(),
+            transaction: Arc::new(new_transaction.clone()).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3121,9 +3386,10 @@ async fn v5_coinbase_transaction_expiry_height() {
     let result = verifier
         .clone()
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(new_transaction.clone()),
+            transaction_id: new_transaction.unmined_id(),
+            transaction: Arc::new(new_transaction.clone()).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3162,9 +3428,10 @@ async fn v5_coinbase_transaction_expiry_height() {
     let verification_result = verifier
         .clone()
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(new_transaction.clone()),
+            transaction_id: new_transaction.unmined_id(),
+            transaction: Arc::new(new_transaction.clone()).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3219,9 +3486,10 @@ async fn v5_transaction_with_too_low_expiry_height() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3273,9 +3541,10 @@ async fn v5_transaction_with_exceeding_expiry_height() {
     let network = configured_network_with_nu7(None);
     let verification_result = Verifier::new_for_tests(&network, state)
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction.clone()),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction.clone()).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: height_max,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3333,9 +3602,10 @@ async fn v5_coinbase_transaction_is_accepted() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3396,9 +3666,10 @@ async fn v5_transaction_with_transparent_transfer_is_rejected_by_the_script() {
 
     let result = verifier
         .oneshot(Request::Block {
-            transaction_hash: transaction.hash(),
-            transaction: Arc::new(transaction),
+            transaction_id: transaction.unmined_id(),
+            transaction: Arc::new(transaction).into(),
             known_utxos: Arc::new(known_utxos),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height: transaction_block_height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -3446,9 +3717,10 @@ async fn v5_transaction_with_conflicting_transparent_spend_is_rejected() {
 
         let verification_result = Verifier::new_for_tests(&network, state)
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction: Arc::new(transaction),
+                transaction_id: transaction.unmined_id(),
+                transaction: Arc::new(transaction).into(),
                 known_utxos: Arc::new(known_utxos),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -3468,6 +3740,7 @@ async fn v5_transaction_with_conflicting_transparent_spend_is_rejected() {
 /// Test if signed V4 transaction with a dummy [`sprout::JoinSplit`] is accepted.
 ///
 /// This test verifies if the transaction verifier correctly accepts a signed transaction.
+#[cfg(feature = "sprout")]
 #[test]
 // kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, V5 transactions, Zcash
 // Mainnet heights, Equihash (200, 9)); not run on Ycash.
@@ -3495,9 +3768,10 @@ fn v4_with_signed_sprout_transfer_is_accepted() {
         // Test the transaction verifier
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -3512,10 +3786,57 @@ fn v4_with_signed_sprout_transfer_is_accepted() {
     })
 }
 
+/// Test that a build without the `sprout` feature refuses a valid mainnet Sprout transfer
+/// as a retryable local failure, so the block carrying it is never recorded as invalid.
+#[cfg(not(feature = "sprout"))]
+#[test]
+fn v4_with_signed_sprout_transfer_is_retryable_without_sprout_feature() {
+    use zakura_header_chain::{BodyVerificationClass, TransientBodyFailureKind};
+
+    let _init_guard = zakura_test::init();
+    zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
+        let network = Network::Mainnet;
+
+        let (height, transaction) = test_transactions(&network)
+            .rev()
+            .filter(|(_, transaction)| {
+                !transaction.is_coinbase() && transaction.inputs().is_empty()
+            })
+            .find(|(_, transaction)| transaction.sprout_groth16_joinsplits().next().is_some())
+            .expect("No transaction found with Groth16 JoinSplits");
+
+        let state_service =
+            service_fn(|_| async { unreachable!("State service should not be called") });
+        let verifier = Verifier::new_for_tests(&network, state_service);
+
+        let error = verifier
+            .oneshot(Request::Block {
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
+                known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
+                known_outpoint_hashes: Arc::new(HashSet::new()),
+                height,
+                time: DateTime::<Utc>::MAX_UTC,
+                vault_snapshot: None,
+            })
+            .await
+            .expect_err("a build without Sprout cannot verify a JoinSplit proof");
+
+        assert_eq!(error, TransactionError::SproutVerifierNotBuilt);
+        assert_eq!(
+            error.body_verification_class(),
+            BodyVerificationClass::Retryable(TransientBodyFailureKind::VerifierUnavailable),
+        );
+        assert_eq!(error.mempool_misbehavior_score(), 0);
+    })
+}
+
 /// Test if an V4 transaction with a modified [`sprout::JoinSplit`] is rejected.
 ///
 /// This test verifies if the transaction verifier correctly rejects the transaction because of the
 /// invalid JoinSplit.
+#[cfg(feature = "sprout")]
 #[test]
 // kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, V5 transactions, Zcash
 // Mainnet heights, Equihash (200, 9)); not run on Ycash.
@@ -3525,7 +3846,7 @@ fn v4_with_modified_joinsplit_is_rejected() {
     zakura_test::MULTI_THREADED_RUNTIME.block_on(async {
         v4_with_joinsplit_is_rejected_for_modification(
             JoinSplitModification::CorruptSignature,
-            TransactionError::Ed25519(ed25519::Error::InvalidSignature),
+            TransactionError::Ed25519(ed25519::Error::InvalidSignature.to_string()),
         )
         .await;
 
@@ -3543,6 +3864,7 @@ fn v4_with_modified_joinsplit_is_rejected() {
     })
 }
 
+#[cfg(feature = "sprout")]
 async fn v4_with_joinsplit_is_rejected_for_modification(
     modification: JoinSplitModification,
     expected_error: TransactionError,
@@ -3587,9 +3909,10 @@ async fn v4_with_joinsplit_is_rejected_for_modification(
         let result = verifier
             .clone()
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction: transaction.clone(),
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.clone().into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -3643,9 +3966,10 @@ fn v4_and_v5_with_sapling_spends() {
         let result = timeout(
             test_timeout(),
             verifier.oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -3684,9 +4008,10 @@ fn v4_and_v5_with_sapling_spends() {
                 timeout(
                     test_timeout(),
                     verifier.oneshot(Request::Block {
-                        transaction_hash: tx.hash(),
-                        transaction: Arc::new(tx),
+                        transaction_id: tx.unmined_id(),
+                        transaction: Arc::new(tx).into(),
                         known_utxos: Arc::new(HashMap::new()),
+                        parent_utxos: Arc::new(HashMap::new()),
                         known_outpoint_hashes: Arc::new(HashSet::new()),
                         height,
                         time: DateTime::<Utc>::MAX_UTC,
@@ -3876,8 +4201,8 @@ fn v4_with_invalid_sapling_proof_returns_typed_error() {
 
         let known_outpoint_hashes = Arc::new(HashSet::new());
         let _block_batch_flush =
-            crate::primitives::register_block_verifier_batch_flush(&known_outpoint_hashes, 1);
-        let transaction_hash = transaction.hash();
+            crate::primitives::flush::BlockFlush::register(&known_outpoint_hashes, 1);
+        let transaction_id = transaction.unmined_id();
         let transaction_verifier = Verifier::new_for_tests(
             &network,
             service_fn(|_| async { unreachable!("fixture has no transparent inputs") }),
@@ -3885,9 +4210,10 @@ fn v4_with_invalid_sapling_proof_returns_typed_error() {
         let block_transaction_result = timeout(
             test_timeout(),
             transaction_verifier.oneshot(Request::Block {
-                transaction_hash,
-                transaction,
+                transaction_id,
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes,
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -3998,9 +4324,10 @@ fn v4_with_duplicate_sapling_spends() {
         // Test the transaction verifier
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -4018,6 +4345,10 @@ fn v4_with_duplicate_sapling_spends() {
 }
 
 /// Test if a V4 transaction with Sapling outputs but no spends is accepted by the verifier.
+///
+/// With no transparent inputs and no Sapling spends, the selected transaction is funded by a
+/// Sprout JoinSplit, so verifying it needs the Sprout verifier.
+#[cfg(feature = "sprout")]
 #[test]
 // kogany: Zcash block and transaction vectors (NU5-and-later branch IDs, V5 transactions, Zcash
 // Mainnet heights, Equihash (200, 9)); not run on Ycash.
@@ -4048,9 +4379,10 @@ fn v4_with_sapling_outputs_and_no_spends() {
         // Test the transaction verifier
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -4107,9 +4439,10 @@ fn sapling_output_with_invalid_ephemeral_key_is_rejected() {
 
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -4181,9 +4514,10 @@ fn sapling_v4_output_with_invalid_value_commitment_is_rejected_after_roundtrip()
 
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -4236,9 +4570,10 @@ fn sapling_coinbase_output_with_invalid_value_commitment_is_rejected() {
 
         let result = verifier
             .oneshot(Request::Block {
-                transaction_hash: transaction.hash(),
-                transaction,
+                transaction_id: transaction.unmined_id(),
+                transaction: transaction.into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -4325,9 +4660,10 @@ fn sapling_spends_with_invalid_value_commitments_are_rejected_after_roundtrip() 
 
             let result = verifier
                 .oneshot(Request::Block {
-                    transaction_hash: transaction.hash(),
-                    transaction,
+                    transaction_id: transaction.unmined_id(),
+                    transaction: transaction.into(),
                     known_utxos: Arc::new(HashMap::new()),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     height,
                     time: DateTime::<Utc>::MAX_UTC,
@@ -4544,9 +4880,10 @@ async fn v5_with_duplicate_sapling_spends() {
         assert_eq!(
             verifier
                 .oneshot(Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: Arc::new(tx),
+                    transaction_id: tx.unmined_id(),
+                    transaction: Arc::new(tx).into(),
                     known_utxos: Arc::new(HashMap::new()),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     height,
                     time: DateTime::<Utc>::MAX_UTC,
@@ -4610,9 +4947,10 @@ async fn v5_with_duplicate_orchard_action() {
         assert_eq!(
             verifier
                 .oneshot(Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: Arc::new(tx),
+                    transaction_id: tx.unmined_id(),
+                    transaction: Arc::new(tx).into(),
                     known_utxos: Arc::new(HashMap::new()),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     height,
                     time: DateTime::<Utc>::MAX_UTC,
@@ -4934,9 +5272,10 @@ async fn orchard_disabling_soft_fork_rejects_orchard_actions_in_blocks_and_mempo
         service_fn(|_| async { unreachable!("state service should not be called") }),
     )
     .oneshot(Request::Block {
-        transaction_hash: tx.hash(),
-        transaction: Arc::new(tx.clone()),
+        transaction_id: tx.unmined_id(),
+        transaction: Arc::new(tx.clone()).into(),
         known_utxos: Arc::new(HashMap::new()),
+        parent_utxos: Arc::new(HashMap::new()),
         known_outpoint_hashes: Arc::new(HashSet::new()),
         height,
         time: DateTime::<Utc>::MAX_UTC,
@@ -5128,9 +5467,10 @@ fn orchard_disabling_soft_fork_accepts_orchard_actions_below_activation_height()
 
         let accept_response = accept_verifier
             .oneshot(Request::Block {
-                transaction_hash: tx.hash(),
-                transaction: Arc::new(tx.clone()),
+                transaction_id: tx.unmined_id(),
+                transaction: Arc::new(tx.clone()).into(),
                 known_utxos: Arc::new(HashMap::new()),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
                 time: DateTime::<Utc>::MAX_UTC,
@@ -5155,9 +5495,10 @@ fn orchard_disabling_soft_fork_accepts_orchard_actions_below_activation_height()
             service_fn(|_| async { unreachable!("state service should not be called") }),
         )
         .oneshot(Request::Block {
-            transaction_hash: tx.hash(),
-            transaction: Arc::new(tx),
+            transaction_id: tx.unmined_id(),
+            transaction: Arc::new(tx).into(),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             known_outpoint_hashes: Arc::new(HashSet::new()),
             height,
             time: DateTime::<Utc>::MAX_UTC,
@@ -5295,9 +5636,10 @@ async fn v5_consensus_branch_ids() {
             let block_req = verifier
                 .clone()
                 .oneshot(Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: Arc::new(tx.clone()),
+                    transaction_id: tx.unmined_id(),
+                    transaction: Arc::new(tx.clone()).into(),
                     known_utxos: known_utxos.clone(),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     // The consensus branch ID of the tx is outdated for this height.
                     height,
@@ -5364,9 +5706,10 @@ async fn v5_consensus_branch_ids() {
             let block_req = verifier
                 .clone()
                 .oneshot(Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: Arc::new(tx.clone()),
+                    transaction_id: tx.unmined_id(),
+                    transaction: Arc::new(tx.clone()).into(),
                     known_utxos: known_utxos.clone(),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     // The consensus branch ID of the tx is supported by this height.
                     height,
@@ -5424,9 +5767,10 @@ async fn v5_consensus_branch_ids() {
             let block_req = verifier
                 .clone()
                 .oneshot(Request::Block {
-                    transaction_hash: tx.hash(),
-                    transaction: Arc::new(tx.clone()),
+                    transaction_id: tx.unmined_id(),
+                    transaction: Arc::new(tx.clone()).into(),
                     known_utxos: known_utxos.clone(),
+                    parent_utxos: Arc::new(HashMap::new()),
                     known_outpoint_hashes: Arc::new(HashSet::new()),
                     // The consensus branch ID of the tx is not supported by this height.
                     height,
@@ -5581,12 +5925,9 @@ fn mock_coinbase_transparent_output(
 /// Create a mock [`sprout::JoinSplit`] and include it in a [`transaction::JoinSplitData`].
 ///
 /// This creates a dummy join split. By itself it is invalid, but it is useful for including in a
-/// transaction to check the signatures.
-///
-/// The [`transaction::JoinSplitData`] with the dummy [`sprout::JoinSplit`] is returned together
-/// with the [`ed25519::SigningKey`] that can be used to create a signature to later add to the
-/// returned join split data.
-fn mock_sprout_join_split_data() -> (JoinSplitData<Groth16Proof>, ed25519::SigningKey) {
+/// transaction to check the rules that run before any proof or signature is verified. Its
+/// `joinSplitPubKey` and `joinSplitSig` are zero bytes.
+fn mock_sprout_join_split_data() -> JoinSplitData<Groth16Proof> {
     // Prepare dummy inputs for the join split
     let zero_amount = 0_i32
         .try_into()
@@ -5616,22 +5957,17 @@ fn mock_sprout_join_split_data() -> (JoinSplitData<Groth16Proof>, ed25519::Signi
         enc_ciphertexts: [encrypted_note; 2],
     };
 
-    // Create a usable signing key
-    let signing_key = ed25519::SigningKey::new(rand_core::OsRng);
-    let verification_key = ed25519::VerificationKey::from(&signing_key);
-
     // Populate join split data with the dummy join split.
-    let joinsplit_data = JoinSplitData {
+    JoinSplitData {
         first: joinsplit,
         rest: vec![],
-        pub_key: verification_key.into(),
+        pub_key: [0u8; 32].into(),
         sig: [0u8; 64].into(),
-    };
-
-    (joinsplit_data, signing_key)
+    }
 }
 
 /// A type of JoinSplit modification to test.
+#[cfg(feature = "sprout")]
 #[derive(Clone, Copy)]
 enum JoinSplitModification {
     // Corrupt a signature, making it invalid.
@@ -5643,6 +5979,7 @@ enum JoinSplitModification {
 }
 
 /// Modify a [`JoinSplitData`] following the given modification type.
+#[cfg(feature = "sprout")]
 fn modify_joinsplit_data(
     joinsplit_data: &mut JoinSplitData<Groth16Proof>,
     modification: JoinSplitModification,
@@ -6366,7 +6703,8 @@ async fn block_with_garbage_orchard_proofs_is_rejected() {
         sapling_shielded_data: None,
         orchard_shielded_data: None,
     };
-    insert_fake_orchard_shielded_data(&mut tx);
+    // Reach proof validation instead of failing the bundle's flag check first.
+    insert_fake_orchard_shielded_data(&mut tx).flags = Flags::ENABLE_SPENDS;
 
     let tx_hash = tx.hash();
     let input_outpoint = match tx.inputs()[0] {
@@ -6417,17 +6755,22 @@ async fn block_with_garbage_orchard_proofs_is_rejected() {
     let resp = verifier
         .clone()
         .oneshot(Request::Block {
-            transaction_hash: tx_hash,
-            transaction: Arc::new(garbage_tx),
+            transaction_id: garbage_tx.unmined_id(),
+            transaction: Arc::new(garbage_tx).into(),
             known_outpoint_hashes: Arc::new([input_outpoint.hash].into()),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             height,
             time: Utc::now(),
             vault_snapshot: None,
         })
         .await;
 
-    assert!(resp.is_err(), "garbage proof must be rejected");
+    let error = resp
+        .expect_err("garbage proof must be rejected")
+        .downcast::<TransactionError>()
+        .expect("rejection must come from transaction validation, not a closed service");
+    assert_eq!(*error, TransactionError::OrchardProofSize);
 }
 
 /// A block transaction mined past its expiry height is rejected.
@@ -6474,7 +6817,7 @@ async fn block_transaction_past_expiry_height_is_rejected() {
         yugen: None,
     };
 
-    let tx_hash = tx.hash();
+    let tx_id = tx.unmined_id();
     let input_outpoint = match tx.inputs()[0] {
         transparent::Input::PrevOut { outpoint, .. } => outpoint,
         transparent::Input::Coinbase { .. } => panic!("requires a non-coinbase transaction"),
@@ -6495,10 +6838,11 @@ async fn block_transaction_past_expiry_height_is_rejected() {
     let result = timeout(
         test_timeout(),
         verifier.clone().oneshot(Request::Block {
-            transaction_hash: tx_hash,
-            transaction: Arc::new(tx.clone()),
+            transaction_id: tx_id,
+            transaction: Arc::new(tx.clone()).into(),
             known_outpoint_hashes: Arc::new([input_outpoint.hash].into()),
             known_utxos: Arc::new(HashMap::new()),
+            parent_utxos: Arc::new(HashMap::new()),
             height: expired_block_height,
             time: Utc::now(),
             vault_snapshot: None,
@@ -6951,10 +7295,11 @@ async fn verify(
 /// Returns a block request that mines `tx` at `height`.
 fn block_request(tx: &Transaction, height: block::Height) -> Request {
     Request::Block {
-        transaction_hash: tx.hash(),
-        transaction: Arc::new(tx.clone()),
+        transaction_id: tx.unmined_id(),
+        transaction: Arc::new(tx.clone()).into(),
         known_outpoint_hashes: Arc::new(HashSet::new()),
         known_utxos: Arc::new(HashMap::new()),
+        parent_utxos: Arc::new(HashMap::new()),
         height,
         time: Utc::now(),
         vault_snapshot: None,
@@ -7051,17 +7396,8 @@ fn the_halo2_cache_is_reused_only_for_the_transaction_that_earned_it() {
             "this transaction's bundle must not have been verified before this test"
         );
 
-        // 1. The mempool verification is the only one that reaches the Halo2 verifier.
-        respond_to_nullifier_and_anchor_check(&state);
-        verify(
-            &mut verifier,
-            Request::Mempool {
-                transaction: tx.clone().into(),
-                height: expiry_height,
-            },
-        )
-        .await
-        .expect("a real mainnet Orchard transaction must verify at its expiry height");
+        // 1. Chain eligibility must succeed before the mempool can dispatch proof verification.
+        mempool_chain_precheck::check_chain_gate(&mut verifier, &state, &tx, network_upgrade).await;
 
         assert_eq!(
             primitives::halo2::inner_calls_for(network_upgrade, &item),
@@ -7069,9 +7405,7 @@ fn the_halo2_cache_is_reused_only_for_the_transaction_that_earned_it() {
             "the mempool verification must reach the inner Halo2 verifier"
         );
 
-        verify(&mut verifier, block_request(&tx, expiry_height))
-            .await
-            .expect("the same transaction must verify in a block");
+        mempool_chain_precheck::check_block_skips_chain_gate(&tx, expiry_height).await;
 
         assert_eq!(
             primitives::halo2::inner_calls_for(network_upgrade, &item),
@@ -7126,6 +7460,18 @@ fn the_halo2_cache_is_reused_only_for_the_transaction_that_earned_it() {
                 1,
                 "the {mutated_field} mutation must reach the inner Halo2 verifier"
             );
+
+            respond_to_nullifier_and_anchor_check(&state);
+            let error = verify(
+                &mut verifier,
+                Request::Mempool {
+                    transaction: mutated_tx.into(),
+                    height: expiry_height,
+                },
+            )
+            .await
+            .expect_err("passing chain checks must not accept invalid Orchard authorization");
+            assert_eq!(error, TransactionError::Halo2VerificationFailed);
         }
     });
 }
@@ -7358,17 +7704,8 @@ fn the_sapling_cache_is_reused_only_for_the_transaction_that_earned_it() {
             "this transaction's bundle must not have been verified before this test"
         );
 
-        // 1. The mempool verification is the only one that reaches the Sapling verifier.
-        respond_to_nullifier_and_anchor_check(&state);
-        verify(
-            &mut verifier,
-            Request::Mempool {
-                transaction: tx.clone().into(),
-                height: expiry_height,
-            },
-        )
-        .await
-        .expect("a real mainnet Sapling transaction must verify at its expiry height");
+        // 1. Chain eligibility must succeed before the mempool can dispatch proof verification.
+        mempool_chain_precheck::check_chain_gate(&mut verifier, &state, &tx, network_upgrade).await;
 
         assert_eq!(
             primitives::sapling::inner_calls_for(&item),
@@ -7376,9 +7713,7 @@ fn the_sapling_cache_is_reused_only_for_the_transaction_that_earned_it() {
             "the mempool verification must reach the inner Sapling verifier"
         );
 
-        verify(&mut verifier, block_request(&tx, expiry_height))
-            .await
-            .expect("the same transaction must verify in a block");
+        mempool_chain_precheck::check_block_skips_chain_gate(&tx, expiry_height).await;
 
         assert_eq!(
             primitives::sapling::inner_calls_for(&item),
@@ -7433,6 +7768,18 @@ fn the_sapling_cache_is_reused_only_for_the_transaction_that_earned_it() {
                 1,
                 "the {mutated_field} mutation must reach the inner Sapling verifier"
             );
+
+            respond_to_nullifier_and_anchor_check(&state);
+            let error = verify(
+                &mut verifier,
+                Request::Mempool {
+                    transaction: mutated_tx.into(),
+                    height: expiry_height,
+                },
+            )
+            .await
+            .expect_err("passing chain checks must not accept invalid Sapling authorization");
+            assert_eq!(error, TransactionError::SaplingVerificationFailed);
         }
     });
 }

@@ -103,10 +103,13 @@ async fn commits_through_the_pipeline(file: &str, expected_shapes: usize) {
     }
 
     let max_checkpoint_height = network.checkpoint_list().max_height();
-    let (state, _read, _tip, _change) =
-        zs::init(zs::Config::ephemeral(), &network, max_checkpoint_height, 10)
-            .await
-            .expect("the state opens");
+    let zs::InitializedState {
+        state,
+        read_state: _read,
+        ..
+    } = zs::init(zs::Config::ephemeral(), &network, max_checkpoint_height, 10)
+        .await
+        .expect("the state opens");
     let state = tower::buffer::Buffer::new(state, 10);
     let (router, _tx, _handles, _) = router::init(
         Config::default(),
@@ -128,7 +131,7 @@ async fn commits_through_the_pipeline(file: &str, expected_shapes: usize) {
                 .ready()
                 .await
                 .expect("the router is ready")
-                .call(BlockRequest::Commit(block)),
+                .call(BlockRequest::Commit(block.into())),
         )
         .await
         .expect("the block commits in time")

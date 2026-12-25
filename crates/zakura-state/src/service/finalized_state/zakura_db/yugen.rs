@@ -34,7 +34,7 @@ use kogany_yugen::{
 };
 use zakura_chain::{
     amount::Amount,
-    block::{self, Block, Height, YugenSidecar},
+    block::{self, BlockRef, Height, YugenSidecar},
     parameters::Network,
     serialization::{ZcashDeserialize, ZcashSerialize},
     transaction, transparent,
@@ -336,7 +336,7 @@ pub(crate) fn block_transition(
     coins: &impl YugenCoinsRead,
     parent: Option<&PoolTip>,
     parent_root: Option<Root>,
-    block: &Block,
+    block: &BlockRef,
     height: Height,
     hash: block::Hash,
     transaction_hashes: &[transaction::Hash],
@@ -348,7 +348,7 @@ pub(crate) fn block_transition(
         coins,
         parent,
         parent_root,
-        &block.transactions,
+        block.transactions(),
         height,
         hash,
         transaction_hashes,
@@ -359,13 +359,13 @@ pub(crate) fn block_transition(
 /// [`block_transition`] over a block's transactions alone (package Y9: the mempool's trial of
 /// a candidate at the next height, ycash6 `Trial` of a one-transaction block).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn transactions_transition(
+pub(crate) fn transactions_transition<'a>(
     network: &Network,
     view: &impl YugenChainRead,
     coins: &impl YugenCoinsRead,
     parent: Option<&PoolTip>,
     parent_root: Option<Root>,
-    transactions: &[std::sync::Arc<zakura_chain::transaction::Transaction>],
+    transactions: impl Iterator<Item = &'a zakura_chain::transaction::Transaction>,
     height: Height,
     hash: block::Hash,
     transaction_hashes: &[transaction::Hash],
@@ -387,7 +387,7 @@ pub(crate) fn transactions_transition(
     let mut deposited: HashSet<transparent::OutPoint> = HashSet::new();
     // Rule B1b's window: the bundle txids of the 95 blocks below, read at the first bundle.
     let mut mined_below: Option<HashMap<[u8; 32], u32>> = None;
-    for (tx_index, (tx, txid)) in transactions.iter().zip(transaction_hashes).enumerate() {
+    for (tx_index, (tx, txid)) in transactions.zip(transaction_hashes).enumerate() {
         let inputs = tx.inputs().iter().filter_map(|input| input.outpoint());
         for outpoint in inputs {
             if strict && deposited.contains(&outpoint) {
@@ -520,6 +520,12 @@ impl ZakuraDb {
         bytes.raw_bytes().as_slice().try_into().ok()
     }
 
+    /// The bytes [`Self::yugen_sidecar`] decodes: the sidecar in its wire form, `None` when the
+    /// block has none.
+    pub(crate) fn raw_yugen_sidecar(&self, hash: block::Hash) -> Option<RawBytes> {
+        self.yugen_cf(YUGEN_PROOFS).zs_get(&raw(hash.0.to_vec()))
+    }
+
     /// The proof sidecar stored with the finalized block `hash` (empty when it has none).
     ///
     /// kogany (beta6.1): read as a slice. The sidecar's decoder bounds its counts by the bytes
@@ -527,8 +533,7 @@ impl ZakuraDb {
     /// sidecar and this returned an empty one: a finalized Yugen block was served, rolled back
     /// and resurrected without its proofs.
     pub fn yugen_sidecar(&self, hash: block::Hash) -> YugenSidecar {
-        self.yugen_cf(YUGEN_PROOFS)
-            .zs_get(&raw(hash.0.to_vec()))
+        self.raw_yugen_sidecar(hash)
             .and_then(|bytes| {
                 YugenSidecar::zcash_deserialize_from_slice(&mut bytes.raw_bytes().as_slice()).ok()
             })
@@ -680,10 +685,10 @@ impl DiskWriteBatch {
             );
         }
         self.prepare_yugen_block_batch(zakura_db, yugen);
-        if !finalized.block.yugen_proofs.is_empty() {
+        if !finalized.block.yugen_proofs().is_empty() {
             let sidecar = finalized
                 .block
-                .yugen_proofs
+                .yugen_proofs()
                 .zcash_serialize_to_vec()
                 .expect("serializing to a vector never fails");
             let _ = zakura_db

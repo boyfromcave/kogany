@@ -148,9 +148,8 @@ pub fn fits_template_budget(size: u64, proof_bytes: u64, run: u64) -> bool {
     use kogany_yugen::params::{
         BLOCK_BYTES_MAX, BLOCK_WEIGHT_MAX, LEAF_BYTES_RESERVE, LEAF_RESERVE,
     };
-    size + proof_bytes + run + TEMPLATE_COINBASE_RESERVE
-        <= BLOCK_WEIGHT_MAX as u64 - LEAF_RESERVE as u64
-        && size + run <= BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64
+    size + proof_bytes + run + TEMPLATE_COINBASE_RESERVE <= BLOCK_WEIGHT_MAX - LEAF_RESERVE as u64
+        && size + run <= BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE as u64
 }
 
 /// Does every script of the bundle's payee table pass `pred` (ycashd `TxRunScriptsAll(tx,
@@ -984,7 +983,7 @@ mod relay_budget_tests {
     fn yugen_relay_proof_bound_is_proof_bytes_max() {
         assert_eq!(
             zakura_chain::block::yugen::RELAY_PROOF_BYTES_MAX as u64,
-            kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX as u64
+            kogany_yugen::yugen_ref::params::PROOF_BYTES_MAX
         );
     }
 
@@ -994,13 +993,13 @@ mod relay_budget_tests {
         use kogany_yugen::params::{
             BLOCK_BYTES_MAX, BLOCK_WEIGHT_MAX, LEAF_BYTES_RESERVE, LEAF_RESERVE,
         };
-        let w5 = BLOCK_WEIGHT_MAX as u64 - LEAF_RESERVE as u64;
+        let w5 = BLOCK_WEIGHT_MAX - LEAF_RESERVE as u64;
         let room = w5 - TEMPLATE_COINBASE_RESERVE;
         assert!(fits_template_budget(10_000, room - 10_000 - 500, 500));
         assert!(!fits_template_budget(10_000, room - 10_000 - 500 + 1, 500));
         // Within W5 but not the reserve: refused.
         assert!(!fits_template_budget(10_000, w5 - 10_000 - 500, 500));
-        let bytes = BLOCK_BYTES_MAX as u64 - LEAF_BYTES_RESERVE as u64;
+        let bytes = BLOCK_BYTES_MAX - LEAF_BYTES_RESERVE as u64;
         assert!(!fits_template_budget(bytes, 0, 1));
     }
 }

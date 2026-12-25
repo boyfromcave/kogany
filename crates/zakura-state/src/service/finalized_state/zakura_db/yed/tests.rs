@@ -722,6 +722,38 @@ fn cannot_evaluate_is_a_failure_not_a_skip() {
     );
 }
 
+/// Contextual validation evaluates no block over an index stamped with another rules version.
+#[test]
+fn sync_guard_a_contextual_evaluation_checks_the_rules_version() {
+    let _init_guard = zakura_test::init();
+    let g = golden();
+    let network = network_with(g.p);
+    let dir = TempDir::new().unwrap();
+    let db = open_db(&config_at(dir.path()), &network);
+    let [first, next] = [&g.blocks[0].input, &g.blocks[1].input];
+    let effect = finalized_yed_effect(&db, Some(&g.p), first).unwrap();
+    commit(&db, first.height, first.hash, &effect);
+
+    let evaluate = || chain_yed_effect(&g.p, &empty_chain(), &db, next).map(|e| e.evaluated);
+    assert_eq!(evaluate(), Ok(true));
+    let mut batch = DiskWriteBatch::new();
+    let _ = db
+        .yed_cf(YED_RULES)
+        .with_batch_for_writing(&mut batch)
+        .zs_insert(
+            &RawBytes::new_raw_bytes(RULES_KEY.to_vec()),
+            &RawBytes::new_raw_bytes((RULES_VERSION + 1).to_le_bytes().to_vec()),
+        );
+    db.write_batch(batch).unwrap();
+    assert_eq!(
+        evaluate(),
+        Err(YedEvaluationFailed::RulesVersion {
+            stored: RULES_VERSION + 1,
+            code: RULES_VERSION
+        })
+    );
+}
+
 /// The real finalized write path: `commit_finalized_direct` of the testnet vector blocks with
 /// YED registered from height 1 evaluates every block in `prepare_block_batch`; the index tip
 /// follows the block tip; a snapshot by every block hash reaches it through the undo records; a

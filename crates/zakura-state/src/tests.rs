@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_in_result)]
 
 use std::{mem, sync::Arc};
+use zakura_node_services::block_memory::BlockHandle;
 
 use zakura_chain::{
     block::Block,
@@ -105,6 +106,36 @@ pub(crate) fn testnet_with_zcash_heights() -> zakura_chain::parameters::Network 
         .expect("Zcash's testnet heights are in order")
         .to_network()
         .expect("the configured testnet is valid")
+}
+
+/// Copies fixture data so a test can mutate it before submitting a new block.
+pub fn copy_block_fixture(block: &zakura_chain::block::BlockRef) -> Arc<Block> {
+    Arc::new(Block {
+        header: Arc::new(*block.header()),
+        transactions: block
+            .transactions()
+            .map(|tx| Arc::new(tx.clone()))
+            .collect(),
+        yugen_proofs: block.yugen_proofs().clone(),
+    })
+}
+
+impl FakeChainHelper for BlockHandle {
+    fn make_fake_child(&self) -> Arc<Block> {
+        copy_block_fixture(self).make_fake_child()
+    }
+
+    fn make_fake_siblings(&self, count: usize) -> Vec<Arc<Block>> {
+        copy_block_fixture(self).make_fake_siblings(count)
+    }
+
+    fn set_work(self, work: u128) -> Arc<Block> {
+        copy_block_fixture(&self).set_work(work)
+    }
+
+    fn set_block_commitment(self, commitment: [u8; 32]) -> Arc<Block> {
+        copy_block_fixture(&self).set_block_commitment(commitment)
+    }
 }
 
 fn work_to_expanded(work: U256) -> ExpandedDifficulty {

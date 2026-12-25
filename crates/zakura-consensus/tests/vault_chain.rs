@@ -158,7 +158,9 @@ struct Node {
 
 async fn start(network: &Network, state_config: zs::Config) -> Node {
     let max_checkpoint_height = network.checkpoint_list().max_height();
-    let (state, read, _tip, _change) = zs::init(state_config, network, max_checkpoint_height, 10)
+    let zs::InitializedState {
+        state, read_state, ..
+    } = zs::init(state_config, network, max_checkpoint_height, 10)
         .await
         .expect("the state opens");
     let state = tower::buffer::Buffer::new(state, 10);
@@ -171,7 +173,7 @@ async fn start(network: &Network, state_config: zs::Config) -> Node {
     .await;
     Node {
         state: BoxService::new(state),
-        read,
+        read: read_state,
         router,
     }
 }
@@ -210,7 +212,7 @@ impl Node {
                 .ready()
                 .await
                 .expect("the router is ready")
-                .call(BlockRequest::Commit(block)),
+                .call(BlockRequest::Commit(block.into())),
         )
         .await
         .expect("the block commits in time")

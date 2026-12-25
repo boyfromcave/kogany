@@ -175,7 +175,16 @@ pub(in crate::service::finalized_state) fn format_upgrades(
         Box::new(add_vault_state::Upgrade),
         // kogany (W5-e): the Yellowback (YED) index column families.
         Box::new(add_yed_state::Upgrade),
-    ] as [Box<dyn DiskFormatUpgrade>; 15])
+        // Reuse the existing cache, but keep binaries that always verify Sprout JoinSplits, and
+        // do not understand an incomplete Sprout tree, from opening it through their older
+        // version directory.
+        // Ycash: not in the `ycash` build, which keeps the Sprout tree and stays at major 30.
+        #[cfg(not(feature = "ycash"))]
+        Box::new(no_migration::NoMigration::new(
+            "allow Sprout note commitment tree updates to stop in place",
+            Version::new(31, 0, 0),
+        )),
+    ] as [Box<dyn DiskFormatUpgrade>; 15 + cfg!(not(feature = "ycash")) as usize])
         .into_iter()
         .chain(ycash_format_upgrades())
         .filter(move |upgrade| upgrade.version() > min_version())
@@ -1193,10 +1202,11 @@ fn vct_format_changes_include_root_auth_metadata_updates() {
 
     // kogany (W4-c): + 30.1.0, the vault column families; (W5-e) + 30.2.0, the YED index.
     // Ycash (beta3): + 30.3.0 in the `ycash` build, the transparent pools and the count.
+    // Ycash: 31.0.0 only without `ycash`, which stays at major 30.
     // kogany (Yugen M5, Y6): + 30.4.0 in the `yugen` build, the Yugen pool state.
     assert_eq!(
         upgrades.len(),
-        11 + usize::from(cfg!(feature = "ycash")) + 2 * usize::from(cfg!(feature = "yugen"))
+        12 + 2 * usize::from(cfg!(feature = "yugen"))
     );
     #[cfg(feature = "ycash")]
     assert_eq!(upgrades[11].version(), Version::new(30, 3, 0));
@@ -1217,6 +1227,11 @@ fn vct_format_changes_include_root_auth_metadata_updates() {
     assert!(upgrades[8].is_reusable_major_upgrade());
     assert_eq!(upgrades[9].version(), Version::new(30, 1, 0));
     assert_eq!(upgrades[10].version(), Version::new(30, 2, 0));
+    #[cfg(not(feature = "ycash"))]
+    {
+        assert_eq!(upgrades[11].version(), Version::new(31, 0, 0));
+        assert!(upgrades[11].is_reusable_major_upgrade());
+    }
     assert!(
         !upgrades[3].needs_migration(),
         "the header-chain column families are created on open without rebasing authenticated roots"

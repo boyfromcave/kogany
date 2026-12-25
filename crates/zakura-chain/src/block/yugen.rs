@@ -17,6 +17,7 @@
 use std::io::{self, Read};
 
 use crate::{
+    memory::{vec_capacity_bytes, AttributedMemorySize},
     serialization::{
         CompactSize64, ReadZcashExt, SerializationError, ZcashDeserialize, ZcashReader,
         ZcashSerialize,
@@ -102,6 +103,18 @@ fn read_bounded_count<R: Read>(
         ));
     }
     usize::try_from(count).map_err(|_| SerializationError::Parse("count overflows usize"))
+}
+
+impl AttributedMemorySize for YugenSidecar {
+    fn attributed_memory_size_bytes(&self) -> u64 {
+        self.entries
+            .iter()
+            .flat_map(|entry| {
+                std::iter::once(vec_capacity_bytes(&entry.proofs))
+                    .chain(entry.proofs.iter().map(vec_capacity_bytes))
+            })
+            .fold(vec_capacity_bytes(&self.entries), u64::saturating_add)
+    }
 }
 
 impl ZcashDeserialize for YugenSidecar {

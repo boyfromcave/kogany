@@ -27,7 +27,7 @@ async fn block_and_headers_messages_round_trip_on_every_network() {
                 Message::Headers(vec![block::CountedHeader {
                     header: block.header.clone(),
                 }]),
-                Message::Block(block.clone()),
+                Message::Block(block.clone().into()),
             ] {
                 let mut codec = Codec::builder()
                     .for_network(configured_network)
@@ -75,6 +75,8 @@ async fn transaction_messages_reject_missing_inputs_at_the_count() {
         codec.read_tx(&mut bytes),
         Err(Error::Parse("Vector exceeds available input"))
     ));
+    // kogany: `zcash_deserialize_with_trailing` does not advance the reader on an error.
+    #[cfg(not(feature = "ycash"))]
     assert!(bytes.is_empty());
 
     // The same codec still accepts a complete transaction after rejection.

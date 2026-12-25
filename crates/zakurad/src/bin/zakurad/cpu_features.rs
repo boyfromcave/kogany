@@ -3,6 +3,7 @@
 // lint.yml compiles this file alone with `rustc --test`, where the node's callers are absent.
 #![cfg_attr(test, allow(dead_code))]
 
+const AVX2_BIT: u32 = 5;
 const BMI2_BIT: u32 = 8;
 const ADX_BIT: u32 = 19;
 
@@ -22,6 +23,12 @@ fn missing_features(extended_features: u32) -> Vec<&'static str> {
             forced_assembly || cfg!(target_feature = "adx"),
             ADX_BIT,
         ),
+        // kogany: Common 5.4.0's forced Pasta assembly brings an AVX2 batch square root.
+        (
+            "avx2",
+            forced_assembly || cfg!(target_feature = "avx2"),
+            AVX2_BIT,
+        ),
     ];
     required
         .iter()
@@ -38,12 +45,16 @@ fn missing_pasta_assembly_features() -> Vec<&'static str> {
     if missing_features(0).is_empty() {
         return Vec::new();
     }
-    // CPUs whose highest basic leaf is below 7 report neither extension.
-    let extended_features = if __cpuid(0).eax >= 7 {
+    // CPUs whose highest basic leaf is below 7 report none of the extensions.
+    let mut extended_features = if __cpuid(0).eax >= 7 {
         __cpuid_count(7, 0).ebx
     } else {
         0
     };
+    // The bit alone does not say that the operating system saves the AVX registers.
+    if !std::arch::is_x86_feature_detected!("avx2") {
+        extended_features &= !(1 << AVX2_BIT);
+    }
     missing_features(extended_features)
 }
 
@@ -74,21 +85,24 @@ mod tests {
 
     #[test]
     fn supporting_cpu_never_reports_missing_extensions() {
-        assert!(missing_features((1 << BMI2_BIT) | (1 << ADX_BIT)).is_empty());
+        assert!(missing_features((1 << BMI2_BIT) | (1 << ADX_BIT) | (1 << AVX2_BIT)).is_empty());
     }
 
     #[cfg(all(feature = "x86_64-asm", not(feature = "portable")))]
     #[test]
     fn forced_assembly_requires_both_extensions() {
-        assert_eq!(missing_features(0), ["bmi2", "adx"]);
-        assert_eq!(missing_features(1 << BMI2_BIT), ["adx"]);
-        assert_eq!(missing_features(1 << ADX_BIT), ["bmi2"]);
+        assert_eq!(missing_features(0), ["bmi2", "adx", "avx2"]);
+        assert_eq!(missing_features(1 << BMI2_BIT), ["adx", "avx2"]);
+        assert_eq!(missing_features(1 << ADX_BIT), ["bmi2", "avx2"]);
+        assert_eq!(missing_features(1 << AVX2_BIT), ["bmi2", "adx"]);
+        assert_eq!(missing_features((1 << BMI2_BIT) | (1 << ADX_BIT)), ["avx2"]);
     }
 
     #[cfg(all(
         not(all(feature = "x86_64-asm", not(feature = "portable"))),
         not(target_feature = "bmi2"),
-        not(target_feature = "adx")
+        not(target_feature = "adx"),
+        not(target_feature = "avx2")
     ))]
     #[test]
     fn baseline_and_portable_builds_accept_cpus_without_extensions() {
@@ -97,7 +111,12 @@ mod tests {
         exit_if_cpu_lacks_pasta_assembly_features();
     }
 
-    #[cfg(all(feature = "portable", target_feature = "bmi2", target_feature = "adx"))]
+    #[cfg(all(
+        feature = "portable",
+        target_feature = "bmi2",
+        target_feature = "adx",
+        not(target_feature = "avx2")
+    ))]
     #[test]
     fn portable_does_not_override_global_compiler_requirements() {
         assert_eq!(missing_features(0), ["bmi2", "adx"]);

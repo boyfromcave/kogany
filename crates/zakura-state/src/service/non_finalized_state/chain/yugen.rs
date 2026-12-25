@@ -18,7 +18,7 @@ use crate::{
     ValidateContextError,
 };
 
-use super::{Chain, RevertPosition, UpdateWith};
+use super::{Chain, ChainSpend, RevertPosition, UpdateWith};
 
 /// A block's Yugen transition over its parent's state (`None` below the activation height),
 /// and its bundles' coin movements (package Y8: record outputs created, deposit coins spent).
@@ -84,14 +84,14 @@ impl UpdateWith<YugenDelta> for Chain {
             self.yugen_state.push(yugen);
         }
         for bundle in delta.1.iter() {
-            self.update_chain_tip_with(bundle)?;
+            self.update_chain_tip_with(&(bundle, delta.height()))?;
         }
         Ok(())
     }
 
     fn revert_chain_with(&mut self, delta: &YugenDelta, position: RevertPosition) {
         for bundle in delta.1.iter().rev() {
-            self.revert_chain_with(bundle, position);
+            self.revert_chain_with(&(bundle, delta.height()), position);
         }
         if let Some(yugen) = &delta.0 {
             self.yugen_state.pop(yugen);
@@ -99,76 +99,82 @@ impl UpdateWith<YugenDelta> for Chain {
     }
 }
 
-/// A deposit coin's spend as a transparent input (the address index records spends by input).
-fn deposit_input(outpoint: &transparent::OutPoint, script_sig: &[u8]) -> transparent::Input {
-    transparent::Input::PrevOut {
-        outpoint: *outpoint,
-        unlock_script: transparent::Script::new(script_sig),
-        sequence: u32::MAX,
+impl YugenDelta {
+    /// The height of a block that has bundles.
+    fn height(&self) -> Height {
+        let block = self
+            .0
+            .as_ref()
+            .expect("a block with bundles has a transition");
+        Height(block.height())
+    }
+
+    /// The record output at `outpoint`, if the block's bundles created it.
+    pub(crate) fn record_output(
+        &self,
+        outpoint: &transparent::OutPoint,
+    ) -> Option<&transparent::OrderedUtxo> {
+        self.record_outputs()
+            .find_map(|(created, utxo)| (created == outpoint).then_some(utxo))
+    }
+
+    /// The record outputs the block's bundles created.
+    pub(crate) fn record_outputs(
+        &self,
+    ) -> impl Iterator<Item = (&transparent::OutPoint, &transparent::OrderedUtxo)> {
+        self.1.iter().flat_map(|bundle| {
+            bundle
+                .created
+                .iter()
+                .map(|(outpoint, utxo)| (outpoint, utxo))
+        })
     }
 }
 
-/// Package Y8: a bundle's coins move in the chain as a transaction's do (ycash6
-/// `ConnectBundleCoins`): its record outputs join the created UTXOs at the bundle's txid, the
-/// coins its deposits took join the spent ones, and the address index follows both (M5-Q5:
-/// kogany indexes record coins).
-impl UpdateWith<BundleCoins> for Chain {
-    fn update_chain_tip_with(&mut self, bundle: &BundleCoins) -> Result<(), ValidateContextError> {
-        for (outpoint, utxo) in &bundle.created {
-            let previous = self.created_utxos.insert(*outpoint, Arc::new(utxo.clone()));
-            assert_eq!(previous, None, "a record output is created once");
-            if let Some(address) = utxo.utxo.output.address(&self.network) {
-                self.partial_transparent_transfers
-                    .get_or_insert_mut(address)
-                    .update_chain_tip_with(&(outpoint, utxo))?;
-            }
-        }
-        for (outpoint, utxo, script_sig) in &bundle.spent {
-            #[cfg(feature = "indexer")]
-            let value = bundle.txid;
-            #[cfg(not(feature = "indexer"))]
-            let value = ();
-            let fresh = self.spent_utxos.insert(*outpoint, value).is_none();
-            assert!(fresh, "a deposit coin is unspent where the bundle stands");
-            if let Some(address) = utxo.utxo.output.address(&self.network) {
-                let input = deposit_input(outpoint, script_sig);
-                self.partial_transparent_transfers
-                    .get_or_insert_mut(address)
-                    .update_chain_tip_with(&(&input, &bundle.txid, utxo))?;
-            }
+/// Package Y8: the coins a bundle's deposits took join the chain's spent ones, as a transaction's
+/// inputs do (ycash6 `ConnectBundleCoins`). Its record outputs are read from the block's
+/// [`YugenDelta`] ([`Chain::created_ordered_utxo`]) and the address index is built with the
+/// block's ([`super::index::BlockTransparentTransfers`]).
+impl UpdateWith<(&BundleCoins, Height)> for Chain {
+    fn update_chain_tip_with(
+        &mut self,
+        &(bundle, height): &(&BundleCoins, Height),
+    ) -> Result<(), ValidateContextError> {
+        for (outpoint, _utxo, _script_sig) in &bundle.spent {
+            let spend = ChainSpend {
+                height,
+                #[cfg(feature = "indexer")]
+                spending_transaction: bundle.txid,
+                #[cfg(not(feature = "indexer"))]
+                spending_transaction: (),
+            };
+            let prior = self.spent_utxos.insert(*outpoint, spend);
+            assert!(
+                prior.is_none_or(|prior| {
+                    prior.height
+                        < self
+                            .blocks
+                            .first_key_value()
+                            .map_or(height, |(root, _)| *root)
+                }),
+                "a deposit coin is unspent where the bundle stands"
+            );
         }
         Ok(())
     }
 
-    fn revert_chain_with(&mut self, bundle: &BundleCoins, position: RevertPosition) {
-        for (outpoint, utxo, script_sig) in bundle.spent.iter().rev() {
+    fn revert_chain_with(
+        &mut self,
+        &(bundle, _height): &(&BundleCoins, Height),
+        position: RevertPosition,
+    ) {
+        // A finalized root's spends stay until `sweep_finalized_entries`, as its inputs' do.
+        if position == RevertPosition::Root {
+            return;
+        }
+        for (outpoint, _utxo, _script_sig) in bundle.spent.iter().rev() {
             let removed = self.spent_utxos.remove(outpoint).is_some();
             assert!(removed, "a deposit coin's spend is reverted once");
-            if let Some(address) = utxo.utxo.output.address(&self.network) {
-                let input = deposit_input(outpoint, script_sig);
-                let transfers = self
-                    .partial_transparent_transfers
-                    .get_mut(&address)
-                    .expect("the bundle has been applied to the chain");
-                transfers.revert_chain_with(&(&input, &bundle.txid, utxo), position);
-                if transfers.is_empty() {
-                    self.partial_transparent_transfers.remove(&address);
-                }
-            }
-        }
-        for (outpoint, utxo) in bundle.created.iter().rev() {
-            let removed = self.created_utxos.remove(outpoint);
-            assert!(removed.is_some(), "a record output is reverted once");
-            if let Some(address) = utxo.utxo.output.address(&self.network) {
-                let transfers = self
-                    .partial_transparent_transfers
-                    .get_mut(&address)
-                    .expect("the bundle has been applied to the chain");
-                transfers.revert_chain_with(&(outpoint, utxo), position);
-                if transfers.is_empty() {
-                    self.partial_transparent_transfers.remove(&address);
-                }
-            }
         }
     }
 }
@@ -232,9 +238,8 @@ impl Chain {
     /// height is in the finalized state.
     fn is_below_root(&self, height: Height) -> bool {
         self.blocks
-            .keys()
-            .next()
-            .map_or(true, |root| height < *root)
+            .first_key_value()
+            .is_none_or(|(root, _)| height < *root)
     }
 }
 

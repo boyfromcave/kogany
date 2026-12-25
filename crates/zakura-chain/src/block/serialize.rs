@@ -10,7 +10,7 @@ use hex::{FromHex, FromHexError};
 use crate::{
     block::{
         header::{HEADER_BYTES_BEFORE_SOLUTION, MAX_SERIALIZED_HEADER_BYTES, ZCASH_BLOCK_VERSION},
-        merkle, Block, CountedHeader, Hash, Header, YugenSidecar,
+        merkle, Block, BlockRef, CountedHeader, Hash, Header, YugenSidecar,
     },
     serialization::{
         CompactSizeMessage, ReadZcashExt, SerializationError, ZcashDeserialize, ZcashSerialize,
@@ -25,6 +25,31 @@ use crate::{
 /// block header and transaction count, the maximum size of a
 /// transaction in the chain is approximately 1.5 kB smaller.)
 pub const MAX_BLOCK_BYTES: u64 = 2_000_000;
+
+/// Rejects an encoding longer than [`MAX_BLOCK_BYTES`] before any of it is parsed.
+pub(crate) fn check_max_block_bytes(
+    encoded_len: usize,
+    error: &'static str,
+) -> Result<(), SerializationError> {
+    if u64::try_from(encoded_len).unwrap_or(u64::MAX) > MAX_BLOCK_BYTES {
+        return Err(SerializationError::Parse(error));
+    }
+    Ok(())
+}
+
+/// kogany: decodes a value of at most [`MAX_BLOCK_BYTES`] from untrusted bytes that may hold more
+/// after it, and leaves `bytes` at the first unread byte. A longer value fails as if the input
+/// had ended at the limit.
+pub(crate) fn deserialize_limited_prefix<T: ZcashDeserialize>(
+    bytes: &mut &[u8],
+) -> Result<T, SerializationError> {
+    let limit = usize::try_from(MAX_BLOCK_BYTES).unwrap_or(usize::MAX);
+    let prefix = &bytes[..bytes.len().min(limit)];
+    let mut unread = prefix;
+    let value = T::zcash_deserialize_from_slice(&mut unread)?;
+    *bytes = &bytes[prefix.len() - unread.len()..];
+    Ok(value)
+}
 
 /// Checks if a block header version is valid.
 ///
@@ -181,15 +206,15 @@ impl ZcashSerialize for Block {
     }
 }
 
-impl Block {
+impl BlockRef {
     /// kogany: the block's bytes without the Yugen proof sidecar: the stored form, and the
     /// form the W2 bound measures (ycash6 `SER_DISK`).
     pub fn zcash_serialize_without_sidecar<W: io::Write + ?Sized>(
         &self,
         writer: &mut W,
     ) -> Result<(), io::Error> {
-        self.header.zcash_serialize(writer)?;
-        self.transactions.zcash_serialize(writer)
+        self.0.header.zcash_serialize(writer)?;
+        self.0.transactions.zcash_serialize(writer)
     }
 
     /// kogany: the length of [`Self::zcash_serialize_without_sidecar`] (W2, spec §16.2).
@@ -199,34 +224,52 @@ impl Block {
             .expect("FakeWriter never fails");
         counter.0
     }
+}
 
+impl Block {
     /// kogany: decodes a block from bytes whose end is known, then the Yugen proof sidecar
     /// from what follows the transactions (ycash6 `CBlock` read from a `CDataStream`). Bytes
     /// that do not read as a sidecar are ignored; the slice advances past what was read.
+    ///
+    /// [`MAX_BLOCK_BYTES`] limits the header and the transactions alone. The caller limits the
+    /// sidecar by the length of `bytes`.
     pub fn zcash_deserialize_with_sidecar(bytes: &mut &[u8]) -> Result<Block, SerializationError> {
-        let mut block = Block::zcash_deserialize_from_slice(bytes)?;
+        let mut block: Block = deserialize_limited_prefix(bytes)?;
         block.yugen_proofs = YugenSidecar::read_trailing(bytes);
         Ok(block)
+    }
+
+    /// Decode a block from untrusted bytes, such as a peer message or an RPC request.
+    ///
+    /// # Consensus
+    ///
+    /// > The size of a block MUST be less than or equal to 2000000 bytes.
+    ///
+    /// <https://zips.z.cash/protocol/protocol.pdf#blockheader>
+    ///
+    /// The block parser does not enforce this rule. This method does, by rejecting `bytes`
+    /// longer than [`MAX_BLOCK_BYTES`] before parsing anything, so `bytes` must hold the
+    /// block's encoding and nothing after it. Like
+    /// [`ZcashDeserialize::zcash_deserialize_from_slice`], it leaves `bytes` pointing to
+    /// any unread bytes.
+    pub fn zcash_deserialize_bounded(bytes: &mut &[u8]) -> Result<Self, SerializationError> {
+        check_max_block_bytes(bytes.len(), "block is larger than MAX_BLOCK_BYTES")?;
+        Self::zcash_deserialize_from_slice(bytes)
     }
 }
 
 impl ZcashDeserialize for Block {
     crate::serialization::compile_deserialize_entry_points_here!();
 
+    /// Decode a block without checking the block size limit.
+    ///
+    /// Use [`Block::zcash_deserialize_bounded`] for untrusted input.
     fn zcash_deserialize_from<R: io::Read>(
         reader: &mut ZcashReader<R>,
     ) -> Result<Self, SerializationError> {
-        // # Consensus
-        //
-        // > The size of a block MUST be less than or equal to 2000000 bytes.
-        //
-        // https://zips.z.cash/protocol/protocol.pdf#blockheader
-        //
-        // If the limit is reached, we'll get an UnexpectedEof error
-        let limited_reader = &mut reader.with_limit(MAX_BLOCK_BYTES);
         Ok(Block {
-            header: limited_reader.read_value()?,
-            transactions: limited_reader.read_value()?,
+            header: reader.read_value()?,
+            transactions: reader.read_value()?,
             // kogany: read only by `Block::zcash_deserialize_with_sidecar`.
             yugen_proofs: YugenSidecar::default(),
         })

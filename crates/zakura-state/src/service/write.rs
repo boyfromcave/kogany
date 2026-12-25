@@ -33,7 +33,7 @@ use zakura_header_chain::{
 
 use crate::{
     constants::MAX_BLOCK_REORG_HEIGHT,
-    request::FinalizableBlock,
+    request::{ContextuallyVerifiedBlock, FinalizableBlock},
     service::{
         check,
         finalized_state::{
@@ -61,9 +61,11 @@ use crate::service::{
     non_finalized_state::Chain,
 };
 
+mod chain_tip_trace;
 mod vct_authentication_sweep;
 mod vct_write_retry;
 
+use chain_tip_trace::ChainTipTrace;
 use vct_authentication_sweep::{recover_commit_boundary, VctAuthenticationSweeper};
 use vct_write_retry::{VctRepairTrigger, VctWriteRetryCause, VctWriteRetryManager};
 pub use zakura_header_chain::{VctRootRepairState, VctRootRepairStatus};
@@ -840,7 +842,7 @@ impl HeaderChainWriter {
                         "checkpoint full-state height does not extend the verified header frontier",
                     )
                 })?
-            || block.block.header.previous_block_hash != snapshot.frontiers.verified_best.hash
+            || block.block.header().previous_block_hash != snapshot.frontiers.verified_best.hash
         {
             return Err(HeaderChainStoreError::Incoherent(
                 "checkpoint full state does not extend the verified header frontier",
@@ -850,7 +852,7 @@ impl HeaderChainWriter {
         let path = vec![VerifiedHeaderRef {
             height: block.height,
             hash: block.hash,
-            header: block.block.header.clone(),
+            header: Arc::new(*block.block.header()),
         }];
         let evidence = checkpoint_finality_evidence(snapshot.state_version, accepted);
         let checkpoint_event = TransitionEvent::VerifiedChainChanged(VerifiedChainChanged {
@@ -1122,16 +1124,25 @@ impl HeaderChainWriter {
 }
 
 fn verified_path(state: &NonFinalizedState) -> Vec<VerifiedHeaderRef> {
+    verified_blocks(state).map(verified_header_ref).collect()
+}
+
+/// The best chain's blocks, lowest height first, without copying their headers.
+fn verified_blocks(
+    state: &NonFinalizedState,
+) -> impl DoubleEndedIterator<Item = &Arc<ContextuallyVerifiedBlock>> + '_ {
     state
         .best_chain()
         .into_iter()
         .flat_map(|chain| chain.blocks.values())
-        .map(|block| VerifiedHeaderRef {
-            height: block.height,
-            hash: block.hash,
-            header: block.block.header.clone(),
-        })
-        .collect()
+}
+
+fn verified_header_ref(block: &Arc<ContextuallyVerifiedBlock>) -> VerifiedHeaderRef {
+    VerifiedHeaderRef {
+        height: block.height,
+        hash: block.hash,
+        header: block.header.clone(),
+    }
 }
 
 fn verified_headers(state: &NonFinalizedState) -> Vec<VerifiedHeaderRef> {
@@ -1141,7 +1152,7 @@ fn verified_headers(state: &NonFinalizedState) -> Vec<VerifiedHeaderRef> {
         .map(|block| VerifiedHeaderRef {
             height: block.height,
             hash: block.hash,
-            header: block.block.header.clone(),
+            header: block.header.clone(),
         })
         .collect::<Vec<_>>();
     headers.sort_unstable_by_key(|header| (header.height, header.hash.0));
@@ -1173,7 +1184,7 @@ fn verified_side_paths(
                 .map(|block| VerifiedHeaderRef {
                     height: block.height,
                     hash: block.hash,
-                    header: block.block.header.clone(),
+                    header: block.header.clone(),
                 })
                 .collect::<Vec<_>>()
         })
@@ -1255,7 +1266,7 @@ fn verified_path_through(
                 .map(|(_, block)| VerifiedHeaderRef {
                     height: block.height,
                     hash: block.hash,
-                    header: block.block.header.clone(),
+                    header: block.header.clone(),
                 })
                 .collect::<Vec<_>>()
         })
@@ -1294,19 +1305,25 @@ fn full_state_evidence(
     EvidenceId::from_digest(hasher.finalize().into())
 }
 
-fn classify_verified_change<'a>(
-    old_path: &[VerifiedHeaderRef],
-    new_path: &'a [VerifiedHeaderRef],
-) -> (VerifiedChangeCause, &'a [VerifiedHeaderRef]) {
-    let grows = new_path.len() > old_path.len()
-        && new_path
-            .iter()
-            .zip(old_path)
-            .all(|(new, old)| new.hash == old.hash);
-    if grows {
-        (VerifiedChangeCause::Grow, &new_path[old_path.len()..])
+/// Classifies a verified-path change from the old and new path hashes, lowest height first.
+///
+/// Returns the index in the new path where the changed suffix starts.
+fn classify_verified_change(
+    old_path: impl Iterator<Item = block::Hash>,
+    mut new_path: impl Iterator<Item = block::Hash>,
+) -> (VerifiedChangeCause, usize) {
+    // The path grows when the old path is a strict prefix of the new one.
+    let mut old_len = 0;
+    for old in old_path {
+        if new_path.next() != Some(old) {
+            return (VerifiedChangeCause::Reset, 0);
+        }
+        old_len += 1;
+    }
+    if new_path.next().is_some() {
+        (VerifiedChangeCause::Grow, old_len)
     } else {
-        (VerifiedChangeCause::Reset, new_path)
+        (VerifiedChangeCause::Reset, 0)
     }
 }
 
@@ -1317,8 +1334,6 @@ fn verified_request(
     accepted: Frontier,
 ) -> Result<(EvidenceId, Vec<VerifiedHeaderRef>, TransitionRequest), HeaderChainStoreError> {
     let snapshot = writer.runtime.publisher().snapshot();
-    let old_path = verified_path(before);
-    let new_path = verified_path(after);
     let old_frontier = verified_frontier(before, snapshot.frontiers.finalized);
     if old_frontier != snapshot.frontiers.verified_best {
         return Err(HeaderChainStoreError::VerifiedFrontierMismatch {
@@ -1326,12 +1341,19 @@ fn verified_request(
             actual: snapshot.frontiers.verified_best,
         });
     }
-    let best_changed =
-        old_path.last().map(|header| header.hash) != new_path.last().map(|header| header.hash);
+    // Compare hashes in place: copying every retained header reference is most of this cost.
+    let best_changed = verified_blocks(before).next_back().map(|block| block.hash)
+        != verified_blocks(after).next_back().map(|block| block.hash);
     let event_path;
     let event = if best_changed {
-        let (cause, changed_path) = classify_verified_change(&old_path, &new_path);
-        event_path = changed_path.to_vec();
+        let (cause, changed_start) = classify_verified_change(
+            verified_blocks(before).map(|block| block.hash),
+            verified_blocks(after).map(|block| block.hash),
+        );
+        event_path = verified_blocks(after)
+            .skip(changed_start)
+            .map(verified_header_ref)
+            .collect::<Vec<_>>();
         let evidence = full_state_evidence(
             match cause {
                 VerifiedChangeCause::Grow => b"grow",
@@ -1452,7 +1474,6 @@ fn commit_contextual_finalization(
         .snapshot()
         .frontiers
         .verified_best;
-    let new_verified_path = verified_path(&staged);
     finalized_state.commit_finalized_direct_with(
         finalizable,
         prev_note_commitment_trees,
@@ -1462,7 +1483,8 @@ fn commit_contextual_finalization(
             PreparedFullStateTransition::new(
                 evidence,
                 old_frontier,
-                new_verified_path,
+                // Finalization keeps the selected verified tip, so the verified suffix is empty.
+                Vec::new(),
                 staged,
                 Some(batch),
                 request,
@@ -1720,7 +1742,7 @@ fn validate_and_commit_non_finalized_with_metrics(
         initial_checks_start.elapsed(),
     );
     let result = initial_checks.and_then(|()| {
-        let parent_hash = prepared.block.header.previous_block_hash;
+        let parent_hash = prepared.block.header().previous_block_hash;
 
         if finalized_state.finalized_tip_hash() == parent_hash {
             non_finalized_state.commit_new_chain_with_metrics(
@@ -1785,6 +1807,7 @@ fn update_latest_chain_channels(
     chain_tip_sender: &mut ChainTipSender,
     non_finalized_state_sender: &watch::Sender<NonFinalizedState>,
     backup_dir_path: Option<&Path>,
+    committed: Option<crate::CommittedBlockAnnouncement>,
 ) -> block::Height {
     let best_chain = non_finalized_state.best_chain().expect("unexpected empty non-finalized state: must commit at least one block before updating channels");
 
@@ -1800,17 +1823,20 @@ fn update_latest_chain_channels(
         non_finalized_state.write_to_backup(backup_dir_path);
     }
 
-    // If the final receiver was just dropped, ignore the error.
-    let _ = non_finalized_state_sender.send(non_finalized_state.clone());
+    non_finalized_state.publish(non_finalized_state_sender);
 
-    chain_tip_sender.set_best_non_finalized_tip(tip_block);
+    if let Some(committed) = committed {
+        chain_tip_sender.publish_non_finalized_commit(tip_block, committed);
+    } else {
+        chain_tip_sender.set_best_non_finalized_tip(tip_block);
+    }
 
     tip_block_height
 }
 
 fn update_channels_after_operator_change(
     non_finalized_state: &NonFinalizedState,
-    finalized_state: &FinalizedState,
+    finalized_tip: Option<ChainTipBlock>,
     chain_tip_sender: &mut ChainTipSender,
     non_finalized_state_sender: &watch::Sender<NonFinalizedState>,
     backup_dir_path: Option<&Path>,
@@ -1819,20 +1845,15 @@ fn update_channels_after_operator_change(
         if let Some(backup_dir_path) = backup_dir_path {
             non_finalized_state.write_to_backup(backup_dir_path);
         }
-        let _ = non_finalized_state_sender.send(non_finalized_state.clone());
-        chain_tip_sender.clear_best_non_finalized_tip(
-            finalized_state
-                .db
-                .tip_block()
-                .map(CheckpointVerifiedBlock::from)
-                .map(ChainTipBlock::from),
-        );
+        non_finalized_state.publish(non_finalized_state_sender);
+        chain_tip_sender.clear_best_non_finalized_tip(finalized_tip);
     } else {
         update_latest_chain_channels(
             non_finalized_state,
             chain_tip_sender,
             non_finalized_state_sender,
             backup_dir_path,
+            None,
         );
     }
 }
@@ -1854,6 +1875,8 @@ struct WriteBlockWorkerTask {
     /// or reorg.
     non_finalized_write_update_sender: UnboundedSender<NonFinalizedWriteUpdate>,
     chain_tip_sender: ChainTipSender,
+    /// Records each committed block that becomes the best tip.
+    chain_tip_trace: ChainTipTrace,
     non_finalized_state_sender: watch::Sender<NonFinalizedState>,
     vct_root_repair_sender: watch::Sender<VctRootRepairStatus>,
     /// Notifies contextual readers after each block commit, rejection, or reconsideration.
@@ -2183,6 +2206,8 @@ impl BlockWriteSender {
         let admission_sender = block_commit_sender.clone();
         let task_failure = Arc::new(BlockWriteFailure::default());
         let worker_task_failure = task_failure.clone();
+        // The trace writer runs on the caller's runtime, because the writer thread has none.
+        let chain_tip_trace = ChainTipTrace::new(finalized_state.db.config().trace_dir.clone());
 
         let span = Span::current();
         let task = std::thread::spawn(move || {
@@ -2196,6 +2221,7 @@ impl BlockWriteSender {
                         invalid_block_reset_sender,
                         non_finalized_write_update_sender,
                         chain_tip_sender,
+                        chain_tip_trace,
                         non_finalized_state_sender,
                         vct_root_repair_sender,
                         block_commit_sender,
@@ -2536,6 +2562,7 @@ impl WriteBlockWorkerTask {
             invalid_block_reset_sender,
             non_finalized_write_update_sender,
             chain_tip_sender,
+            chain_tip_trace,
             non_finalized_state_sender,
             vct_root_repair_sender,
             block_commit_sender,
@@ -2811,6 +2838,11 @@ impl WriteBlockWorkerTask {
             let checkpoint_header_writer = header_chain.as_ref();
             let checkpoint_block = ordered_block.0.clone();
 
+            let committed_announcement = crate::CommittedBlockAnnouncement {
+                hash: ordered_block.0.hash,
+                height: ordered_block.0.height,
+                origin: ordered_block.0.origin,
+            };
             // Try committing the block
             match finalized_state.commit_finalized_with_aux_and(
                 ordered_block,
@@ -2842,7 +2874,7 @@ impl WriteBlockWorkerTask {
                     Ok(())
                 },
             ) {
-                Ok((finalized, note_commitment_trees)) => {
+                Ok((finalized, note_commitment_trees, response)) => {
                     // Whether this successful commit consumed header-carried
                     // tree-aux roots to skip the note-commitment frontier rebuild.
                     if next_block_took_vct_path {
@@ -2868,8 +2900,9 @@ impl WriteBlockWorkerTask {
                     let tip_block = ChainTipBlock::from(finalized);
                     let committed_hash = tip_block.hash;
                     prev_finalized_note_commitment_trees = Some(note_commitment_trees);
-                    chain_tip_sender.set_finalized_tip(tip_block);
+                    chain_tip_sender.publish_finalized_commit(tip_block, committed_announcement);
                     notify_block_committed(block_commit_sender, committed_hash);
+                    let _ = response.send(Ok(committed_hash));
                 }
                 Err((ordered_block, error)) => {
                     let mut attributed_failure_repair = None;
@@ -3197,6 +3230,14 @@ impl WriteBlockWorkerTask {
                     if let Some(refused) = non_finalized_state.refused_invalidation(hash) {
                         return refuse_reorg(finalized_state.db.path(), refused);
                     }
+                    // Acquire the fallback before committing any operator change.
+                    let finalized_tip = match super::finalized_chain_tip(&finalized_state.db) {
+                        Ok(finalized_tip) => finalized_tip,
+                        Err(error) => {
+                            let _ = rsp_tx.send(Err(error.into()));
+                            continue;
+                        }
+                    };
                     let result = if let Some(writer) = header_chain.as_ref() {
                         let mut staged = non_finalized_state.clone();
                         staged.invalidate_block(hash).and_then(|result| {
@@ -3212,7 +3253,7 @@ impl WriteBlockWorkerTask {
                     if result.is_ok() {
                         update_channels_after_operator_change(
                             non_finalized_state,
-                            finalized_state,
+                            finalized_tip,
                             chain_tip_sender,
                             non_finalized_state_sender,
                             backup_dir_path.as_deref(),
@@ -3237,8 +3278,7 @@ impl WriteBlockWorkerTask {
                                 // Only the order of other tips changed, so the header chain's
                                 // verified path and the chain tip channel stay the same.
                                 *non_finalized_state = staged;
-                                let _ =
-                                    non_finalized_state_sender.send(non_finalized_state.clone());
+                                non_finalized_state.publish(non_finalized_state_sender);
                                 return Ok(());
                             }
                             let (height, tip_hash) = new_tip.expect(
@@ -3261,7 +3301,7 @@ impl WriteBlockWorkerTask {
                             }
                             update_channels_after_operator_change(
                                 non_finalized_state,
-                                finalized_state,
+                                None,
                                 chain_tip_sender,
                                 non_finalized_state_sender,
                                 backup_dir_path.as_deref(),
@@ -3290,6 +3330,14 @@ impl WriteBlockWorkerTask {
                             }
                         }
                     }
+                    // Acquire the fallback before committing any operator change.
+                    let finalized_tip = match super::finalized_chain_tip(&finalized_state.db) {
+                        Ok(finalized_tip) => finalized_tip,
+                        Err(error) => {
+                            let _ = rsp_tx.send(Err(error.into()));
+                            continue;
+                        }
+                    };
                     let result = if let Some(writer) = header_chain.as_ref() {
                         let mut staged = non_finalized_state.clone();
                         staged
@@ -3318,7 +3366,7 @@ impl WriteBlockWorkerTask {
                             .evicted_blocks(non_finalized_state);
                         update_channels_after_operator_change(
                             non_finalized_state,
-                            finalized_state,
+                            finalized_tip,
                             chain_tip_sender,
                             non_finalized_state_sender,
                             backup_dir_path.as_deref(),
@@ -3342,7 +3390,9 @@ impl WriteBlockWorkerTask {
                 continue;
             };
 
-            let writer_queue_duration = queued_at.elapsed().as_secs_f64();
+            let writer_started = Instant::now();
+            let writer_queue = writer_started.saturating_duration_since(queued_at);
+            let writer_queue_duration = writer_queue.as_secs_f64();
             metrics::histogram!("state.block_writer.queue.duration_seconds")
                 .record(writer_queue_duration);
             let is_mined = admission.is_some();
@@ -3352,8 +3402,13 @@ impl WriteBlockWorkerTask {
                     .record(writer_queue_duration);
             }
             let child_hash = queued_child.hash;
-            let parent_hash = queued_child.block.header.previous_block_hash;
+            let parent_hash = queued_child.block.header().previous_block_hash;
             let child_height = queued_child.height;
+            let committed_announcement = crate::CommittedBlockAnnouncement {
+                hash: child_hash,
+                height: child_height,
+                origin: queued_child.origin,
+            };
             let rejected_ancestor_hash = rejected_ancestor_map.get(&parent_hash).copied();
 
             // kogany (beta3 R1): ycashd's reorganisation guard, checked on the staged commit
@@ -3523,9 +3578,17 @@ impl WriteBlockWorkerTask {
             // recorded for a different block body with the same header hash.
             rejected_ancestor_map.shift_remove(&child_hash);
 
+            // The committed feed takes over relay before it can wake gossip. RPC may still be
+            // holding or queueing an early event for this submission.
+            if let Some(admission) = admission {
+                admission.commit();
+            }
+
             let evicted = non_finalized_state_sender
                 .borrow()
                 .evicted_blocks(non_finalized_state);
+
+            let prev_tip_hash = chain_tip_sender.best_tip_hash();
 
             // Committing blocks to the finalized state keeps the same chain,
             // so we can update the chain seen by the rest of the application now.
@@ -3538,7 +3601,19 @@ impl WriteBlockWorkerTask {
                 chain_tip_sender,
                 non_finalized_state_sender,
                 backup_dir_path.as_deref(),
+                Some(committed_announcement),
             );
+
+            // A committed block is a chain tip, so the best tip changes only to this block.
+            if non_finalized_state.best_tip() == Some((child_height, child_hash)) {
+                chain_tip_trace.tip_published(
+                    (child_height, child_hash),
+                    parent_hash,
+                    prev_tip_hash,
+                    writer_queue,
+                    writer_started.elapsed(),
+                );
+            }
 
             notify_block_committed(block_commit_sender, child_hash);
 
@@ -3589,6 +3664,7 @@ impl WriteBlockWorkerTask {
                     chain_tip_sender,
                     non_finalized_state_sender,
                     backup_dir_path.as_deref(),
+                    None,
                 );
             }
 

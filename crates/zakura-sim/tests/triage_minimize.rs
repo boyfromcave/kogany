@@ -35,7 +35,7 @@ use zakura_sim::{
     harness::{entry, record, HarnessEntry, RecordInput, Subsystem},
     property::{
         Assume, AssumeRecord, Assumptions, CheckCtx, HasView, Kind, Property, PropertyId, Source,
-        Sources, Status, Verdict,
+        Sources, Status, TriggerHistory, Verdict,
     },
     trace::{confirm, replay_with, ReplayOptions, TraceReader, CONFIRMATION_FILE},
     Observation, ObservationLog, RunConfig, Sim,
@@ -167,7 +167,7 @@ fn planted(
         needs: &[Source::View, Source::Schedule],
         status: Status::Active,
         check,
-        witness: Some(triggered),
+        witness: Some(TriggerHistory::Log(triggered)),
     }
 }
 
@@ -332,7 +332,7 @@ fn check_into(out: &Path, dir: &str, input: &[u8], property: &str) -> Value {
     let confirm_dir = out.join(dir).join("confirm");
     fs::create_dir_all(&confirm_dir).unwrap();
     fs::write(out.join(dir).join("input.bin"), input).unwrap();
-    let confirmation = confirm(&PLANTED, input, property, &confirm_dir).unwrap();
+    let confirmation = confirm(&PLANTED, input, property, &[], &confirm_dir).unwrap();
     write_json(&confirm_dir.join(CONFIRMATION_FILE), &confirmation);
     let trace = confirmation
         .trace

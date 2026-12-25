@@ -39,7 +39,7 @@ fn sync_guard_the_sprout_tree_grows_with_every_joinsplit() {
     use zakura_chain::{
         amount::Amount,
         block::Block,
-        primitives::{ed25519, Groth16Proof},
+        primitives::Groth16Proof,
         serialization::ZcashDeserializeInto,
         sprout::{tree::NoteCommitmentTree, JoinSplit, NoteCommitment},
         transaction::{JoinSplitData, LockTime, Transaction},
@@ -84,7 +84,7 @@ fn sync_guard_the_sprout_tree_grows_with_every_joinsplit() {
             joinsplit_data: Some(Box::new(JoinSplitData {
                 first: joinsplit,
                 rest: vec![],
-                pub_key: ed25519::VerificationKeyBytes::from([0; 32]),
+                pub_key: [0; 32].into(),
                 sig: [0; 64].into(),
             })),
             sapling_shielded_data: None,
@@ -152,10 +152,98 @@ fn sync_guard_the_sprout_tree_grows_with_every_joinsplit() {
     assert!(finalized.sprout_tree_by_anchor(&expected.root()).is_some());
 }
 
+/// A checkpoint fixes a block's hash, which does not cover its Yugen proofs, so blocks with proofs
+/// are verified in full.
+#[cfg(feature = "yugen")]
+#[test]
+fn sync_guard_no_checkpoint_reaches_the_yugen_height() {
+    use zakura_chain::parameters::Network;
+
+    let networks = [
+        Network::Mainnet,
+        Network::new_default_testnet(),
+        Network::new_ycash_testnet_slow(),
+        Network::new_ycash_testnet_legacy(),
+    ];
+    let mut checked = 0;
+    for network in networks {
+        let Some(yugen) = network.yugen_activation_height() else {
+            continue;
+        };
+        let last = network.checkpoint_list().max_height();
+        assert!(
+            last < yugen,
+            "{network}: checkpoint {last:?}, Yugen {yugen:?}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no network schedules Yugen");
+}
+
 #[cfg(feature = "yugen")]
 #[allow(dead_code)]
 #[path = "../../../../../zakura-rpc/src/methods/tests/sync_guard/yugen_chain.rs"]
-mod yugen_chain;
+pub(in crate::service::finalized_state) mod yugen_chain;
+
+#[cfg(feature = "yugen")]
+mod commit;
+
+/// The `bundle-records` vector's bundle, anchored at the activation block, with `coins` as its
+/// deposit's.
+#[cfg(feature = "yugen")]
+fn bundle_over(
+    db: &crate::service::finalized_state::ZakuraDb,
+    coins: [zakura_chain::transparent::OutPoint; 2],
+) -> zakura_chain::transaction::Transaction {
+    use kogany_yugen::{bundle, state::registry_root, yugen_ref::bundle::Outpoint};
+    use zakura_chain::{
+        block::Height, serialization::ZcashDeserializeInto, transaction::Transaction,
+    };
+
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/yugen/yv/transactions.json"
+    )))
+    .expect("the vectors are JSON");
+    let encoding = vectors["transactions"]
+        .as_array()
+        .expect("transactions")
+        .iter()
+        .find(|tx| tx["name"] == "bundle-records")
+        .expect("the vector exists")["encoding"]
+        .as_str()
+        .expect("a string");
+    let mut tx: Transaction = hex::decode(encoding)
+        .expect("hex")
+        .zcash_deserialize_into()
+        .expect("a transaction");
+    let Transaction::V4 {
+        yugen: Some(field), ..
+    } = &mut tx
+    else {
+        panic!("a Yugen transaction");
+    };
+    let anchor = Height(yugen_chain::ACTIVATION);
+    let record = db.yugen_block_record(anchor).expect("a record");
+    let slot = (anchor.0 / 16) as u8;
+    let mut vector = bundle::decode(&field.transfer).expect("a bundle");
+    vector.anchors.truncate(1);
+    vector.anchors[0].slot = slot;
+    vector.anchors[0].anchor_root = record.root_after;
+    vector.anchors[0].reg_root = registry_root();
+    vector.anchors[0].block_hash = record.hash;
+    for record in &mut vector.records {
+        record.transfer.anchor_slot = slot;
+        for (input, coin) in record.vin.iter_mut().zip(coins) {
+            input.prevout = Outpoint {
+                txid: coin.hash.0,
+                index: coin.index,
+            };
+        }
+    }
+    field.transfer = vector.encode();
+    tx
+}
 
 /// A deposit's coins are no transparent inputs, so contextual validation does not resolve them: the
 /// finalized writer reads them itself. The expected amounts are those of ycash6's
@@ -165,11 +253,9 @@ mod yugen_chain;
 fn sync_guard_yugen_a_deposit_is_finalized_through_the_contextual_path() {
     use std::sync::Arc;
 
-    use kogany_yugen::{bundle, state::registry_root, yugen_ref::bundle::Outpoint};
     use zakura_chain::{
         amount::Amount,
         block::{Block, Height},
-        serialization::ZcashDeserializeInto,
         transaction::{LockTime, Transaction},
         transparent::{self, Address, OutPoint},
     };
@@ -217,49 +303,7 @@ fn sync_guard_yugen_a_deposit_is_finalized_through_the_contextual_path() {
             .expect("the block commits");
     }
 
-    // The vector's bundle, anchored at the activation block, with these coins as its deposit's.
-    let vectors: serde_json::Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../testdata/yugen/yv/transactions.json"
-    )))
-    .expect("the vectors are JSON");
-    let encoding = vectors["transactions"]
-        .as_array()
-        .expect("transactions")
-        .iter()
-        .find(|tx| tx["name"] == "bundle-records")
-        .expect("the vector exists")["encoding"]
-        .as_str()
-        .expect("a string");
-    let mut tx: Transaction = hex::decode(encoding)
-        .expect("hex")
-        .zcash_deserialize_into()
-        .expect("a transaction");
-    let Transaction::V4 {
-        yugen: Some(field), ..
-    } = &mut tx
-    else {
-        panic!("a Yugen transaction");
-    };
-    let anchor = Height(yugen_chain::ACTIVATION);
-    let record = state.db.yugen_block_record(anchor).expect("a record");
-    let slot = (anchor.0 / 16) as u8;
-    let mut vector = bundle::decode(&field.transfer).expect("a bundle");
-    vector.anchors.truncate(1);
-    vector.anchors[0].slot = slot;
-    vector.anchors[0].anchor_root = record.root_after;
-    vector.anchors[0].reg_root = registry_root();
-    vector.anchors[0].block_hash = record.hash;
-    for record in &mut vector.records {
-        record.transfer.anchor_slot = slot;
-        for (input, coin) in record.vin.iter_mut().zip(coins) {
-            input.prevout = Outpoint {
-                txid: coin.hash.0,
-                index: coin.index,
-            };
-        }
-    }
-    field.transfer = vector.encode();
+    let tx = bundle_over(&state.db, coins);
     let bundle_txid = tx.hash();
 
     // The rest of the block is contextually valid: the coins its inputs spend are resolved
@@ -283,9 +327,8 @@ fn sync_guard_yugen_a_deposit_is_finalized_through_the_contextual_path() {
     let block: Arc<Block> = chain.push(vec![Arc::new(tx)], Default::default());
     let coinbase_value = i64::from(block.transactions[0].outputs()[0].value);
     let block = SemanticallyVerifiedBlock::from(block);
-    let spent =
-        check::utxo::transparent_spend(&block, &Default::default(), &Default::default(), &state.db)
-            .expect("the block's inputs are unspent");
+    let spent = check::utxo::transparent_spend(&block, None, &state.db)
+        .expect("the block's inputs are unspent");
     let contextual = ContextuallyVerifiedBlock::with_block_and_spent_utxos(&network, block, spent)
         .expect("the value balance is valid");
     let treestate = Treestate {

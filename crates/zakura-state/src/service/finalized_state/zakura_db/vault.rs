@@ -33,7 +33,7 @@ use kogany_vault::{
     Hash32, OutPoint, PubKeyBytes, SetId,
 };
 use zakura_chain::{
-    block::{self, Block, Height},
+    block::{self, BlockRef, Height},
     parameters::Network,
     transaction::{self, Transaction},
     transparent,
@@ -216,10 +216,9 @@ pub fn vault_tx(tx: &Transaction, txid: &transaction::Hash) -> VaultTx {
 
 /// Every transaction of `block` as a [`VaultTx`], in block order. `transaction_hashes` are the
 /// block's precomputed txids, in the same order.
-pub fn vault_txs(block: &Block, transaction_hashes: &[transaction::Hash]) -> Vec<VaultTx> {
+pub fn vault_txs(block: &BlockRef, transaction_hashes: &[transaction::Hash]) -> Vec<VaultTx> {
     block
-        .transactions
-        .iter()
+        .transactions()
         .zip(transaction_hashes)
         .map(|(tx, txid)| vault_tx(tx, txid))
         .collect()
@@ -561,7 +560,7 @@ impl DiskWriteBatch {
         &mut self,
         zakura_db: &ZakuraDb,
         network: &Network,
-        block: &Block,
+        block: &BlockRef,
         height: Height,
         hash: block::Hash,
         transaction_hashes: &[transaction::Hash],

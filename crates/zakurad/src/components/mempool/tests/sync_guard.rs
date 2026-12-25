@@ -9,7 +9,7 @@ use zakura_chain::{
     amount::Amount,
     block::Height,
     parameters::Network,
-    primitives::{ed25519, Groth16Proof},
+    primitives::Groth16Proof,
     serialization::ZcashDeserializeInto,
     sprout::JoinSplit,
     transaction::{JoinSplitData, LockTime, Transaction, UnminedTx, VerifiedUnminedTx},
@@ -21,6 +21,9 @@ use crate::components::mempool::{
     error::MempoolError,
     storage::{SameEffectsTipRejectionError, Storage},
 };
+
+/// The mempool service.
+mod service;
 
 /// `testdata/sprout/joinsplit_spend.json`'s JoinSplit in a transaction paying `amount` zatoshis.
 /// The storage checks no signature, so it is left empty.
@@ -46,7 +49,7 @@ fn sprout_spend(amount: i64) -> VerifiedUnminedTx {
         joinsplit_data: Some(Box::new(JoinSplitData {
             first,
             rest: vec![],
-            pub_key: ed25519::VerificationKeyBytes::from([0; 32]),
+            pub_key: [0; 32].into(),
             sig: [0; 64].into(),
         })),
         sapling_shielded_data: None,
@@ -89,8 +92,10 @@ fn sync_guard_the_mempool_stores_one_spend_of_a_sprout_nullifier() {
         assert!(!storage.contains_transaction_exact(&second_id.mined_id()));
 
         // Mined, the first leaves with its nullifier, and the second is a candidate again.
-        storage
-            .reject_and_remove_same_effects(&[first_id.mined_id()].into_iter().collect(), vec![]);
+        storage.reject_and_remove_same_effects(
+            &[first_id.mined_id()].into_iter().collect(),
+            Vec::<Arc<Transaction>>::new(),
+        );
         storage.clear_tip_rejections();
         assert_eq!(
             storage.insert(second, Vec::new(), None),

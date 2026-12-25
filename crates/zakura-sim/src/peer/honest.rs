@@ -13,7 +13,7 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use serde::{Deserialize, Serialize};
-use zakura_chain::block;
+use zakura_chain::{block, work::difficulty::CompactDifficulty};
 use zakura_header_chain::Frontier;
 use zakura_network::zakura::{
     v9::{
@@ -38,6 +38,10 @@ const SESSION: u64 = 0;
 /// datagrams are due within the link's delay, and time moves only once no
 /// task is ready.
 pub(super) const SETTLE: Duration = Duration::from_secs(1);
+
+/// A compact target easier than Regtest's proof-of-work limit, which
+/// preparation rejects from the header alone.
+const EASY_TARGET: u32 = 0x207f_ffff;
 
 /// What an honest peer holds and does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +116,8 @@ pub struct HonestChain {
     heights: BTreeMap<[u8; 32], u32>,
     /// The `Status` it advertises.
     pub(super) status: Status,
+    /// The header the fixture made invalid, if any: the tip.
+    invalid: Option<Frontier>,
 }
 
 impl HonestChain {
@@ -152,7 +158,48 @@ impl HonestChain {
             headers,
             heights,
             status,
+            invalid: None,
         }
+    }
+
+    /// [`HonestChain::new`], with its tip given a target easier than
+    /// Regtest's proof-of-work limit. The header still decodes, links and
+    /// fits every page rule, so a page carrying it passes the node's wire
+    /// checks, and preparation rejects it. The `Status` advertises it as
+    /// the tip, with the valid chain's work, and the chain records it as
+    /// [`HonestChain::invalid_tip`].
+    ///
+    /// # Panics
+    ///
+    /// If `chain` is 0, since genesis can't be made invalid.
+    pub fn with_invalid_tip(fixture: &HeaderFixture, chain: u32) -> Self {
+        let mut honest = Self::new(fixture, chain);
+        let tip = honest
+            .headers
+            .last_mut()
+            .expect("an invalid tip needs a header");
+        let mut header = **tip;
+        honest.heights.remove(&header.hash().0);
+        header.difficulty_threshold = CompactDifficulty::from_le_bytes(EASY_TARGET.to_le_bytes());
+        let hash = header.hash();
+        *tip = Arc::new(header);
+        honest.heights.insert(hash.0, chain);
+        honest.status.selected_tip_hash = hash;
+        honest.invalid = Some(Frontier::new(block::Height(chain), hash));
+        honest
+    }
+
+    /// The header the fixture made invalid, if any.
+    pub fn invalid_tip(&self) -> Option<Frontier> {
+        self.invalid
+    }
+
+    /// The invalid tip's parent's hash and its own, if the chain has one.
+    pub fn invalid_link(&self) -> Option<(block::Hash, block::Hash)> {
+        let tip = self.invalid?;
+        // The invalid tip is the last header.
+        let header = self.headers.last()?;
+        Some((header.previous_block_hash, tip.hash))
     }
 
     /// The height of the header `hash` on this chain, the anchor's
@@ -180,6 +227,10 @@ pub(super) struct Serving {
     target_height: u32,
     /// The height of the last header sent, or of the page parent to come.
     position: u32,
+    /// Where serving started: the first locator this peer holds.
+    start: u32,
+    /// The `Open`'s first locator.
+    first_locator: Option<block::Hash>,
 }
 
 /// This peer's subscription to the node.
@@ -570,6 +621,8 @@ impl Honest {
                 target: update.initial_target_tip_hash,
                 target_height,
                 position,
+                start: position,
+                first_locator: update.locator_hashes.first().copied(),
             },
         );
         self.pump()
@@ -637,6 +690,14 @@ impl Honest {
             .min(fit(unspent.bytes))
             .min(u64::from(left));
         Some(u32::try_from(count).expect("the count is at most MAX_HS_RANGE"))
+    }
+
+    /// The height of subscription `id`'s first locator, if this peer holds
+    /// that locator and has sent the subscription no page yet.
+    pub(super) fn unserved_first_locator(&self, id: u64) -> Option<u32> {
+        let serving = self.serving.get(&id)?;
+        let holds_first = serving.first_locator == Some(self.chain.at(serving.start).hash);
+        (serving.position == serving.start && holds_first).then_some(serving.start)
     }
 
     /// The headers left to subscription `id`'s target.
@@ -785,6 +846,39 @@ mod tests {
         assert_eq!(honest.grant_opens(), None, "the grant was taken");
         let again = honest.release_grant().expect("a held policy releases");
         assert!(again.is_empty(), "nothing is held until the next page");
+    }
+
+    /// A subscription's first locator is eligible for the lower-locator act
+    /// only while nothing was sent and only if this peer holds that very
+    /// locator: not on a fork below it, and not after a page.
+    #[test]
+    fn the_unserved_first_locator_is_the_opens_own() {
+        let fixture = HeaderFixture::regtest();
+        let chain = Arc::new(HonestChain::new(&fixture, 50));
+        let spec = HonestSpec {
+            chain: 50,
+            subscribe: None,
+        };
+        let mut honest = Honest::with(spec, chain.clone(), false, false);
+        let serving = |position, first_locator| Serving {
+            target: chain.at(50).hash,
+            target_height: 50,
+            position,
+            start: 40,
+            first_locator,
+        };
+        let held = Some(chain.at(40).hash);
+        honest.serving.insert(1, serving(40, held));
+        assert_eq!(honest.unserved_first_locator(1), Some(40));
+        // The Open's first locator is on a fork; this peer started lower.
+        honest
+            .serving
+            .insert(1, serving(40, Some(block::Hash([0x55; 32]))));
+        assert_eq!(honest.unserved_first_locator(1), None);
+        // A page already went out.
+        honest.serving.insert(1, serving(41, held));
+        assert_eq!(honest.unserved_first_locator(1), None);
+        assert_eq!(honest.unserved_first_locator(2), None);
     }
 
     /// The page sizes the honest publisher uses are the table's: its

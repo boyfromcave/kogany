@@ -11,8 +11,6 @@ use std::sync::{
 };
 
 use thiserror::Error;
-#[cfg(test)]
-use zakura_chain::parallel::tree::NoteCommitmentTrees;
 use zakura_chain::{
     block::{self, merkle::AuthDataRoot, Header},
     ironwood, orchard,
@@ -721,20 +719,6 @@ pub fn validate_final_frontiers_bytes(
     parse_final_frontiers_bytes(bytes, expected_height).map(|_| ())
 }
 
-/// Test/developer helper for producing embedded final-frontier bytes from a
-/// legacy-computed final frontier.
-#[cfg(test)]
-fn final_frontiers_bytes(height: block::Height, trees: &NoteCommitmentTrees) -> Vec<u8> {
-    FinalFrontiers {
-        height,
-        sapling: trees.sapling.clone(),
-        orchard: trees.orchard.clone(),
-        sprout: trees.sprout.clone(),
-        ironwood: trees.ironwood.clone(),
-    }
-    .to_bytes()
-}
-
 #[cfg(test)]
 // kogany: the Zcash-fixture tests are not built with `ycash`.
 #[cfg_attr(feature = "ycash", allow(unused_imports, dead_code))]
@@ -1159,37 +1143,6 @@ mod tests {
     }
 
     #[test]
-    fn final_frontiers_capture_helper_serializes_tip_trees() {
-        let height = block::Height(3_358_006);
-        let trees = NoteCommitmentTrees::default();
-
-        let parsed = FinalFrontiers::from_bytes(&final_frontiers_bytes(height, &trees))
-            .expect("captured final frontiers should parse");
-
-        assert_eq!(parsed.height, height, "captured height round-trips");
-        assert_eq!(
-            parsed.sapling.root(),
-            trees.sapling.root(),
-            "captured sapling frontier round-trips"
-        );
-        assert_eq!(
-            parsed.orchard.root(),
-            trees.orchard.root(),
-            "captured orchard frontier round-trips"
-        );
-        assert_eq!(
-            parsed.sprout.root(),
-            trees.sprout.root(),
-            "captured sprout frontier round-trips"
-        );
-        assert_eq!(
-            parsed.ironwood.root(),
-            trees.ironwood.root(),
-            "captured ironwood frontier round-trips"
-        );
-    }
-
-    #[test]
     #[should_panic(expected = "embedded VCT final frontier height must match")]
     fn embedded_final_frontiers_reject_checkpoint_height_mismatch() {
         let frontiers = FinalFrontiers {
@@ -1276,6 +1229,13 @@ mod tests {
         bytes.extend_from_slice(&[0, 1]);
 
         let _ = parse_embedded_final_frontiers(&bytes, block::Height(1));
+    }
+
+    #[test]
+    #[cfg(feature = "ycash")]
+    fn sync_guard_no_zcash_fast_sync_artifact_on_ycash() {
+        assert!(embedded_final_frontiers(&Network::Mainnet).is_none());
+        assert!(super::super::embedded_historical_frontier_artifact(&Network::Mainnet).is_none());
     }
 
     #[test]

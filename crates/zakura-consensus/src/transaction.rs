@@ -34,6 +34,7 @@ use zakura_chain::{
     transparent,
 };
 
+pub use zakura_node_services::block_memory::TransactionHandle;
 use zakura_node_services::mempool;
 use zakura_script::{CachedFfiTransaction, ScriptContext, Sigops, VaultStateSnapshot};
 use zakura_state as zs;
@@ -213,14 +214,22 @@ impl
 pub enum Request {
     /// Verify the supplied transaction as part of a block.
     Block {
-        /// The transaction hash.
-        transaction_hash: transaction::Hash,
+        /// The unmined ID of `transaction`, which the caller must compute from it.
+        ///
+        /// It carries both the mined ID and, from v5, the authorizing-data digest, so the
+        /// block verifier hashes each transaction's ZIP-244 tree once for both.
+        transaction_id: UnminedTxId,
         /// The transaction itself.
-        transaction: Arc<Transaction>,
+        transaction: TransactionHandle,
         /// Set of transaction hashes that create new transparent outputs.
         known_outpoint_hashes: Arc<HashSet<transaction::Hash>>,
         /// Additional UTXOs which are known at the time of verification.
         known_utxos: Arc<HashMap<transparent::OutPoint, transparent::OrderedUtxo>>,
+        /// Outputs the block verifier already read as unspent at the block's parent.
+        ///
+        /// Inputs found here skip the state lookup. Outputs created in the same block stay in
+        /// `known_utxos`, which is checked first. See `zakura_state::ParentInputs::Unspent`.
+        parent_utxos: Arc<HashMap<transparent::OutPoint, transparent::Utxo>>,
         /// The height of the block containing this transaction.
         height: block::Height,
         /// The time that the block was mined.
@@ -311,10 +320,10 @@ impl From<VerifiedUnminedTx> for Response {
 
 impl Request {
     /// The transaction to verify that's in this request.
-    pub fn transaction(&self) -> Arc<Transaction> {
+    pub fn transaction(&self) -> TransactionHandle {
         match self {
             Request::Block { transaction, .. } => transaction.clone(),
-            Request::Mempool { transaction, .. } => transaction.transaction().clone(),
+            Request::Mempool { transaction, .. } => transaction.transaction().clone().into(),
         }
     }
 
@@ -328,17 +337,29 @@ impl Request {
 
     /// The unmined transaction ID for the transaction in this request.
     ///
-    /// The shielded verification cache keys its entries on this ID, so it must always be derived
-    /// from the transaction carried here. A witnessed ID's authorizing-data digest is what commits
-    /// the key to the proofs and signatures; keying on a mined ID instead would let a transaction
-    /// be answered from the cached verification of a differently-signed twin. Both arms below
-    /// recompute the ID, and the `Request::Block::transaction_hash` field the caller supplies is
-    /// deliberately not used.
+    /// The shielded verification cache keys its entries on this ID, so it must commit to the
+    /// transaction carried here, including its proofs and signatures. Keying on a mined ID alone
+    /// would let a transaction be answered from the cached verification of a differently-signed
+    /// twin.
+    ///
+    /// A block request reuses the ID its caller supplies, which the block verifier computes from
+    /// this same transaction just before building the request. A pre-v5 mined ID already
+    /// commits to the whole transaction, signatures included. A mempool request carries the ID
+    /// computed when the transaction was received.
     pub fn tx_id(&self) -> UnminedTxId {
         match self {
-            // TODO: get the precalculated ID from the block verifier. It must be a full unmined
-            // ID recomputed from the transaction, for the reason given above.
-            Request::Block { transaction, .. } => transaction.unmined_id(),
+            Request::Block {
+                transaction,
+                transaction_id,
+                ..
+            } => {
+                debug_assert_eq!(
+                    transaction.unmined_id(),
+                    *transaction_id,
+                    "block transaction requests carry the ID of their own transaction"
+                );
+                *transaction_id
+            }
             Request::Mempool { transaction, .. } => transaction.id(),
         }
     }
@@ -346,9 +367,7 @@ impl Request {
     /// The mined transaction ID for the transaction in this request.
     pub fn tx_mined_id(&self) -> transaction::Hash {
         match self {
-            Request::Block {
-                transaction_hash, ..
-            } => *transaction_hash,
+            Request::Block { transaction_id, .. } => transaction_id.mined_id(),
             Request::Mempool { transaction, .. } => transaction.id().mined_id(),
         }
     }
@@ -357,6 +376,14 @@ impl Request {
     pub fn known_utxos(&self) -> Arc<HashMap<transparent::OutPoint, transparent::OrderedUtxo>> {
         match self {
             Request::Block { known_utxos, .. } => known_utxos.clone(),
+            Request::Mempool { .. } => HashMap::new().into(),
+        }
+    }
+
+    /// The outputs already read as unspent at the parent of this request's block, if any.
+    fn parent_utxos(&self) -> Arc<HashMap<transparent::OutPoint, transparent::Utxo>> {
+        match self {
+            Request::Block { parent_utxos, .. } => parent_utxos.clone(),
             Request::Mempool { .. } => HashMap::new().into(),
         }
     }
@@ -397,19 +424,6 @@ impl Request {
     /// Returns true if the request is a mempool request.
     pub fn is_mempool(&self) -> bool {
         matches!(self, Request::Mempool { .. })
-    }
-
-    /// Returns the block verifier batch flush key, if this is a block request.
-    fn block_verifier_batch_flush_key(&self) -> Option<primitives::BlockVerifierBatchFlushKey> {
-        match self {
-            Request::Block {
-                known_outpoint_hashes,
-                ..
-            } => Some(primitives::block_verifier_batch_flush_key(
-                known_outpoint_hashes,
-            )),
-            Request::Mempool { .. } => None,
-        }
     }
 }
 
@@ -493,11 +507,22 @@ where
             UnminedTxId::Legacy(_) => None,
         };
         let span = tracing::debug_span!("tx", ?tx_id);
+        // Taken before the future first runs, so a delayed poll still holds the block's flush.
+        let queueing = match &req {
+            Request::Block {
+                known_outpoint_hashes,
+                ..
+            } if tx.has_shielded_data() => {
+                primitives::flush::Queueing::for_transaction(known_outpoint_hashes)
+            }
+            Request::Block { .. } | Request::Mempool { .. } => None,
+        };
 
         async move {
             tracing::trace!(?tx_id, ?req, "got tx verify request");
 
             // Do quick checks first
+            check::version_has_a_verifier(&tx)?;
             check::has_inputs_and_outputs(&tx)?;
             check::has_enough_orchard_flags(&tx)?;
             check::has_enough_ironwood_flags(&tx)?;
@@ -669,8 +694,7 @@ where
             }
             // Ycash: the signature operation limit, before the fee rules and every script, as in
             // ycashd's `AcceptToMemoryPool`; the mempool storage checks it again. Versions 1 to 3
-            // have no verifier: they go on to `WrongVersion` below, as ycashd refuses the version
-            // before it counts.
+            // were refused above, as ycashd refuses the version before it counts.
             #[cfg(feature = "ycash")]
             if req.is_mempool()
                 && !matches!(
@@ -702,6 +726,19 @@ where
                 #[cfg(feature = "yugen")]
                 yugen::check_deposit_balance(&tx, &spent_utxos)?;
                 miner_fee = Some(fee);
+
+                // Reject unknown anchors and already-spent nullifiers before dispatching
+                // cryptographic work to the verifiers shared with block verification.
+                let response = state
+                    .clone()
+                    .oneshot(zs::Request::CheckBestChainTipNullifiersAndAnchors(
+                        unmined_tx.clone(),
+                    ))
+                    .await?;
+                assert!(
+                    response == zs::Response::ValidBestChainTipNullifiersAndAnchors,
+                    "unexpected response to CheckBestChainTipNullifiersAndAnchors request"
+                );
             }
 
             let nu = req.upgrade(&network);
@@ -763,10 +800,10 @@ where
                 )?;
             }
 
-            let mut async_checks = match tx.as_ref() {
+            // Built inside the block flush scope, so each batch request takes a flush guard.
+            let build_checks = || match tx.as_ref() {
                 Transaction::V1 { .. } | Transaction::V2 { .. } | Transaction::V3 { .. } => {
-                    tracing::debug!(?tx, "got transaction with wrong version");
-                    return Err(TransactionError::WrongVersion);
+                    unreachable!("the version quick check rejects v1 to v3 transactions before any lookup")
                 }
                 Transaction::V4 {
                     joinsplit_data,
@@ -779,7 +816,7 @@ where
                     joinsplit_data.as_deref(),
                     tx_id,
                     vault_state,
-                )?,
+                ),
                 Transaction::V5 {
                     ..
                 } => Self::verify_v5_transaction(
@@ -789,7 +826,7 @@ where
                     cached_ffi_transaction.clone(),
                     wtx_id.expect("a v5 transaction has a witnessed transaction ID"),
                     vault_state,
-                )?,
+                ),
                 Transaction::V6 {
                     ..
                 } => Self::verify_v6_transaction(
@@ -799,32 +836,17 @@ where
                     cached_ffi_transaction.clone(),
                     wtx_id.expect("a v6 transaction has a witnessed transaction ID"),
                     vault_state,
-                )?,
+                ),
             };
-
-            if let Some(unmined_tx) = mempool_transaction {
-                let check_anchors_and_revealed_nullifiers_query = state
-                    .clone()
-                    .oneshot(zs::Request::CheckBestChainTipNullifiersAndAnchors(
-                        unmined_tx,
-                    ))
-                    .map(|res| {
-                        assert!(
-                            res? == zs::Response::ValidBestChainTipNullifiersAndAnchors,
-                            "unexpected response to CheckBestChainTipNullifiersAndAnchors request"
-                        );
-                        Ok(())
-                    }
-                    );
-
-                async_checks.push(check_anchors_and_revealed_nullifiers_query);
-            }
-
-            let block_batch_flush_key = req.block_verifier_batch_flush_key();
+            let async_checks = match queueing.as_ref() {
+                Some(queueing) => queueing.scope(build_checks),
+                None => build_checks(),
+            }?;
+            drop(queueing);
 
             tracing::trace!(?tx_id, "awaiting async checks...");
 
-            let checked = async_checks.check(block_batch_flush_key).await;
+            let checked = async_checks.check().await;
             // kogany (W6-c, W6-a finding F-4): a mempool script failure that ycashd's retry
             // without the standard-not-mandatory flags (CLTV included) passes is policy there.
             #[cfg(feature = "ycash")]
@@ -982,7 +1004,7 @@ where
     /// - vec of `Output`s in the same order as the matching inputs in the `tx`,
     /// - vec of `Outpoint`s spent by a mempool `tx` that were not found in the best chain's utxo set.
     async fn spent_utxos(
-        tx: Arc<Transaction>,
+        tx: TransactionHandle,
         req: Request,
         state: Timeout<ZS>,
         mempool: Option<Timeout<Mempool>>,
@@ -998,6 +1020,7 @@ where
         // Additional UTXOs known at the time of validation,
         // i.e., from previous transactions in the block.
         let known_utxos = req.known_utxos();
+        let parent_utxos = req.parent_utxos();
 
         let inputs = tx.inputs();
         let mut spent_utxos = HashMap::new();
@@ -1014,14 +1037,24 @@ where
                 let utxo = if let Some(output) = known_utxos.get(outpoint) {
                     tracing::trace!("UXTO in known_utxos, discarding query");
                     output.utxo.clone()
+                } else if let Some(utxo) = parent_utxos.get(outpoint) {
+                    utxo.clone()
                 } else if is_mempool {
                     let query = state
                         .clone()
                         .oneshot(zs::Request::UnspentBestChainUtxo(*outpoint));
 
-                    let zakura_state::Response::UnspentBestChainUtxo(utxo) = query
-                        .await
-                        .map_err(|_| TransactionError::TransparentInputNotFound)?
+                    // A lookup failure other than a timeout, such as a read capacity
+                    // refusal, is not a verdict on the transaction.
+                    let zakura_state::Response::UnspentBestChainUtxo(utxo) =
+                        query.await.map_err(|boxed_error| {
+                            match boxed_error.downcast::<Elapsed>() {
+                                Ok(_) => TransactionError::TransparentInputNotFound,
+                                Err(boxed_error) => {
+                                    TransactionError::StateUnavailable(boxed_error.to_string())
+                                }
+                            }
+                        })?
                     else {
                         unreachable!("UnspentBestChainUtxo always responds with Option<Utxo>")
                     };
@@ -1185,7 +1218,7 @@ where
         request: &Request,
         network: &Network,
         script_verifier: script::Verifier,
-        cached_ffi_transaction: Arc<CachedFfiTransaction>,
+        cached_ffi_transaction: Arc<CachedFfiTransaction<TransactionHandle>>,
         joinsplit_data: Option<&transaction::JoinSplitData<Groth16Proof>>,
         tx_id: UnminedTxId,
         vault_state: Option<VaultStateSnapshot>,
@@ -1198,6 +1231,17 @@ where
         yugen::check(&tx, network, request.height(), request.is_mempool())?;
 
         let sapling_bundle = cached_ffi_transaction.sighasher().sapling_bundle();
+        if joinsplit_data.is_none() && sapling_bundle.is_none() {
+            // Only shielded data signs the transaction-wide sighash, so a transparent-only
+            // transaction never needs it; its inputs compute their own sighashes.
+            return Self::verify_transparent_inputs_and_outputs(
+                request,
+                network,
+                script_verifier,
+                cached_ffi_transaction,
+                vault_state,
+            );
+        }
 
         let sighash = cached_ffi_transaction
             .sighasher()
@@ -1309,7 +1353,7 @@ where
         request: &Request,
         network: &Network,
         script_verifier: script::Verifier,
-        cached_ffi_transaction: Arc<CachedFfiTransaction>,
+        cached_ffi_transaction: Arc<CachedFfiTransaction<TransactionHandle>>,
         wtx_id: transaction::WtxId,
         vault_state: Option<VaultStateSnapshot>,
     ) -> Result<AsyncChecks, TransactionError> {
@@ -1320,6 +1364,17 @@ where
 
         let sapling_bundle = cached_ffi_transaction.sighasher().sapling_bundle();
         let orchard_bundle = cached_ffi_transaction.sighasher().orchard_bundle();
+        if sapling_bundle.is_none() && orchard_bundle.is_none() {
+            // See `verify_v4_transaction`: a transparent-only transaction never needs the
+            // transaction-wide sighash.
+            return Self::verify_transparent_inputs_and_outputs(
+                request,
+                network,
+                script_verifier,
+                cached_ffi_transaction,
+                vault_state,
+            );
+        }
 
         let sighash = cached_ffi_transaction
             .sighasher()
@@ -1400,7 +1455,7 @@ where
         request: &Request,
         network: &Network,
         script_verifier: script::Verifier,
-        cached_ffi_transaction: Arc<CachedFfiTransaction>,
+        cached_ffi_transaction: Arc<CachedFfiTransaction<TransactionHandle>>,
         wtx_id: transaction::WtxId,
         vault_state: Option<VaultStateSnapshot>,
     ) -> Result<AsyncChecks, TransactionError> {
@@ -1412,6 +1467,17 @@ where
         let sapling_bundle = cached_ffi_transaction.sighasher().sapling_bundle();
         let orchard_bundle = cached_ffi_transaction.sighasher().orchard_bundle();
         let ironwood_bundle = cached_ffi_transaction.sighasher().ironwood_bundle();
+        if sapling_bundle.is_none() && orchard_bundle.is_none() && ironwood_bundle.is_none() {
+            // See `verify_v4_transaction`: a transparent-only transaction never needs the
+            // transaction-wide sighash.
+            return Self::verify_transparent_inputs_and_outputs(
+                request,
+                network,
+                script_verifier,
+                cached_ffi_transaction,
+                vault_state,
+            );
+        }
 
         let sighash = cached_ffi_transaction
             .sighasher()
@@ -1466,7 +1532,7 @@ where
         request: &Request,
         network: &Network,
         script_verifier: script::Verifier,
-        cached_ffi_transaction: Arc<CachedFfiTransaction>,
+        cached_ffi_transaction: Arc<CachedFfiTransaction<TransactionHandle>>,
         vault_state: Option<VaultStateSnapshot>,
     ) -> Result<AsyncChecks, TransactionError> {
         let transaction = request.transaction();
@@ -1559,65 +1625,100 @@ where
         joinsplit_data: Option<&transaction::JoinSplitData<Groth16Proof>>,
         shielded_sighash: &SigHash,
     ) -> Result<AsyncChecks, TransactionError> {
+        match joinsplit_data {
+            Some(joinsplit_data) => Self::verify_joinsplit_data(joinsplit_data, shielded_sighash),
+            None => Ok(AsyncChecks::new()),
+        }
+    }
+
+    /// Queues the Groth16 proof check for each JoinSplit in `joinsplit_data`, and the
+    /// check of its `joinSplitSig` over `shielded_sighash`.
+    #[cfg(feature = "sprout")]
+    fn verify_joinsplit_data(
+        joinsplit_data: &transaction::JoinSplitData<Groth16Proof>,
+        shielded_sighash: &SigHash,
+    ) -> Result<AsyncChecks, TransactionError> {
         let mut checks = AsyncChecks::new();
 
-        if let Some(joinsplit_data) = joinsplit_data {
-            for joinsplit in joinsplit_data.joinsplits() {
-                // # Consensus
-                //
-                // > The proof π_ZKJoinSplit MUST be valid given a
-                // > primary input formed from the relevant other fields and h_{Sig}
-                //
-                // https://zips.z.cash/protocol/protocol.pdf#joinsplitdesc
-                //
-                // Queue the verification of the Groth16 spend proof
-                // for each JoinSplit description while adding the
-                // resulting future to our collection of async
-                // checks that (at a minimum) must pass for the
-                // transaction to verify.
-                checks.push(primitives::groth16::JOINSPLIT_VERIFIER.oneshot(
-                    primitives::groth16::Item::from_joinsplit(joinsplit, &joinsplit_data.pub_key)?,
-                ));
-            }
-
+        for joinsplit in joinsplit_data.joinsplits() {
             // # Consensus
             //
-            // > If effectiveVersion ≥ 2 and nJoinSplit > 0, then:
-            // > - joinSplitPubKey MUST be a valid encoding of an Ed25519 validating key
-            // > - joinSplitSig MUST represent a valid signature under
-            //     joinSplitPubKey of dataToBeSigned, as defined in § 4.11
+            // > The proof π_ZKJoinSplit MUST be valid given a
+            // > primary input formed from the relevant other fields and h_{Sig}
             //
-            // https://zips.z.cash/protocol/protocol.pdf#txnconsensus
+            // https://zips.z.cash/protocol/protocol.pdf#joinsplitdesc
             //
-            // The `if` part is indirectly enforced, since the `joinsplit_data`
-            // is only parsed if those conditions apply in
-            // [`Transaction::zcash_deserialize`].
-            //
-            // The valid encoding is defined in
-            //
-            // > A valid Ed25519 validating key is defined as a sequence of 32
-            // > bytes encoding a point on the Ed25519 curve
-            //
-            // https://zips.z.cash/protocol/protocol.pdf#concreteed25519
-            //
-            // which is enforced during signature verification, in both batched
-            // and single verification, when decompressing the encoded point.
-            //
-            // Queue the validation of the JoinSplit signature while
-            // adding the resulting future to our collection of
-            // async checks that (at a minimum) must pass for the
+            // Queue the verification of the Groth16 spend proof
+            // for each JoinSplit description while adding the
+            // resulting future to our collection of async
+            // checks that (at a minimum) must pass for the
             // transaction to verify.
-            //
-            // https://zips.z.cash/protocol/protocol.pdf#sproutnonmalleability
-            // https://zips.z.cash/protocol/protocol.pdf#txnencodingandconsensus
-            let ed25519_verifier = primitives::ed25519::VERIFIER.clone();
-            let ed25519_item =
-                (joinsplit_data.pub_key, joinsplit_data.sig, shielded_sighash).into();
-
-            checks.push(ed25519_verifier.oneshot(ed25519_item));
+            checks.push(primitives::groth16::JOINSPLIT_VERIFIER.oneshot(
+                primitives::groth16::Item::from_joinsplit(joinsplit, &joinsplit_data.pub_key)?,
+            ));
         }
 
+        // # Consensus
+        //
+        // > If effectiveVersion ≥ 2 and nJoinSplit > 0, then:
+        // > - joinSplitPubKey MUST be a valid encoding of an Ed25519 validating key
+        // > - joinSplitSig MUST represent a valid signature under
+        //     joinSplitPubKey of dataToBeSigned, as defined in § 4.11
+        //
+        // https://zips.z.cash/protocol/protocol.pdf#txnconsensus
+        //
+        // The `if` part is indirectly enforced, since the `joinsplit_data`
+        // is only parsed if those conditions apply in
+        // [`Transaction::zcash_deserialize`].
+        //
+        // The valid encoding is defined in
+        //
+        // > A valid Ed25519 validating key is defined as a sequence of 32
+        // > bytes encoding a point on the Ed25519 curve
+        //
+        // https://zips.z.cash/protocol/protocol.pdf#concreteed25519
+        //
+        // which is enforced during signature verification, in both batched
+        // and single verification, when decompressing the encoded point.
+        //
+        // Queue the validation of the JoinSplit signature while
+        // adding the resulting future to our collection of
+        // async checks that (at a minimum) must pass for the
+        // transaction to verify.
+        //
+        // https://zips.z.cash/protocol/protocol.pdf#sproutnonmalleability
+        // https://zips.z.cash/protocol/protocol.pdf#txnencodingandconsensus
+        let mut ed25519_verifier = primitives::ed25519::VERIFIER.clone();
+        let ed25519_item = (
+            ed25519_zebra::VerificationKeyBytes::from(joinsplit_data.pub_key.0),
+            ed25519_zebra::Signature::from(joinsplit_data.sig.0),
+            shielded_sighash,
+        )
+            .into();
+
+        let queueing = primitives::flush::Queueing::for_request();
+        checks.push(async move {
+            let response = ed25519_verifier.ready().await?.call(ed25519_item);
+            if let Some(queueing) = queueing {
+                queueing.enqueued(primitives::flush::Verifier::Ed25519);
+            }
+            response.await
+        });
+
         Ok(checks)
+    }
+
+    /// Refuses to verify JoinSplit proofs and signatures, because this build has no Sprout
+    /// verifier.
+    ///
+    /// The refusal is a local capability limit, not a consensus verdict: see
+    /// [`TransactionError::SproutVerifierNotBuilt`].
+    #[cfg(not(feature = "sprout"))]
+    fn verify_joinsplit_data(
+        _joinsplit_data: &transaction::JoinSplitData<Groth16Proof>,
+        _shielded_sighash: &SigHash,
+    ) -> Result<AsyncChecks, TransactionError> {
+        Err(TransactionError::SproutVerifierNotBuilt)
     }
 
     /// Verifies a transaction's Sapling shielded data.
@@ -1679,10 +1780,12 @@ where
         //
         // https://zips.z.cash/protocol/protocol.pdf#txnconsensus
         if let Some(bundle) = bundle {
+            // Called now rather than through `oneshot`, so the cache takes its block flush guard
+            // while this transaction's checks are built. Its `poll_ready` is always ready.
             async_checks.push(
                 primitives::sapling::VERIFIER
                     .clone()
-                    .oneshot(primitives::sapling::Item::new(bundle, *sighash, tx_id)),
+                    .call(primitives::sapling::Item::new(bundle, *sighash, tx_id)),
             );
         }
 
@@ -1734,10 +1837,11 @@ where
             // bundles only under the fixed key, and NU6.3-onward bundles only
             // under the NU6.3 key (which enforces the Orchard cross-address
             // restriction even in v5 transactions).
+            // Called now rather than through `oneshot`. See `verify_sapling_bundle`.
             async_checks.push(
                 primitives::halo2::verifier_for(network_upgrade)
                     .clone()
-                    .oneshot(primitives::halo2::Item::new_with_wtx_id(
+                    .call(primitives::halo2::Item::new_with_wtx_id(
                         bundle, *sighash, wtx_id,
                     )),
             );
@@ -1778,49 +1882,18 @@ impl AsyncChecks {
     /// while that work is still running. A caller that bounds its compute on this response reads
     /// completion literally, and the wait costs nothing extra: the batches are already queued, and
     /// the batch verifiers flush them on their own latency bound at the latest.
-    async fn check(
-        mut self,
-        block_batch_flush_key: Option<primitives::BlockVerifierBatchFlushKey>,
-    ) -> Result<(), BoxError> {
-        let mut needs_block_batch_flush = block_batch_flush_key.is_some();
-        let mut block_batch_flush = match block_batch_flush_key {
-            Some(key) => async move {
-                tokio::task::yield_now().await;
-                primitives::start_block_transaction_async_checks(key);
-            }
-            .boxed(),
-            None => futures::future::pending().boxed(),
-        };
-
-        // Wait for all asynchronous checks to complete
-        // successfully, or fail verification if they error.
+    async fn check(mut self) -> Result<(), BoxError> {
         let mut first_error = None;
-        loop {
-            tokio::select! {
-                biased;
-
-                check = self.0.next() => {
-                    let Some(check) = check else {
-                        if needs_block_batch_flush {
-                            block_batch_flush.await;
-                        }
-
-                        return match first_error {
-                            Some(error) => Err(error),
-                            None => Ok(()),
-                        };
-                    };
-
-                    tracing::trace!(?check, remaining = self.0.len());
-                    if let Err(error) = check {
-                        first_error.get_or_insert(error);
-                    }
-                }
-
-                () = &mut block_batch_flush, if needs_block_batch_flush => {
-                    needs_block_batch_flush = false;
-                }
+        while let Some(check) = self.0.next().await {
+            tracing::trace!(?check, remaining = self.0.len());
+            if let Err(error) = check {
+                first_error.get_or_insert(error);
             }
+        }
+
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 }

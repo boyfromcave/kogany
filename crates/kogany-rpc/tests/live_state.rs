@@ -36,7 +36,11 @@ async fn vault_getinfo_reads_the_live_state() {
         }
         .into(),
     );
-    let (mut state, read, _, _) = zs::init_test_services(&network).await;
+    let zs::InitializedState {
+        mut state,
+        read_state: read,
+        ..
+    } = zs::init_test_services(&network).await;
 
     let rpc = VaultRpcImpl::new(
         Arc::new(LiveVaultState::new(network.clone(), read.clone())),

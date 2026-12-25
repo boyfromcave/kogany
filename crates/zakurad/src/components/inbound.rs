@@ -14,6 +14,7 @@ use std::{
     task::{Context, Poll},
     time::{Duration, Instant},
 };
+use zakura_node_services::block_memory::{is_read_capacity_refusal, BlockHandle};
 
 use futures::{
     future::{FutureExt, TryFutureExt},
@@ -26,7 +27,7 @@ use zakura_network::{self as zn, PeerSocketAddr};
 use zakura_state::{self as zs};
 
 use zakura_chain::{
-    block::{self, Block},
+    block::{self},
     parameters::Network,
     serialization::ZcashSerialize,
     transaction::UnminedTxId,
@@ -226,9 +227,9 @@ async fn block_by_hash_or_pending(
     mut state: State,
     pending_blocks: PendingBlockRegistry,
     hash: block::Hash,
-) -> Result<Option<Arc<Block>>, zn::BoxError> {
+) -> Result<Option<BlockHandle>, zn::BoxError> {
     if let Some(block) = pending_blocks.get(hash) {
-        return Ok(Some(block));
+        return Ok(Some(block.into()));
     }
 
     let response = state
@@ -278,8 +279,8 @@ pub struct InboundSetupData {
     /// The network whose target spacing scales the gossip lookahead window.
     pub network: Network,
 
-    /// A channel to send misbehavior reports to the [`AddressBook`].
-    pub misbehavior_sender: tokio::sync::mpsc::Sender<(PeerSocketAddr, u32)>,
+    /// Scores peer misbehavior, and bans peers whose score reaches the ban threshold.
+    pub misbehavior: zn::MisbehaviorReporter,
 
     /// kogany (S5-K12): woken when a gossiped block cannot connect, so the syncer runs at once.
     #[cfg(feature = "ycash")]
@@ -327,8 +328,8 @@ pub enum Setup {
         /// A service that manages cached blockchain state.
         state: State,
 
-        /// A channel to send misbehavior reports to the [`AddressBook`].
-        misbehavior_sender: tokio::sync::mpsc::Sender<(PeerSocketAddr, u32)>,
+        /// Scores peer misbehavior, and bans peers whose score reaches the ban threshold.
+        misbehavior: zn::MisbehaviorReporter,
     },
 
     /// Temporary state used in the inbound service's internal initialization code.
@@ -476,7 +477,7 @@ impl Service<zn::Request> for Inbound {
                         state,
                         latest_chain_tip,
                         network,
-                        misbehavior_sender,
+                        misbehavior,
                         #[cfg(feature = "ycash")]
                         gossip_gap,
                     } = setup_data;
@@ -494,8 +495,7 @@ impl Service<zn::Request> for Inbound {
                     );
                     // Ycash (S5): the download tasks score a failed block's advertiser at once.
                     #[cfg(feature = "ycash")]
-                    let block_downloads =
-                        block_downloads.with_misbehavior_sender(misbehavior_sender.clone());
+                    let block_downloads = block_downloads.with_misbehavior(misbehavior.clone());
                     #[cfg(feature = "ycash")]
                     let block_downloads = block_downloads.with_gossip_gap_notify(gossip_gap);
                     let block_downloads = Box::pin(block_downloads);
@@ -506,7 +506,7 @@ impl Service<zn::Request> for Inbound {
                         block_downloads,
                         mempool,
                         state,
-                        misbehavior_sender,
+                        misbehavior,
                     }
                 }
                 Err(TryRecvError::Empty) => {
@@ -542,7 +542,7 @@ impl Service<zn::Request> for Inbound {
                 mut block_downloads,
                 mempool,
                 state,
-                misbehavior_sender,
+                misbehavior,
             } => {
                 // # Correctness
                 //
@@ -568,10 +568,8 @@ impl Service<zn::Request> for Inbound {
                     // the two decisions are the same decision.
                     if let Some(mismatch) = err.downcast_ref::<GossipedTipChildHeightMismatch>() {
                         if let Some(advertiser_addr) = advertiser_addr {
-                            let _ = misbehavior_sender.try_send((
-                                advertiser_addr,
-                                zn::constants::MAX_PEER_MISBEHAVIOR_SCORE,
-                            ));
+                            misbehavior
+                                .report(advertiser_addr, zn::constants::MAX_PEER_MISBEHAVIOR_SCORE);
                         }
 
                         // A failed parent recovery is left to the syncer. A re-request would
@@ -587,7 +585,8 @@ impl Service<zn::Request> for Inbound {
                     // Ycash (S5): the download task scored it already.
                     #[cfg(not(feature = "ycash"))]
                     if let Some(update) = block_misbehavior(&err, advertiser_addr) {
-                        let _ = misbehavior_sender.try_send(update);
+                        let (addr, score) = update;
+                        misbehavior.report(addr, score);
                     }
                     #[cfg(feature = "ycash")]
                     let _ = (err, advertiser_addr);
@@ -600,7 +599,7 @@ impl Service<zn::Request> for Inbound {
                     block_downloads,
                     mempool,
                     state,
-                    misbehavior_sender,
+                    misbehavior,
                 }
             }
         };
@@ -636,7 +635,7 @@ impl Service<zn::Request> for Inbound {
                 block_downloads,
                 mempool,
                 state,
-                misbehavior_sender: _,
+                misbehavior: _,
             } => (cached_peer_addr_response, block_downloads, mempool, state),
             _ => {
                 debug!("ignoring request from remote peer during setup");
@@ -690,7 +689,7 @@ impl Service<zn::Request> for Inbound {
                 let state = state.clone();
 
                 async move {
-                    let mut blocks: Vec<InventoryResponse<(Arc<Block>, Option<PeerSocketAddr>), block::Hash>> = Vec::new();
+                    let mut blocks: Vec<InventoryResponse<(BlockHandle, Option<PeerSocketAddr>), block::Hash>> = Vec::new();
                     let mut total_size = 0;
                     let mut state_lookup_bytes = 0;
                     let mut lookup_results = Vec::new();
@@ -700,15 +699,23 @@ impl Service<zn::Request> for Inbound {
                             break;
                         }
 
-                        let block = block_by_hash_or_pending(
+                        let block = match block_by_hash_or_pending(
                             state.clone(),
                             pending_blocks.clone(),
                             hash,
                         )
-                        .await?;
-                        if let Some(block) = &block {
-                            state_lookup_bytes = state_lookup_bytes
-                                .saturating_add(block.zcash_serialized_size());
+                        .await
+                        {
+                            // Measure each found block once; both size limits below use it.
+                            Ok(block) => Some(block.map(|block| {
+                                let size = block.zcash_serialized_size();
+                                (block, size)
+                            })),
+                            Err(error) if is_read_capacity_refusal(&*error) => None,
+                            Err(error) => return Err(error),
+                        };
+                        if let Some(Some((_, size))) = &block {
+                            state_lookup_bytes = state_lookup_bytes.saturating_add(*size);
                         }
                         lookup_results.push((index, hash, block));
                     }
@@ -722,11 +729,15 @@ impl Service<zn::Request> for Inbound {
                         //
                         // If there was a database error, return the error,
                         // and stop processing further chunks.
+                        let Some(block) = block else {
+                            // The state refused the read for lack of capacity. Peers cannot
+                            // rely on `notfound`, but it lets them retry elsewhere sooner.
+                            blocks.push(Missing(hash));
+                            continue;
+                        };
                         match block {
-                            Some(block) => {
-                                // If checking the serialized size of the block performs badly,
-                                // return the size from the state using a wrapper type.
-                                total_size += block.zcash_serialized_size();
+                            Some((block, size)) => {
+                                total_size += size;
 
                                 blocks.push(Available((block, None)))
                             },
@@ -867,7 +878,7 @@ impl Service<zn::Request> for Inbound {
                     .map_ok(|_resp| zn::Response::Nil)
                     .boxed()
             }
-            zn::Request::AdvertiseBlock(hash, Some(zn::PeerSource::Zakura(peer_id))) => {
+            zn::Request::AdvertiseBlock(zn::AdvertisedBlock { hash, .. }, Some(zn::PeerSource::Zakura(peer_id))) => {
                 debug!(
                     ?hash,
                     ?peer_id,
@@ -876,8 +887,8 @@ impl Service<zn::Request> for Inbound {
                 metrics::counter!("gossip.zakura.native_sync.block.hash.count").increment(1);
                 async { Ok(zn::Response::Nil) }.boxed()
             }
-            zn::Request::AdvertiseBlock(hash, advertiser) => {
-                block_downloads.download_and_verify(hash, advertiser);
+            zn::Request::AdvertiseBlock(block, advertiser) => {
+                block_downloads.download_and_verify(block.hash, advertiser);
                 async { Ok(zn::Response::Nil) }.boxed()
             }
             // The size of this response is limited by the `Connection` state machine in the network layer

@@ -21,9 +21,7 @@ use kogany_yellowback::{
     params::{PRICE_MAX, PRICE_MIN},
 };
 use serde_json::{json, Map, Value};
-use zakura_chain::{
-    parameters::Network, serialization::ZcashDeserializeInto, transaction::Transaction, transparent,
-};
+use zakura_chain::{parameters::Network, transaction::Transaction, transparent};
 use zakura_rpc::server::{
     error::LegacyCode,
     jsonrpc::{ErrorCode, ErrorObject, RpcResult},
@@ -1053,7 +1051,7 @@ impl YedRpc for YedRpcImpl {
         let s = self.live().await?;
         let bytes = hex::decode(&hex)
             .ok()
-            .filter(|b| b.zcash_deserialize_into::<Transaction>().is_ok())
+            .filter(|b| Transaction::zcash_deserialize_bounded(&mut &b[..]).is_ok())
             .ok_or_else(|| rpc_error(LegacyCode::Deserialization, "TX decode failed"))?;
         healthy(&s)?;
         let v = self.state.validate_raw_transaction(&bytes).await?;
@@ -1421,7 +1419,7 @@ fn ref_height_arg(s: &YedSnapshot, v: &Value) -> RpcResult<i64> {
 /// `yed_decodepayload` of a raw transaction: its payload, `opReturnIndex` and, when it has a
 /// carrier-shaped input, the bundle that input carries (decoded, never verified).
 fn decode_tx_payload(bytes: &[u8], fmt: &Fmt<'_>) -> Option<Map<String, Value>> {
-    let tx: Transaction = bytes.zcash_deserialize_into().ok()?;
+    let tx = Transaction::zcash_deserialize_bounded(&mut &*bytes).ok()?;
     let outputs: Vec<Vec<u8>> = tx
         .outputs()
         .iter()

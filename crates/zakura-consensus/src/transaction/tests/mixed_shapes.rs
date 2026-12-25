@@ -184,8 +184,9 @@ impl Fixture {
         let state = service_fn(|_| async { unreachable!("every spent output is known") });
         Verifier::new_for_tests(&self.network, state)
             .oneshot(Request::Block {
-                transaction_hash: tx.hash(),
-                transaction: Arc::new(tx),
+                transaction_id: tx.unmined_id(),
+                transaction: Arc::new(tx).into(),
+                parent_utxos: Arc::new(HashMap::new()),
                 known_utxos: Arc::new(known),
                 known_outpoint_hashes: Arc::new(HashSet::new()),
                 height,
