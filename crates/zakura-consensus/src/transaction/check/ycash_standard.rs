@@ -110,9 +110,9 @@ const OP_PUSHDATA4: u8 = 0x4e;
 const OP_1NEGATE: u8 = 0x4f;
 const OP_RESERVED: u8 = 0x50;
 const OP_1: u8 = 0x51;
-const OP_16: u8 = 0x60;
+pub(super) const OP_16: u8 = 0x60;
 const OP_RETURN: u8 = 0x6a;
-const OP_CHECKPQSIG: u8 = 0xc2;
+pub(super) const OP_CHECKPQSIG: u8 = 0xc2;
 
 // ---- the node's relay configuration -------------------------------------------------------
 
@@ -172,7 +172,7 @@ impl Default for RelayPolicy {
 
 /// One opcode of `script` at `pos`: `(opcode, push data, next position)`; `None` when the push
 /// runs past the end (`CScript::GetOp` failing).
-fn get_op(script: &[u8], pos: usize) -> Option<(u8, &[u8], usize)> {
+pub(super) fn get_op(script: &[u8], pos: usize) -> Option<(u8, &[u8], usize)> {
     let op = *script.get(pos)?;
     let pos = pos.checked_add(1)?;
     let (len, pos) = match op {
@@ -278,13 +278,13 @@ pub fn pq_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) 
 }
 
 /// `CScript::IsPayToScriptHash`: exactly `OP_HASH160 <20 bytes> OP_EQUAL`.
-fn is_pay_to_script_hash(script: &[u8]) -> bool {
+pub(super) fn is_pay_to_script_hash(script: &[u8]) -> bool {
     matches!(script, [0xa9, 0x14, .., 0x87] if script.len() == 23)
 }
 
 /// The data of a push-only script's last opcode (empty for `OP_n`), as `GetSigOpCount(scriptSig)`
 /// reads the redeem script; `None` when an opcode fails to parse or is above `OP_16`.
-fn last_push_if_push_only(script: &[u8]) -> Option<&[u8]> {
+pub(super) fn last_push_if_push_only(script: &[u8]) -> Option<&[u8]> {
     let mut last: &[u8] = &[];
     let mut pos = 0;
     while pos < script.len() {

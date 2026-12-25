@@ -49,12 +49,11 @@
 //!    an input without its coin is skipped;
 //! 6. [`super::ycash_standard`] counts a P2SH redeem script against its 15-sigop limit with its
 //!    own `pq_sig_op_count_script`, which gives `0xc3` nothing. It takes
-//!    [`pq_sig_op_count_script`] of this module, and its private `OP_CHECKPQSIG`,
-//!    `is_pay_to_script_hash` and `last_push_if_push_only` replace the copies here;
+//!    [`pq_sig_op_count_script`] of this module. (Its opcode walk, `is_pay_to_script_hash`
+//!    and `last_push_if_push_only` are shared with this module already.);
 //! 7. the twin ycash6 package is replayed against the same `sigops`, `dust` and
 //!    `policies.standard` rows before the switch is set.
 
-use kogany_vault::script::{get_op, op::OP_16, tokenize};
 use zakura_chain::{
     parameters::PqFeature,
     transaction::Transaction,
@@ -68,11 +67,9 @@ use zakura_chain::{
 };
 
 use super::ycash_standard::{
-    fee_at_rate, push_only_stack, MAX_STANDARD_PQ_SCRIPTSIG, ONE_THIRD_DUST_THRESHOLD_RATE,
+    fee_at_rate, get_op, is_pay_to_script_hash, last_push_if_push_only, push_only_stack,
+    MAX_STANDARD_PQ_SCRIPTSIG, ONE_THIRD_DUST_THRESHOLD_RATE, OP_CHECKPQSIG,
 };
-
-/// `OP_CHECKPQSIG`.
-const OP_CHECKPQSIG: u8 = 0xc2;
 
 /// The policy sigops of one `OP_CHECKPQMULTISIG` whose policy is not known: as many
 /// verifications as a policy has keys at most, `20 x 16`.
@@ -82,11 +79,6 @@ pub const PQ_MULTISIG_SIGOP_COST: u32 = kogany_pq::SIGOP_COST * MAX_PQ_MULTISIG_
 /// The serialized size of a multisig output: the value, the script's length byte and its 35
 /// bytes.
 const OUTPUT_SIZE: usize = 8 + 1 + 35;
-
-/// `CScript::IsPayToScriptHash`: exactly `OP_HASH160 <20 bytes> OP_EQUAL`.
-fn is_pay_to_script_hash(script: &[u8]) -> bool {
-    matches!(script, [0xa9, 0x14, .., 0x87] if script.len() == 23)
-}
 
 /// The scripts an input runs: its scriptSig and, where the coin is known, the spent script.
 fn input_scripts<'a>(
@@ -116,7 +108,7 @@ fn holds_multisig_opcode(script: &[u8]) -> (bool, &[u8]) {
     let mut last: &[u8] = &[];
     let mut pos = 0;
     while pos < script.len() {
-        let Some((token, next)) = get_op(script, pos) else {
+        let Some((op, data, next)) = get_op(script, pos) else {
             let rest = script.get(pos..).unwrap_or_default();
             return (
                 rest.iter()
@@ -124,10 +116,10 @@ fn holds_multisig_opcode(script: &[u8]) -> (bool, &[u8]) {
                 &[],
             );
         };
-        if token.op == OP_CHECKPQMULTISIG {
+        if op == OP_CHECKPQMULTISIG {
             return (true, &[]);
         }
-        last = token.data;
+        last = data;
         pos = next;
     }
     (false, last)
@@ -209,8 +201,8 @@ pub fn dust_threshold(output: &transparent::Output) -> Option<u64> {
 pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
     let mut n: u32 = 0;
     let mut pos = 0;
-    while let Some((token, next)) = get_op(script, pos) {
-        n = n.saturating_add(match token.op {
+    while let Some((op, _, next)) = get_op(script, pos) {
+        n = n.saturating_add(match op {
             OP_CHECKPQSIG => kogany_pq::SIGOP_COST,
             OP_CHECKPQMULTISIG => PQ_MULTISIG_SIGOP_COST,
             _ => 0,
@@ -218,17 +210,6 @@ pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
         pos = next;
     }
     n
-}
-
-/// The data of a push-only script's last opcode (empty for `OP_n` and for an empty script), as
-/// `GetSigOpCount(scriptSig)` reads the redeem script; `None` when an opcode fails to parse or
-/// is above `OP_16`.
-fn last_push_if_push_only(script: &[u8]) -> Option<&[u8]> {
-    let tokens = tokenize(script)?;
-    if tokens.iter().any(|token| token.op > OP_16) {
-        return None;
-    }
-    Some(tokens.last().map_or(&[][..], |token| token.data))
 }
 
 /// The policy sigops of the script an input spends, given its scriptSig.
