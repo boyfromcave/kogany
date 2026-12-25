@@ -16,14 +16,14 @@ use zakura_chain::{
     block::Height,
     parameters::{
         testnet::{self, ConfiguredActivationHeights, RegtestParameters},
-        Network,
+        Network, PqFeature,
     },
     sapling,
     transaction::{LockTime, Transaction},
     transparent,
 };
 
-use super::{pq_coinbase_outputs, pq_coinbase_outputs_after_decryption};
+use super::{pq_coinbase_outputs, pq_coinbase_outputs_after_decryption, pq_coinbase_outputs_if};
 use crate::error::TransactionError;
 
 const PQREADY: u32 = 8;
@@ -653,4 +653,46 @@ fn the_verifier_exempts_a_post_quantum_coinbase_output_in_the_grace_period() {
     }
     // From step 2 only maturity is checked.
     assert!(immature(judged(p2pkh(), STEP2)));
+}
+
+/// Step 2 judges eligibility at the block's height (ycash6 `main.cpp`,
+/// `IsPQCoinbaseScript(consensus, nHeight, out.scriptPubKey)`): with Bonsai built, a coinbase
+/// paying a scheme 3 script is refused below the Bonsai height and valid from it.
+#[test]
+fn step2_judges_eligibility_at_the_blocks_height() {
+    const BONSAI: u32 = STEP2 + 10;
+    let all: fn(PqFeature) -> bool = |_| true;
+    let none: fn(PqFeature) -> bool = |_| false;
+    let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        pqready: Some(PQREADY),
+        pq_coinbase_step1: Some(STEP1),
+        pq_coinbase_step2: Some(STEP2),
+        pq_bonsai: Some(BONSAI),
+        ..Default::default()
+    }));
+    let outputs = [(1_000, pqpkh(3))];
+    let check = |height: u32, built| {
+        pq_coinbase_outputs_if(
+            &coinbase(height, &outputs, false),
+            &network,
+            Height(height),
+            built,
+        )
+    };
+    for height in [STEP2, BONSAI - 1] {
+        assert_eq!(check(height, all), not_pq(0), "{height}");
+    }
+    for height in [BONSAI, BONSAI + 5] {
+        assert_eq!(check(height, all), Ok(()), "{height}");
+        assert_eq!(check(height, none), not_pq(0), "{height}");
+        assert_eq!(
+            pq_coinbase_outputs(&coinbase(height, &outputs, false), &network, Height(height)),
+            not_pq(0)
+        );
+    }
 }

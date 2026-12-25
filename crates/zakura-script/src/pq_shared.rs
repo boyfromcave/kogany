@@ -50,6 +50,10 @@ pub fn pq_share_roles(
     _transaction: &Transaction,
     _spent: &[transparent::Output],
 ) -> Option<Vec<PqShareRole>> {
+    #[cfg(test)]
+    if let Some(forced) = tests::FORCED_ROLES.with(|forced| forced.borrow().clone()) {
+        return Some(forced);
+    }
     None
 }
 
@@ -71,10 +75,12 @@ pub(crate) fn precheck(
 pub(crate) mod tests {
     use std::cell::RefCell;
 
-    use super::PqPrecheck;
+    use super::{PqPrecheck, PqShareRole};
 
     thread_local! {
         /// A test's answer for [`super::precheck`] on this thread, to show the hook is reached.
         pub(crate) static FORCED_PRECHECK: RefCell<Option<PqPrecheck>> = const { RefCell::new(None) };
+        /// A test's answer for [`super::pq_share_roles`] on this thread, to show who keeps it.
+        pub(crate) static FORCED_ROLES: RefCell<Option<Vec<PqShareRole>>> = const { RefCell::new(None) };
     }
 }

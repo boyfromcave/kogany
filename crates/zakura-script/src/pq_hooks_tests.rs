@@ -26,7 +26,10 @@ use zcash_script::{
 };
 
 use crate::{
-    pq_shared::{tests::FORCED_PRECHECK, PqPrecheck},
+    pq_shared::{
+        tests::{FORCED_PRECHECK, FORCED_ROLES},
+        PqPrecheck,
+    },
     script_flags,
     ycash::script_flags_if,
     CachedFfiTransaction, Error, PqShareRole, ScriptContext, YcashSignatureChecker,
@@ -154,6 +157,23 @@ fn the_stubs_change_no_verdict() {
         interpreter_error(cached.is_valid(0)),
         Some(interpreter::Error::BadOpcode)
     );
+}
+
+/// Both constructors keep the roles `pq_share_roles` gives.
+#[test]
+fn both_constructors_keep_the_roles() {
+    let network = network();
+    let roles = vec![PqShareRole::Leader];
+    FORCED_ROLES.with(|forced| *forced.borrow_mut() = Some(roles.clone()));
+    let on = spend(&network, |_| {});
+    let plain = CachedFfiTransaction::new(
+        on.transaction.clone(),
+        on.all_previous_outputs.clone(),
+        NetworkUpgrade::PqReady,
+    );
+    FORCED_ROLES.with(|forced| *forced.borrow_mut() = None);
+    assert_eq!(on.pq_share_roles, Some(roles.clone()));
+    assert_eq!(plain.expect("a v4 transaction").pq_share_roles, Some(roles));
 }
 
 /// `verify_input` asks the precheck before any script runs, and follows each answer.

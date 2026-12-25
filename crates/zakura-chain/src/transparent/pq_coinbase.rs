@@ -92,11 +92,6 @@ fn is_plain_scheme_if(
     is_registered_scheme(scheme)
 }
 
-/// [`is_plain_scheme_if`] for this build ([`PqFeature::is_built`]).
-fn is_plain_scheme(network: &Network, height: Height, scheme: u8) -> bool {
-    is_plain_scheme_if(network, height, scheme, PqFeature::is_built)
-}
-
 impl Script {
     /// Is this a coinbase-eligible post-quantum script in a block at `height` on `network`
     /// (ycash6 `IsPQCoinbaseScript`): one of the eligible shapes ([`eligible_scheme`]) with a
@@ -105,8 +100,20 @@ impl Script {
     ///
     /// Consensus callers pass the block's height, the spend side the spending height.
     pub fn is_pq_coinbase_eligible(&self, network: &Network, height: Height) -> bool {
+        self.is_pq_coinbase_eligible_if(network, height, PqFeature::is_built)
+    }
+
+    /// [`Script::is_pq_coinbase_eligible`] with `built` in place of [`PqFeature::is_built`], for
+    /// tests.
+    #[doc(hidden)]
+    pub fn is_pq_coinbase_eligible_if(
+        &self,
+        network: &Network,
+        height: Height,
+        built: fn(PqFeature) -> bool,
+    ) -> bool {
         eligible_scheme(self.as_raw_bytes(), |scheme| {
-            is_plain_scheme(network, height, scheme)
+            is_plain_scheme_if(network, height, scheme, built)
         })
         .is_some()
     }
@@ -130,9 +137,20 @@ impl Network {
         spend_restriction: CoinbaseSpendRestriction,
         lock_script: &Script,
     ) -> CoinbaseSpendRestriction {
+        self.pq_coinbase_spend_restriction_if(spend_restriction, lock_script, PqFeature::is_built)
+    }
+
+    /// [`Network::pq_coinbase_spend_restriction`] with `built` in place of
+    /// [`PqFeature::is_built`], for tests.
+    fn pq_coinbase_spend_restriction_if(
+        &self,
+        spend_restriction: CoinbaseSpendRestriction,
+        lock_script: &Script,
+        built: fn(PqFeature) -> bool,
+    ) -> CoinbaseSpendRestriction {
         match spend_restriction {
             CoinbaseSpendRestriction::DisallowCoinbaseSpendUnlessPq { spend_height } => {
-                if lock_script.is_pq_coinbase_eligible(self, spend_height) {
+                if lock_script.is_pq_coinbase_eligible_if(self, spend_height, built) {
                     CoinbaseSpendRestriction::CheckCoinbaseMaturity { spend_height }
                 } else {
                     CoinbaseSpendRestriction::DisallowCoinbaseSpend

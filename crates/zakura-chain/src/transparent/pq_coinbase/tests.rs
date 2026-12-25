@@ -13,6 +13,8 @@ use crate::parameters::{
     testnet::{ConfiguredActivationHeights, RegtestParameters},
     PqFeature,
 };
+#[cfg(feature = "ycash")]
+use crate::transparent::CoinbaseSpendRestriction;
 use crate::{block::Height, parameters::Network, transparent::Script};
 
 /// The PQREADY and Bonsai heights of `bonsai_regtest`.
@@ -234,6 +236,44 @@ fn bonsai_is_eligible_from_its_height_once_built() {
             assert_eq!(
                 is_plain_scheme_if(&network, at, scheme, all),
                 is_plain_scheme_if(&network, at, scheme, none)
+            );
+        }
+    }
+}
+
+/// The grace period's exemption is judged at the spending height (ycash6 `main.cpp`,
+/// `IsPQCoinbaseScript(params, nSpendHeight, script)`): a Bonsai coinbase coin is exempt from
+/// the Bonsai height and refused below it; a registry scheme at every height.
+#[cfg(feature = "ycash")]
+#[test]
+fn the_exemption_is_judged_at_the_spending_height() {
+    let all: fn(PqFeature) -> bool = |_| true;
+    let none: fn(PqFeature) -> bool = |_| false;
+    let network = bonsai_regtest();
+    let bonsai = Script::new(&pqpkh(32, 0x50 + SCHEME_BONSAI));
+    let registered = Script::new(&pqpkh(32, 0x51));
+    for height in [BONSAI - 1, BONSAI, BONSAI + 5] {
+        let spend_height = Height(height);
+        let undecided = CoinbaseSpendRestriction::DisallowCoinbaseSpendUnlessPq { spend_height };
+        let exempt = CoinbaseSpendRestriction::CheckCoinbaseMaturity { spend_height };
+        let refused = CoinbaseSpendRestriction::DisallowCoinbaseSpend;
+        assert_eq!(
+            network.pq_coinbase_spend_restriction_if(undecided, &bonsai, all),
+            if height >= BONSAI { exempt } else { refused },
+            "{height}"
+        );
+        assert_eq!(
+            network.pq_coinbase_spend_restriction_if(undecided, &bonsai, none),
+            refused
+        );
+        assert_eq!(
+            network.pq_coinbase_spend_restriction(undecided, &bonsai),
+            refused
+        );
+        for built in [all, none] {
+            assert_eq!(
+                network.pq_coinbase_spend_restriction_if(undecided, &registered, built),
+                exempt
             );
         }
     }

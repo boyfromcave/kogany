@@ -15,7 +15,7 @@ use zakura_chain::{
     amount::{Amount, NegativeAllowed, NonNegative},
     block::Height,
     orchard::Flags,
-    parameters::{Network, NetworkUpgrade},
+    parameters::{Network, NetworkUpgrade, PqFeature},
     primitives::zcash_note_encryption,
     transaction::{LockTime, Transaction},
     transparent,
@@ -632,6 +632,17 @@ pub fn pq_coinbase_outputs(
     network: &Network,
     height: Height,
 ) -> Result<(), TransactionError> {
+    pq_coinbase_outputs_if(transaction, network, height, PqFeature::is_built)
+}
+
+/// [`pq_coinbase_outputs`] with `built` in place of [`PqFeature::is_built`] for the eligibility
+/// of step 2, for tests.
+fn pq_coinbase_outputs_if(
+    transaction: &Transaction,
+    network: &Network,
+    height: Height,
+    built: fn(PqFeature) -> bool,
+) -> Result<(), TransactionError> {
     let step = network.pq_coinbase_step(height);
     if step < 1 {
         return Ok(());
@@ -662,7 +673,10 @@ pub fn pq_coinbase_outputs(
 
     if step >= 2 {
         if let Some(index) = transaction.outputs().iter().position(|output| {
-            !output.value.is_zero() && !output.lock_script.is_pq_coinbase_eligible(network, height)
+            !output.value.is_zero()
+                && !output
+                    .lock_script
+                    .is_pq_coinbase_eligible_if(network, height, built)
         }) {
             return Err(TransactionError::CoinbaseOutputNotPq { index });
         }
