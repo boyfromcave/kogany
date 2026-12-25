@@ -1,0 +1,614 @@
+{
+ "bucket": "low",
+ "sla_days": 180,
+ "findings": [
+  {
+   "fingerprint": "7f31cd3cea95dabf",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/kogany-yugen/src/verify/root.rs",
+   "line": 63,
+   "first_seen": "2026-12-21",
+   "due": "2027-06-19"
+  },
+  {
+   "fingerprint": "0e3a8870f48ed66d",
+   "rule": "rust.lang.security.args-os",
+   "path": "crates/kogany-yugen/tests/root_lifecycle.rs",
+   "line": 27,
+   "first_seen": "2026-12-21",
+   "due": "2027-06-19"
+  },
+  {
+   "fingerprint": "b6de614390aae288",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/kogany-yugen/tests/root_lifecycle.rs",
+   "line": 134,
+   "first_seen": "2026-12-21",
+   "due": "2027-06-19"
+  },
+  {
+   "fingerprint": "3b6265f43ee25a10",
+   "rule": "rust.lang.security.temp-dir",
+   "path": "crates/kogany-yugen/tests/root_lifecycle.rs",
+   "line": 222,
+   "first_seen": "2026-12-21",
+   "due": "2027-06-19"
+  },
+  {
+   "fingerprint": "93787e88ccdfa039",
+   "rule": "rust.lang.security.temp-dir",
+   "path": "crates/kogany-yugen/tests/root_lifecycle.rs",
+   "line": 296,
+   "first_seen": "2026-12-21",
+   "due": "2027-06-19"
+  },
+  {
+   "fingerprint": "31ccf7093da3b0ac",
+   "rule": "rust.lang.security.args-os",
+   "path": "crates/zakurad/src/bin/zakurad/entry.rs",
+   "line": 113,
+   "first_seen": "2026-12-21",
+   "due": "2027-06-19"
+  },
+  {
+   "fingerprint": "8031c166ce50bdad",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-state/examples/state_digest.rs",
+   "line": 231,
+   "first_seen": "2026-12-23",
+   "due": "2027-06-21"
+  },
+  {
+   "fingerprint": "61f2c1e91308ca09",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-state/examples/state_digest.rs",
+   "line": 238,
+   "first_seen": "2026-12-23",
+   "due": "2027-06-21"
+  },
+  {
+   "fingerprint": "8707cfe7deb0923a",
+   "rule": "rust.lang.security.args",
+   "path": "crates/zakura-state/examples/state_digest.rs",
+   "line": 853,
+   "first_seen": "2026-12-23",
+   "due": "2027-06-21"
+  },
+  {
+   "fingerprint": "fe81dd31595c17d0",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-state/examples/state_digest.rs",
+   "line": 1152,
+   "first_seen": "2026-12-23",
+   "due": "2027-06-21"
+  },
+  {
+   "fingerprint": "8dd14e4542d65e30",
+   "rule": "python.lang.security.audit.dynamic-urllib-use-detected",
+   "path": ".github/scripts/crosscheck-checkpoints.py",
+   "line": 52,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "e4b88e6065636bf5",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1658,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "adc7ff8a2bb7fc09",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1695,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "1e8e41b3b6e30e43",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1702,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "748188743fe0a45c",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1713,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "36cd9855166f11f9",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/sim_minimize.rs",
+   "line": 1812,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "1f452a8f126a4ba1",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/sim_minimize/tests.rs",
+   "line": 1093,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "8164a94da6726a0b",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/sim_minimize/tests.rs",
+   "line": 1117,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "2663f7759f6c2a79",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/xtask/src/sim_minimize/tests.rs",
+   "line": 1163,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "80c9279d4594874e",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-network/benches/block_work_allocations.rs",
+   "line": 30,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "9fd62cb0d0e4f43c",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-network/benches/block_work_allocations.rs",
+   "line": 39,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "37d97dd6ab73fefb",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-network/benches/block_work_allocations.rs",
+   "line": 48,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "f62883776943d12d",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-network/benches/block_work_allocations.rs",
+   "line": 54,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "64236911407525bf",
+   "rule": "rust.lang.security.args",
+   "path": "crates/zakura-network/benches/block_work_churn.rs",
+   "line": 18,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "2e49524ff76f8bfb",
+   "rule": "rust.lang.security.temp-dir",
+   "path": "crates/zakura-network/src/config.rs",
+   "line": 1103,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "e7ed3f30fb72b51a",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-network/src/zakura/block_sync/work_queue/request_write/tests.rs",
+   "line": 1739,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "f35fab2f78c654ee",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/harness/header_node/fault.rs",
+   "line": 373,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "9529d4e860a6d575",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/harness/header_node/recovery.rs",
+   "line": 884,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "f3bbd3537478fa95",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/harness/header_node/recovery.rs",
+   "line": 889,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "da84429a68965b6a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/harness/header_node/session.rs",
+   "line": 717,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "fc5e3a55601237db",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/harness/machine.rs",
+   "line": 264,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "24560bde0d5563f3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/harness/mod.rs",
+   "line": 280,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "b9dbb63cdff6c6bf",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/discovery/adversary.rs",
+   "line": 404,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "c9474f1bcd06f176",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/discovery/adversary.rs",
+   "line": 428,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d728f59b28629777",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/discovery/adversary.rs",
+   "line": 475,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "82eb2be4a16ab7ca",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/discovery/adversary.rs",
+   "line": 501,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "cefb719834114cf6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/evidence.rs",
+   "line": 659,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "bac246277eb8f938",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/evidence.rs",
+   "line": 695,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "a38efa08b8708e32",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-sim/src/peer/evidence.rs",
+   "line": 716,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d53345445b93ef38",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_flood_watch.rs",
+   "line": 218,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "2706e1d8c6d7d933",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_node_adoption.rs",
+   "line": 574,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "f5004bc0bbe8356b",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_node_capacity.rs",
+   "line": 320,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "9280481d3217eac0",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_node_ends.rs",
+   "line": 370,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "954284777cb13482",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_node_reservations.rs",
+   "line": 492,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "41ddb6759cef7a3e",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_node_sessions.rs",
+   "line": 363,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "e2e415a28d70b3b9",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_release_wake.rs",
+   "line": 1051,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "b73d8e103d3e7b53",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_repair.rs",
+   "line": 519,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d9848c1a7f0a7bf4",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_stale.rs",
+   "line": 152,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "93a73a1cbf9be92f",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_teardown.rs",
+   "line": 171,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "7d792f5f137ba7a9",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_wire_cooldown.rs",
+   "line": 462,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "bf5aa180ba8cd033",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_wire_lifecycle.rs",
+   "line": 1053,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "8eb0ac2c45522193",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_wire_prepare_fault.rs",
+   "line": 389,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "77e183ce602e2be8",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_wire_progress.rs",
+   "line": 478,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "f6567bb95825d3bc",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/header_wire_sessions.rs",
+   "line": 282,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "cd149277fb5e98f2",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/race_schedules.rs",
+   "line": 183,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d2c8d832d389a46d",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/replay_exact.rs",
+   "line": 1239,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d2c8d832d389a46d-1",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/replay_exact.rs",
+   "line": 1379,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d2c8d832d389a46d-2",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/replay_exact.rs",
+   "line": 1483,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d2c8d832d389a46d-3",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/replay_exact.rs",
+   "line": 1602,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d2c8d832d389a46d-4",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/replay_exact.rs",
+   "line": 1730,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d2c8d832d389a46d-5",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakura-sim/tests/replay_exact.rs",
+   "line": 1807,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "20d88df0761edca2",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-state/benches/transparent_index_worst_case.rs",
+   "line": 38,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "3886eb4a37da7896",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-state/benches/transparent_index_worst_case.rs",
+   "line": 44,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "48fee1af87b7385c",
+   "rule": "rust.lang.security.unsafe-usage",
+   "path": "crates/zakura-state/benches/transparent_index_worst_case.rs",
+   "line": 51,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "c229e07183c212f8",
+   "rule": "rust.lang.security.current-exe",
+   "path": "crates/zakurad/src/commands/start/zakura_header_sync_driver_tests.rs",
+   "line": 164,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "541ef066ac7f7d42",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/mutation_joint_run.py",
+   "line": 295,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "d008c578e99b86e0",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/mutation_joint_run.py",
+   "line": 320,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "ab2a36f8708e2575",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/mutation_joint_run.py",
+   "line": 321,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "dc3d009539608a9a",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/mutation_joint_run.py",
+   "line": 322,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "90c5ffa45342d9cb",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/mutation_joint_run.py",
+   "line": 328,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "f735cbdd1ef6b506",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/mutation_joint_run.py",
+   "line": 436,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "b73e4356abeb7806",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/tests/test_check_mutation_pilot.py",
+   "line": 74,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "b73e4356abeb7806-1",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/tests/test_check_mutation_pilot.py",
+   "line": 130,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "b2ac63327e831063",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/tests/test_mutation_inventory.py",
+   "line": 33,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "b2ac63327e831063-1",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/tests/test_mutation_inventory.py",
+   "line": 184,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  },
+  {
+   "fingerprint": "297fbc7b90455264",
+   "rule": "python.lang.security.audit.dangerous-subprocess-use-audit",
+   "path": "scripts/tests/test_sim_long_runs.py",
+   "line": 65,
+   "first_seen": "2026-12-25",
+   "due": "2027-06-23"
+  }
+ ]
+}
