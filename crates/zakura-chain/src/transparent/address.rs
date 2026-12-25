@@ -701,6 +701,119 @@ mod tests {
         }
     }
 
+    /// Ycash (Bonsai, scheme 0x03): the address rows of `testdata/yellowback/
+    /// pq_bonsai_vectors.json` (ycash6's bytes, checked against `PIN`), as far as a codec
+    /// without a Bonsai version reads them.
+    ///
+    /// - `invalid_addresses[]` (24): each is no address, under the codec's tables of every
+    ///   network and coin and as a transparent address.
+    /// - `keys[].addresses` (18): each is Base58Check of `version ‖ keys[].keyhash`, 53
+    ///   characters, with one version per network that is none of the registered ones; and
+    ///   today each is no address, the answer of the rows `no-bonsai-height`.
+    ///
+    /// Owed when Bonsai is switched on, with the versions in the codec (`kogany-yellowback`
+    /// `codecs::address`): that the 18 decode to scheme 3 and their key hash on a chain with a
+    /// Bonsai height, and print back.
+    #[cfg(feature = "ycash")]
+    #[test]
+    fn bonsai_address_vectors_are_no_addresses_yet() {
+        use kogany_yellowback::{
+            codecs::{address::decode_pq, base58::decode_base58_check},
+            params::params_for_network,
+        };
+        use sha2::Digest;
+
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/yellowback");
+        let bytes = std::fs::read(dir.join("pq_bonsai_vectors.json")).unwrap();
+        let pin = std::fs::read_to_string(dir.join("PIN")).unwrap();
+        let pinned = pin
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .find_map(|l| {
+                let mut f = l.split_whitespace();
+                let sha = f.next()?;
+                (f.next()? == "testdata/yellowback/pq_bonsai_vectors.json").then_some(sha)
+            })
+            .expect("pq_bonsai_vectors.json is pinned");
+        assert_eq!(hex::encode(sha2::Sha256::digest(&bytes)), pinned);
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+
+        const NETWORKS: [(&str, NetworkKind); 3] = [
+            ("main", NetworkKind::Mainnet),
+            ("test", NetworkKind::Testnet),
+            ("regtest", NetworkKind::Regtest),
+        ];
+        // No table of the codec, plain or YED, reads the text, and it is no other address.
+        let refused = |text: &str| {
+            NETWORKS.iter().all(|(id, kind)| {
+                let yed = params_for_network(id).expect("a ycashd network id");
+                decode_pq(text, plain_pq_address_versions(*kind)).is_none()
+                    && decode_pq(text, yed.pq_address_versions.as_ref().expect("versions"))
+                        .is_none()
+            }) && text.parse::<Address>().is_err()
+        };
+
+        let invalid = v["invalid_addresses"].as_array().unwrap();
+        assert_eq!(invalid.len(), 24);
+        let mut reasons = std::collections::BTreeMap::new();
+        for row in invalid {
+            let text = row["address"].as_str().unwrap();
+            let reason = row["reason"].as_str().unwrap();
+            assert!(NETWORKS.iter().any(|(id, _)| row["network"] == *id));
+            assert!(refused(text), "{reason} {text}");
+            *reasons.entry(reason).or_insert(0) += 1;
+        }
+        assert_eq!(
+            reasons.into_iter().collect::<Vec<_>>(),
+            [
+                ("bad-checksum", 3),
+                ("extended", 3),
+                ("network-main", 2),
+                ("network-regtest", 2),
+                ("network-test", 2),
+                ("no-bonsai-height", 3),
+                ("reserved-yed", 3),
+                ("truncated", 3),
+                ("unknown-version", 3),
+            ]
+        );
+
+        // The versions the vectors' addresses carry: "sqb…", "tqb…", "rqb…".
+        const VERSIONS: [(&str, [u8; 3], &str); 3] = [
+            ("main", [0x4d, 0xdc, 0x8c], "sqb"),
+            ("test", [0x4f, 0x64, 0xa1], "tqb"),
+            ("regtest", [0x4c, 0x54, 0x77], "rqb"),
+        ];
+        let keys = v["keys"].as_array().unwrap();
+        assert_eq!(keys.len(), 6);
+        let mut addresses = 0;
+        for key in keys {
+            assert_eq!(key["addressesNeedBonsaiHeight"], true);
+            let key_hash = hex::decode(key["keyhash"].as_str().unwrap()).unwrap();
+            assert_eq!(key["addresses"].as_object().unwrap().len(), 3);
+            for ((id, kind), (_, version, prefix)) in NETWORKS.iter().zip(VERSIONS) {
+                let text = key["addresses"][*id].as_str().unwrap();
+                assert!(text.starts_with(prefix) && text.len() == 53, "{text}");
+                let data = decode_base58_check(text).expect("Base58Check");
+                assert_eq!(data, [&version[..], &key_hash[..]].concat(), "{text}");
+                assert!(plain_pq_address_versions(*kind)
+                    .iter()
+                    .all(|(_, registered)| *registered != version));
+                assert!(refused(text), "{text}");
+                addresses += 1;
+            }
+        }
+        assert_eq!(addresses, 18);
+        // A scheme 3 key has no address to print either.
+        let unprintable = Address::PayToPqKeyHash {
+            network_kind: NetworkKind::Mainnet,
+            scheme: 3,
+            key_hash: [0x42; 32],
+        };
+        assert_eq!(unprintable.to_string(), "");
+    }
+
     #[test]
     // kogany: Zcash transparent address fixtures (t1, t3, tm, t2 prefixes); not run on Ycash.
     #[cfg(not(feature = "ycash"))]

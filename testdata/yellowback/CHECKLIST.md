@@ -512,7 +512,7 @@ C++: ycash6 `src/test/pq_bonsai_tests.cpp`; the vectors' format is ycash6 `contr
 | `keys[].seed`, `.pk` | `vector_keys_hash_under_scheme_3` (sizes; the public seed is the seed's last 20 bytes and the key's first); key setup is not replayed: no signer |
 | `keys[].keyhash`, `.script` | `vector_keys_hash_under_scheme_3` |
 | `keys[].walletSeed`, `.index`, `.export` | not consumed: wallet derivation and export (kogany has no wallet) |
-| `keys[].addresses`, `.addressesNeedBonsaiHeight`, `invalid_addresses[]` | not consumed here: the address codec is IN-7b's (`crates/kogany-yellowback/src/codecs/address.rs`) |
+| `keys[].addresses`, `.addressesNeedBonsaiHeight`, `invalid_addresses[]` | `crates/zakura-chain/src/transparent/address.rs` `bonsai_address_vectors_are_no_addresses_yet`: the 24 invalid rows are refused by every table of the codec; the 18 addresses are Base58Check of `version ‖ keyhash` and are refused today (the codec, `crates/kogany-yellowback/src/codecs/address.rs`, has no Bonsai version, as ycash6 `src/key_io.cpp` has none). Owed at the switch-on: the 18 decode to scheme 3 on a chain with a Bonsai height |
 | `spends[].name`, `.comment` | failure messages; rows named by the tests below |
 | `spends[].signer` | `honest_vector_signatures_verify` (the signer's key; the signature verifies and is canonical); signing is not replayed |
 | `spends[].branchId` | consensus `every_spend_has_the_result_of_ycash6` (the upgrade's branch ID on the network) |

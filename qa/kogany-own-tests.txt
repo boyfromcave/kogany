@@ -246,6 +246,7 @@ zakura-chain ycash+yugen zakura_chain::primitives::zcash_note_encryption::tests:
 zakura-chain ycash+yugen zakura_chain::transaction::unmined::ycash_relay::tests::min_relay_fee_matches_get_fee_for_relay
 zakura-chain ycash+yugen zakura_chain::transaction::unmined::ycash_relay::tests::pq_zip317_low_fee_penalty
 zakura-chain ycash+yugen zakura_chain::transaction::unmined::zip317::tests::zip317_caps_weight_ratio_at_thirteen
+zakura-chain ycash+yugen zakura_chain::transparent::address::tests::bonsai_address_vectors_are_no_addresses_yet
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_round_trips
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_shared_vectors
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::ycash_transparent_prefixes_parse
@@ -337,6 +338,7 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standar
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::pqpkh_standard_from_activation_and_falcon_gate
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::pre_vault_standardness_kept
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::push_only_stack_is_eval_script
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::scheme_3_has_no_relay_shape_yet
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::solver_recognises_templates
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::template_input_runs_under_the_standard_flags_until_vault
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::template_inputs_standard
@@ -619,8 +621,9 @@ zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::yc
 zakura-script ycash zakura_script::pq_hooks_tests::a_leader_is_checked_over_the_shared_message_only
 zakura-script ycash zakura_script::pq_hooks_tests::a_leader_keeps_strict_encoding_without_the_pq_flag
 zakura-script ycash zakura_script::pq_hooks_tests::a_leaders_signature_verifies_over_the_message_under_the_shared_byte_only
+zakura-script ycash zakura_script::pq_hooks_tests::a_scheme_3_signature_verifies_in_both_branches_of_the_checker
 zakura-script ycash zakura_script::pq_hooks_tests::both_constructors_keep_the_roles
-zakura-script ycash zakura_script::pq_hooks_tests::scheme_3_is_refused_and_reaches_the_stub_only_with_its_flag
+zakura-script ycash zakura_script::pq_hooks_tests::scheme_3_is_refused_and_reaches_the_verifier_only_with_its_flag
 zakura-script ycash zakura_script::pq_hooks_tests::the_bonsai_flag_follows_the_switch_and_the_height
 zakura-script ycash zakura_script::pq_hooks_tests::the_precheck_is_asked_first
 zakura-script ycash zakura_script::pq_hooks_tests::the_role_is_the_inputs_own
