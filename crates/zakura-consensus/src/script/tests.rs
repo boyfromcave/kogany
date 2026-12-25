@@ -161,18 +161,19 @@ async fn cancelled_script_caller_keeps_block_charge_until_worker_finishes() {
 /// handler, and nothing on the way catches the panic. The post-quantum verifiers rely on it
 /// (`kogany-pq`, `bonsai::verify_with_context`): a caught panic would be the verdict "invalid".
 ///
-/// The check panics in a child process, this test run again with `CHILD` set.
+/// The check panics in a child process, this test run again with `CHILD` set. The caller of
+/// the check sees an error first, for an instant: the unwinding drops the channel before Rayon
+/// aborts. So the child waits before it leaves in its own way.
 #[test]
 fn a_panic_in_a_script_check_ends_the_process() {
     const CHILD: &str = "KOGANY_A_SCRIPT_CHECK_PANICS";
-    const SURVIVED: &str = "the process outlived the panic";
 
     if std::env::var_os(CHILD).is_some() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
             .expect("a current-thread runtime needs no resources");
-        let result = runtime.block_on(async {
+        let _ = runtime.block_on(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(30),
                 crate::primitives::spawn_fifo_and_convert(|| -> Result<(), std::io::Error> {
@@ -181,7 +182,8 @@ fn a_panic_in_a_script_check_ends_the_process() {
             )
             .await
         });
-        println!("{SURVIVED}: {result:?}");
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        // The process outlived the panic.
         std::process::exit(0);
     }
 
@@ -194,12 +196,8 @@ fn a_panic_in_a_script_check_ends_the_process() {
         .env(CHILD, "1")
         .output()
         .unwrap();
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&child.stdout),
-        String::from_utf8_lossy(&child.stderr),
-    );
+    let stderr = String::from_utf8_lossy(&child.stderr);
     assert!(stderr.contains("a script check panics"), "{stderr}");
-    assert!(!stdout.contains(SURVIVED), "{stdout}");
     assert!(!child.status.success(), "{:?}", child.status);
     #[cfg(unix)]
     {
