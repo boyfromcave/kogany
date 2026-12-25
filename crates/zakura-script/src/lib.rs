@@ -6,6 +6,9 @@
 
 #[cfg(test)]
 mod encoding_tests;
+#[cfg(all(test, feature = "ycash"))]
+mod pq_hooks_tests;
+mod pq_shared;
 mod script_error_text;
 #[cfg(test)]
 mod tests;
@@ -13,6 +16,7 @@ mod ycash;
 #[cfg(all(test, feature = "ycash"))]
 mod ycash_tests;
 
+pub use pq_shared::{pq_share_roles, PqShareRole, SIGHASH_PQ_SHARED};
 pub use script_error_text::script_error_string;
 pub use ycash::{
     deposit_script_flags, is_pq_falcon_active, pq_falcon_height, script_flags,
@@ -55,6 +59,9 @@ pub enum Error {
         #[source]
         error: script::Error,
     },
+    /// Ycash: the input's part in a shared post-quantum signature is not valid (ycash6
+    /// `SCRIPT_ERR_PQ_SHARED`).
+    PqShared,
     /// transaction is invalid according to zakura_chain (not a zcash_script error)
     TxInvalid(#[from] zakura_chain::Error),
 }
@@ -70,6 +77,7 @@ impl fmt::Display for Error {
             Error::Interpreter { component, error } => {
                 format!("{component:?} script failed: {error}")
             }
+            Error::PqShared => "OP_CHECKPQSIG shared signature group not valid".to_owned(),
             Error::TxInvalid(e) => format!("tx is invalid: {e}"),
         })
     }
@@ -80,7 +88,10 @@ impl Error {
     ///
     /// Returns false for transaction preparation failures that prevent verification.
     pub fn is_script_failure(&self) -> bool {
-        matches!(self, Error::ScriptInvalid | Error::Interpreter { .. })
+        matches!(
+            self,
+            Error::ScriptInvalid | Error::Interpreter { .. } | Error::PqShared
+        )
     }
 }
 
@@ -112,6 +123,9 @@ pub struct CachedFfiTransaction<T = Arc<zakura_chain::transaction::Transaction>>
 
     /// The sighasher context to use to compute sighashes.
     sighasher: SigHasher,
+
+    /// Ycash: each input's part in a shared post-quantum signature, `None` without a group.
+    pq_share_roles: Option<Vec<PqShareRole>>,
 }
 
 impl<T: Deref<Target = zakura_chain::transaction::Transaction>> CachedFfiTransaction<T> {
@@ -124,10 +138,12 @@ impl<T: Deref<Target = zakura_chain::transaction::Transaction>> CachedFfiTransac
         nu: NetworkUpgrade,
     ) -> Result<Self, Error> {
         let sighasher = transaction.sighasher(nu, all_previous_outputs.clone())?;
+        let pq_share_roles = pq_share_roles(&transaction, &all_previous_outputs);
         Ok(Self {
             transaction,
             all_previous_outputs,
             sighasher,
+            pq_share_roles,
         })
     }
 
@@ -139,10 +155,12 @@ impl<T: Deref<Target = zakura_chain::transaction::Transaction>> CachedFfiTransac
         nu: NetworkUpgrade,
     ) -> Result<Self, Error> {
         let sighasher = transaction.sighasher_on(network, nu, all_previous_outputs.clone())?;
+        let pq_share_roles = pq_share_roles(&transaction, &all_previous_outputs);
         Ok(Self {
             transaction,
             all_previous_outputs,
             sighasher,
+            pq_share_roles,
         })
     }
 
@@ -228,6 +246,27 @@ impl<T: Deref<Target = zakura_chain::transaction::Transaction>> CachedFfiTransac
             transparent::Input::Coinbase { .. } => Err(Error::TxCoinbase)?,
         };
 
+        // Ycash: shared post-quantum signatures (ycash6 `VerifyScript`'s first step).
+        let pq_role = self
+            .pq_share_roles
+            .as_ref()
+            .and_then(|roles| roles.get(input_index).copied())
+            .unwrap_or(PqShareRole::None);
+        match pq_shared::precheck(signature_script, script_pub_key, flags, pq_role) {
+            pq_shared::PqPrecheck::Continue => {}
+            pq_shared::PqPrecheck::Accept => return Ok(()),
+            pq_shared::PqPrecheck::Refuse(error) => return Err(error),
+        }
+        // A leader's signature ends in `SIGHASH_PQ_SHARED`, which `StrictEnc` does not know. Its
+        // scriptSig is push-only and its script the fixed template, so `StrictEnc` reaches that
+        // one byte only, and the checker requires it (ycash6 `interpreter.cpp`, OP_CHECKPQSIG).
+        let pq_leader = pq_role == PqShareRole::Leader;
+        let flags = if pq_leader {
+            flags - Flags::StrictEnc
+        } else {
+            flags
+        };
+
         let script =
             script::Raw::from_raw_parts(signature_script.to_vec(), script_pub_key.to_vec());
 
@@ -280,6 +319,15 @@ impl<T: Deref<Target = zakura_chain::transaction::Transaction>> CachedFfiTransac
                 let checker =
                     YcashSignatureChecker::new(checker, &self.transaction, input_index, context)
                         .ok_or(Error::TxIndex)?;
+                let checker = if pq_leader {
+                    checker.with_pq_shared(
+                        self.sighasher
+                            .pq_shared_sighash(script_pub_key)
+                            .map(|sighash| sighash.0),
+                    )
+                } else {
+                    checker
+                };
                 script.eval(flags, &checker)
             }
         };

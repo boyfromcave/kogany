@@ -17,6 +17,7 @@ pub fn script_error_string(error: &Error) -> &'static str {
     match error {
         Error::ScriptInvalid => EVAL_FALSE,
         Error::Interpreter { error, .. } => script_error_text(error),
+        Error::PqShared => "OP_CHECKPQSIG shared signature group not valid",
         Error::TxIndex | Error::TxCoinbase | Error::TxInvalid(_) => "unknown error",
         #[allow(unreachable_patterns)]
         _ => "unknown error",

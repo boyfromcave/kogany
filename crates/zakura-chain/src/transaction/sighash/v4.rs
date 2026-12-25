@@ -30,14 +30,14 @@ const V4_VERSION: u32 = 4;
 
 const ZERO_DIGEST: [u8; 32] = [0; 32];
 
-fn hasher(personalization: &[u8; 16]) -> State {
+pub(super) fn hasher(personalization: &[u8; 16]) -> State {
     Params::new()
         .hash_length(32)
         .personal(personalization)
         .to_state()
 }
 
-struct HashWriter<'a>(&'a mut State);
+pub(super) struct HashWriter<'a>(pub(super) &'a mut State);
 
 impl io::Write for HashWriter<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -50,13 +50,13 @@ impl io::Write for HashWriter<'_> {
     }
 }
 
-fn update_serialized<T: ZcashSerialize>(state: &mut State, value: &T) {
+pub(super) fn update_serialized<T: ZcashSerialize>(state: &mut State, value: &T) {
     value
         .zcash_serialize(&mut HashWriter(state))
         .expect("writing to a BLAKE2b state is infallible");
 }
 
-fn update_outpoint(state: &mut State, input: &transparent::Input) {
+pub(super) fn update_outpoint(state: &mut State, input: &transparent::Input) {
     match input {
         transparent::Input::PrevOut { outpoint, .. } => update_serialized(state, outpoint),
         transparent::Input::Coinbase { .. } => {
@@ -66,7 +66,7 @@ fn update_outpoint(state: &mut State, input: &transparent::Input) {
     }
 }
 
-fn prevouts_hash(inputs: &[transparent::Input]) -> Blake2bHash {
+pub(super) fn prevouts_hash(inputs: &[transparent::Input]) -> Blake2bHash {
     let mut state = hasher(ZCASH_PREVOUTS_HASH_PERSONALIZATION);
     for input in inputs {
         update_outpoint(&mut state, input);
@@ -74,7 +74,7 @@ fn prevouts_hash(inputs: &[transparent::Input]) -> Blake2bHash {
     state.finalize()
 }
 
-fn sequence_hash(inputs: &[transparent::Input]) -> Blake2bHash {
+pub(super) fn sequence_hash(inputs: &[transparent::Input]) -> Blake2bHash {
     let mut state = hasher(ZCASH_SEQUENCE_HASH_PERSONALIZATION);
     for input in inputs {
         state.update(&input.sequence().to_le_bytes());
@@ -82,13 +82,13 @@ fn sequence_hash(inputs: &[transparent::Input]) -> Blake2bHash {
     state.finalize()
 }
 
-fn output_hash(output: &transparent::Output) -> Blake2bHash {
+pub(super) fn output_hash(output: &transparent::Output) -> Blake2bHash {
     let mut state = hasher(ZCASH_OUTPUTS_HASH_PERSONALIZATION);
     update_serialized(&mut state, output);
     state.finalize()
 }
 
-fn outputs_hash(outputs: &[transparent::Output]) -> Blake2bHash {
+pub(super) fn outputs_hash(outputs: &[transparent::Output]) -> Blake2bHash {
     let mut state = hasher(ZCASH_OUTPUTS_HASH_PERSONALIZATION);
     for output in outputs {
         update_serialized(&mut state, output);
@@ -96,7 +96,7 @@ fn outputs_hash(outputs: &[transparent::Output]) -> Blake2bHash {
     state.finalize()
 }
 
-fn joinsplits_hash<P: ZkSnarkProof>(
+pub(super) fn joinsplits_hash<P: ZkSnarkProof>(
     joinsplit_data: Option<&JoinSplitData<P>>,
 ) -> Option<Blake2bHash> {
     let joinsplit_data = joinsplit_data?;
@@ -108,7 +108,7 @@ fn joinsplits_hash<P: ZkSnarkProof>(
     Some(state.finalize())
 }
 
-fn sapling_spends_hash(
+pub(super) fn sapling_spends_hash(
     shielded_data: &sapling::ShieldedData<sapling::PerSpendAnchor>,
 ) -> Option<Blake2bHash> {
     shielded_data.spends().next()?;
@@ -124,7 +124,7 @@ fn sapling_spends_hash(
     Some(state.finalize())
 }
 
-fn sapling_outputs_hash(
+pub(super) fn sapling_outputs_hash(
     shielded_data: &sapling::ShieldedData<sapling::PerSpendAnchor>,
 ) -> Option<Blake2bHash> {
     shielded_data.outputs().next()?;
