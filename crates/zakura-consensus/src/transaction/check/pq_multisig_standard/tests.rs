@@ -373,6 +373,25 @@ fn standard_input_edges() {
     assert!(!is_standard_input(&with_nop));
     assert!(!is_standard_input(&good[..good.len() - 1]), "cut short");
     assert!(!is_standard_input(&[]));
+    // a push cut short after a whole spend fails `EvalScript`: the stack before it is not kept
+    assert!(!is_standard_input(&[&good[..], &[0x05, 0x00]].concat()));
+    assert!(!is_standard_input(&[&good[..], &[0x4c]].concat()));
+    assert!(!is_standard_input(
+        &[&good[..], &[0x4e, 0x01, 0x00, 0x00]].concat()
+    ));
+    // An opcode that is no push after a whole spend. ycash6's `AreInputsStandard` branch
+    // alone would run the OP_NOP and pass; its `IsStandardTx` refuses the transaction before
+    // it (`scriptsig-not-pushonly`), and so does kogany's. This function refuses by itself.
+    let nop_last = [&good[..], &[0x61]].concat();
+    assert!(!is_standard_input(&nop_last));
+    assert_eq!(
+        ycash_standard::standard_script_sigs(
+            &with_script_sig(vector_txs().0, 0, &nop_last),
+            &replay_network(),
+            Height(PQREADY),
+        ),
+        Err((0, ycash_standard::NonStandardReason::ScriptSigNotPushOnly))
+    );
 
     // the stack is the one EvalScript builds (ycash6 `AreInputsStandard`): a push above 520
     // bytes or an OP_RESERVED among the 4k + 1 fails there, whatever the count says
@@ -450,6 +469,15 @@ fn sig_op_count_of_a_script() {
         pq_sig_op_count_script(&[0x4e, 0x01, 0x00, 0x00, 0x00, 0xc3]),
         0
     );
+    // PUSHDATA4 is read as a push: the opcode after its one byte counts
+    assert_eq!(
+        pq_sig_op_count_script(&[0x4e, 0x01, 0x00, 0x00, 0x00, 0x00, 0xc3]),
+        320
+    );
+    assert_eq!(
+        pq_sig_op_count_script(&[0x4e, 0x01, 0x00, 0x00, 0x00, 0x00, 0xc2]),
+        20
+    );
     assert_eq!(pq_sig_op_count_script(&[0x01, 0xc3, 0xc3]), 320);
     // not executed
     assert_eq!(pq_sig_op_count_script(&[0x00, 0x63, 0xc3, 0x68, 0x51]), 320);
@@ -502,6 +530,25 @@ fn sig_op_count_of_inputs() {
             hex::encode(&script_sig)
         );
     }
+    // The size of a push does not matter (ycash6 `PQMultisigInputSigOps`: "the scriptSig may
+    // have any form"): a push above 520 bytes, which the input rule refuses, still gives 20k.
+    let one = raw_policy(1, 1);
+    let large = [
+        &[0x4d, 0x09, 0x02][..],
+        &[0; 521],
+        &[0x00, 0x00, 0x00],
+        &push(&one),
+    ]
+    .concat();
+    assert!(!is_standard_input(&large));
+    assert_eq!(count(&large, &output_script(&one)), 20);
+    let large4 = [
+        &[0x4e, 0x09, 0x02, 0x00, 0x00][..],
+        &[0; 521],
+        &push(&raw_policy(3, 3)),
+    ]
+    .concat();
+    assert_eq!(count(&large4, &script), 60);
     // not only pushes: 320, and the scriptSig's own opcodes on top
     assert_eq!(
         count(&[&[0x61][..], &push(&policy)[..]].concat(), &script),
@@ -534,6 +581,14 @@ fn sig_op_count_of_inputs() {
         ),
         0
     );
+    // OP_16 and OP_RESERVED are pushes to this test, the first opcode above them is not
+    assert_eq!(
+        count(&[0x60, 0x02, 0x51, 0xc3], &p2sh_of(&redeem)),
+        320,
+        "OP_16"
+    );
+    assert_eq!(count(&[0x50, 0x02, 0x51, 0xc3], &p2sh_of(&redeem)), 320);
+    assert_eq!(count(&[0x61, 0x02, 0x51, 0xc3], &p2sh_of(&redeem)), 0);
     assert_eq!(count(&[0x52], &p2sh_of(&redeem)), 0);
     assert_eq!(count(&[], &p2sh_of(&redeem)), 0);
     // a multisig output is no P2SH coin: its last push is never counted as a script

@@ -8,7 +8,13 @@
 //! 3.6 (`docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository), with the rows
 //! of `testdata/yellowback/pq_multisig_static.json`. Only the form test has ycash6 code on
 //! `upgrade/pqready` to equal (`HasPQMultisigInput`, `src/policy/pqmultisigpolicy.cpp`, and
-//! `AnyInputOpcode`, `src/policy/pqfeatures.cpp`).
+//! `AnyInputOpcode`, `src/policy/pqfeatures.cpp`). ycash6's twin package (`b7/ms-policy`, not
+//! on `upgrade/pqready` yet) has the other four, and this module answers as it does with its
+//! forms switch set: `IsStandardPQMultisigInput` on the stack of `EvalScript`
+//! (`AreInputsStandard`, `src/policy/policy.cpp`), `PQMultisigDustInputSize`,
+//! `PQMultisigOpcodeSigOps` and `PQMultisigInputSigOps` (`src/policy/pqmultisigpolicy.cpp`).
+//! The differences that remain are items 5, 8 and 9 of "Switching on" and the note at
+//! [`is_standard_input`].
 //!
 //! - [`has_pq_multisig_input`]: the form test of the first-use refusal `pq-multisig-not-yet`;
 //! - [`is_standard_input`]: the scriptSig of an input that spends a multisig output;
@@ -52,7 +58,24 @@
 //!    [`pq_sig_op_count_script`] of this module. (Its opcode walk, `is_pay_to_script_hash`
 //!    and `last_push_if_push_only` are shared with this module already.);
 //! 7. the twin ycash6 package is replayed against the same `sigops`, `dust` and
-//!    `policies.standard` rows before the switch is set.
+//!    `policies.standard` rows before the switch is set, and the comments of this module and
+//!    of `zakura_chain::transparent::pq_multisig` cite its functions as merged;
+//! 8. a member of a shared signature group. ycash6's twin package skips an input whose role
+//!    is `PQShareRole::MEMBER` (`PQSharedPolicyRoles`) in `AreInputsStandard` and in
+//!    `GetPQSigOpCount(tx, view)`: its leader's scriptSig is checked and counted. This module
+//!    knows no roles: [`pq_sig_op_count`] counts every input, and the caller of
+//!    [`is_standard_input`] chooses the inputs. Whoever calls this module skips the members
+//!    as ycash6 does, once shared signatures have roles;
+//! 9. display and addresses, which this module and `zakura-chain` do not have:
+//!    - the output kind: `solver` of [`super::ycash_standard`] has no multisig kind, so the
+//!      output is non-standard to it. ycash6: `TX_PQMULTISIG`, shown as `pqmultisig`, with
+//!      [`dust_threshold`] and [`is_standard_input`] called for it;
+//!    - the address: Base58Check of `version:3 || policyHash:32`, the texts `sqk`, `tqk`
+//!      and `rqk` (ycash6 `src/key_io.cpp`). `transparent::Address` refuses them today;
+//!      only test code decodes them;
+//!    - the opcode's name: `zakura-rpc` `methods/types/ycash_script.rs` writes `0xc3` as
+//!      `OP_UNKNOWN` in a script's asm; ycash6 writes `OP_CHECKPQMULTISIG`
+//!      (`src/script/script.cpp`) on `upgrade/pqready` already.
 
 use zakura_chain::{
     parameters::PqFeature,
@@ -163,6 +186,11 @@ pub fn has_pq_multisig_input_if(
 /// a stack that `EvalScript` builds from pushes alone ([`push_only_stack`]: no push above 520
 /// bytes, no `OP_RESERVED`), its last item a well-formed policy, and exactly `4k + 1` items.
 /// Otherwise the input is `bad-txns-nonstandard-inputs`.
+///
+/// One answer differs from ycash6's branch read alone: a scriptSig with an opcode that is no
+/// push (an `OP_NOP` after a whole spend) is refused here, and `EvalScript` there would run it.
+/// No transaction's verdict differs: `IsStandardTx` refuses such a scriptSig first
+/// (`scriptsig-not-pushonly`), and so does [`super::ycash_standard::standard_script_sigs`].
 pub fn is_standard_input(script_sig: &[u8]) -> bool {
     script_sig.len() <= MAX_STANDARD_PQ_SCRIPTSIG
         && push_only_stack(script_sig).is_some_and(|stack| {
@@ -195,7 +223,7 @@ pub fn dust_threshold(output: &transparent::Output) -> Option<u64> {
 // ---- sigops ---------------------------------------------------------------------------------
 
 /// The policy sigops of one script (multisig spec 3.6; ycash6 `GetPQSigOpCount(script)` counts
-/// `0xc2` alone on `upgrade/pqready`): [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode
+/// `0xc2` alone on `upgrade/pqready`, and both in its twin package): [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode
 /// and [`PQ_MULTISIG_SIGOP_COST`] for each `OP_CHECKPQMULTISIG`, executed or not and not inside
 /// a push, up to the first opcode that does not parse.
 pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
@@ -215,7 +243,8 @@ pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
 /// The policy sigops of the script an input spends, given its scriptSig.
 ///
 /// A multisig output whose scriptSig has only pushes, the last one a well-formed policy, costs
-/// `20k`: that replaces the flat cost of its `0xc3`, it is not added to it. Any other script
+/// `20k`: that replaces the flat cost of its `0xc3`, it is not added to it. The size and the
+/// number of the pushes are not asked (ycash6 `PQMultisigInputSigOps`). Any other script
 /// costs [`pq_sig_op_count_script`], and a P2SH coin also that of its redeem script.
 fn spent_script_sig_op_count(script_sig: &[u8], prev: &[u8]) -> u32 {
     let flat = pq_sig_op_count_script(prev);
