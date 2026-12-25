@@ -301,6 +301,9 @@ fn output_kind_is_exact() {
     near.push([&good[..33], &[0x01, 0x02, 0xc3]].concat());
     near.push([&[0x1f][..], &[0x11; 31], &[0x52, 0xc3]].concat());
     near.push([&[0x21][..], &[0x11; 33], &[0x52, 0xc3]].concat());
+    // the right ends around a hash of 31 and of 33 bytes
+    near.push([&[0x20][..], &[0x11; 31], &[0x52, 0xc3]].concat());
+    near.push([&[0x20][..], &[0x11; 33], &[0x52, 0xc3]].concat());
     near.push(Vec::new());
     for script in near {
         assert_eq!(
