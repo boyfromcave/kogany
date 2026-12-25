@@ -854,7 +854,15 @@ impl PqFeature {
     /// Every feature, in ycashd's order.
     pub const ALL: [Self; 3] = [Self::Shared, Self::Multisig, Self::Bonsai];
 
-    /// Whether this build implements the feature (ycash6 `IsPQFeatureBuilt`): the one switch.
+    /// Whether this build implements the feature (ycash6 `IsPQFeatureBuilt`): the one switch of
+    /// what kogany's own code does.
+    ///
+    /// It does not gate the interpreter of the common fork. `Multisig`: `OP_CHECKPQMULTISIG`
+    /// (0xc3) verifies as soon as the pinned `zcash_script::pq_multisig::eval` evaluates it,
+    /// whatever this answers. So `Multisig => true` and the pin of that fork revision
+    /// (`[patch.crates-io]` of the root `Cargo.toml`) land in one commit, never one without the
+    /// other: see "Switching on" in `zakura-consensus`
+    /// `transaction/check/pq_multisig_standard.rs`.
     pub fn is_built(self) -> bool {
         match self {
             Self::Shared => false,

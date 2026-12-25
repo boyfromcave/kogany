@@ -2,18 +2,57 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
-//! Ycash (kogany): the relay policy of Falcon multisig (multisig spec 3.6; ycash6
-//! `src/policy/pqmultisigpolicy.{h,cpp}` and its part of `src/policy/policy.cpp`). Never
-//! consensus.
+//! Ycash (kogany): the relay policy of Falcon multisig. Never consensus.
 //!
-//! - [`has_pq_multisig_input`] (`HasPQMultisigInput`): the form test of the first-use refusal
-//!   `pq-multisig-not-yet`;
+//! The authority for the input rule, dust, the sigops and the output kind is the multisig spec
+//! 3.6 (`docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository), with the rows
+//! of `testdata/yellowback/pq_multisig_static.json`. Only the form test has ycash6 code on
+//! `upgrade/pqready` to equal (`HasPQMultisigInput`, `src/policy/pqmultisigpolicy.cpp`, and
+//! `AnyInputOpcode`, `src/policy/pqfeatures.cpp`).
+//!
+//! - [`has_pq_multisig_input`]: the form test of the first-use refusal `pq-multisig-not-yet`;
 //! - [`is_standard_input`]: the scriptSig of an input that spends a multisig output;
 //! - [`dust_threshold`]: every multisig output is priced as the largest standard spend;
-//! - [`pq_sig_op_count`] (`GetPQSigOpCount`): the policy sigops, with `0xc3`.
+//! - [`pq_sig_op_count`]: the policy sigops, with `0xc3`.
 //!
 //! Nothing calls this module yet. [`super::ycash_standard`] keeps its own rules until Falcon
 //! multisig is switched on (`PqFeature::Multisig`).
+//!
+//! # Switching on
+//!
+//! For the packages that fill the opcode in the common fork (MS-4), move kogany's pin to it
+//! (IN-10) and call this module. Nothing here is done yet.
+//!
+//! **One commit.** The fork has no flag for `0xc3`: under `Flags::Pq` the opcode is alive as
+//! soon as the pinned `zcash_script::pq_multisig::eval` evaluates it. So the commit that moves
+//! the pin to such a revision is the commit that makes `PqFeature::Multisig.is_built()` true.
+//! A pin moved alone lets blocks accept multisig spends while [`has_pq_multisig_input`] still
+//! answers false and no relay rule of this module is called.
+//! `no_multisig_spend_verifies_while_not_built` (the tests of this module) fails on it.
+//!
+//! In the fork (ycash6 `EvalScript`'s `OP_CHECKPQMULTISIG` case and `EvalPQMultisig`):
+//!
+//! 1. `eval` first raises the shared counter `state.pq_sig_count`, as `OP_CHECKPQSIG` does,
+//!    and fails with `PqCount` above one; then steps 2 to 11 of the multisig spec 3.3. The
+//!    dispatch and the four multisig errors are there already.
+//! 2. `pq_multisig::SIGOP_COST` is 0 and feeds `zcash_script::vault::pq_sig_op_count`. It
+//!    becomes 320, or that function stays a second count that differs from
+//!    [`pq_sig_op_count_script`].
+//! 3. The fork's own tests pin the stub (its `vault/tests.rs`) and change with it.
+//!
+//! In kogany, in the one commit:
+//!
+//! 4. the pin, `PqFeature::Multisig => true`, and the `#[ignore]` of
+//!    `spend_rows_interpreter_replay` removed: all 104 rows then run through the verifier;
+//! 5. the caller of [`has_pq_multisig_input`] passes a coin for every input. ycash6 passes an
+//!    empty `CTxOut` for a coin it does not have and still reads that input's scriptSig; here
+//!    an input without its coin is skipped;
+//! 6. [`super::ycash_standard`] counts a P2SH redeem script against its 15-sigop limit with its
+//!    own `pq_sig_op_count_script`, which gives `0xc3` nothing. It takes
+//!    [`pq_sig_op_count_script`] of this module, and its private `OP_CHECKPQSIG`,
+//!    `is_pay_to_script_hash` and `last_push_if_push_only` replace the copies here;
+//! 7. the twin ycash6 package is replayed against the same `sigops`, `dust` and
+//!    `policies.standard` rows before the switch is set.
 
 use kogany_vault::script::{get_op, op::OP_16, tokenize};
 use zakura_chain::{
@@ -71,7 +110,7 @@ fn input_scripts<'a>(
 // ---- the first-use form test ----------------------------------------------------------------
 
 /// Whether `script` holds the opcode `0xc3`, executed or not, and if not the data of its last
-/// opcode (ycash6 `AnyOpcode`). A script that does not parse holds it if the byte `0xc2` or
+/// opcode (ycash6 `AnyOpcode`, `src/policy/pqfeatures.cpp`). A script that does not parse holds it if the byte `0xc2` or
 /// `0xc3` occurs from the failing opcode on.
 fn holds_multisig_opcode(script: &[u8]) -> (bool, &[u8]) {
     let mut last: &[u8] = &[];
@@ -98,7 +137,9 @@ fn holds_multisig_opcode(script: &[u8]) -> (bool, &[u8]) {
 /// scriptSig, the spent script or, for a P2SH coin, the redeem script (ycash6
 /// `HasPQMultisigInput`). Asks no height. False while Falcon multisig is not built.
 /// `spent_outputs` has the coin of each input, in input order; an input without its coin is not
-/// looked at.
+/// looked at (see "Switching on", 5). Nor is a coinbase input: ycash6 `AnyInputOpcode` would
+/// read its `vin[0].scriptSig`, but neither line passes a coinbase to this test (the mempool
+/// refuses one before it, and a block template has none to ask about).
 pub fn has_pq_multisig_input(tx: &Transaction, spent_outputs: &[transparent::Output]) -> bool {
     has_pq_multisig_input_if(tx, spent_outputs, PqFeature::is_built)
 }
@@ -150,8 +191,8 @@ pub fn dust_threshold_at(rate_per_k: u64) -> u64 {
     fee_at_rate(rate_per_k, OUTPUT_SIZE.saturating_add(spend)).saturating_mul(3)
 }
 
-/// The dust limit of `output` if it is a multisig output ([`dust_threshold_at`] the rate of
-/// `GetPQDustThreshold`), else `None`.
+/// The dust limit of `output` if it is a multisig output ([`dust_threshold_at`]
+/// [`ONE_THIRD_DUST_THRESHOLD_RATE`], multisig spec 3.6), else `None`.
 pub fn dust_threshold(output: &transparent::Output) -> Option<u64> {
     output
         .lock_script
@@ -161,9 +202,10 @@ pub fn dust_threshold(output: &transparent::Output) -> Option<u64> {
 
 // ---- sigops ---------------------------------------------------------------------------------
 
-/// `GetPQSigOpCount(script)`: [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode and
-/// [`PQ_MULTISIG_SIGOP_COST`] for each `OP_CHECKPQMULTISIG`, executed or not and not inside a
-/// push, up to the first opcode that does not parse.
+/// The policy sigops of one script (multisig spec 3.6; ycash6 `GetPQSigOpCount(script)` counts
+/// `0xc2` alone on `upgrade/pqready`): [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode
+/// and [`PQ_MULTISIG_SIGOP_COST`] for each `OP_CHECKPQMULTISIG`, executed or not and not inside
+/// a push, up to the first opcode that does not parse.
 pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
     let mut n: u32 = 0;
     let mut pos = 0;
@@ -209,7 +251,8 @@ fn spent_script_sig_op_count(script_sig: &[u8], prev: &[u8]) -> u32 {
     flat
 }
 
-/// `GetPQSigOpCount(tx, view)` with the multisig rule: for each input the count of its
+/// The policy sigops of a transaction (multisig spec 3.6): ycash6 `GetPQSigOpCount(tx, view)`
+/// with the multisig rule the specification adds. For each input the count of its
 /// scriptSig, and of the script it spends ([`pq_sig_op_count_script`], or `20k` for a multisig
 /// output whose scriptSig names its policy). `spent_outputs` is in input order; an input without
 /// its spent output counts its scriptSig only, and a coinbase input counts nothing. Equal to

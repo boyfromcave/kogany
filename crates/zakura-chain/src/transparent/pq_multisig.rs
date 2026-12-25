@@ -2,8 +2,11 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
-//! Ycash (kogany): the Falcon k-of-n multisig output and its policy (multisig spec section 3;
-//! ycash6 `src/script/pqmultisig.{h,cpp}`).
+//! Ycash (kogany): the Falcon k-of-n multisig output and its policy (multisig spec section 3:
+//! `docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository). The policy parser
+//! and the policy hash are also ycash6's `ParsePQMultisigPolicy` and `PQMultisigPolicyHash`
+//! (`src/script/pqmultisig.cpp`); the output form and the sizes have the specification as
+//! their authority (sections 3 and 3.4), not ycash6 code.
 //!
 //! ```text
 //! policy     = k:1 || n:1 || keyHash_1:32 || .. || keyHash_n:32
@@ -95,8 +98,8 @@ pub fn pq_multisig_policy_hash(policy: &[u8]) -> [u8; HASH_LEN] {
         .into()
 }
 
-/// What a multisig output pays to (ycash6 `CPQMultisigID`). A type of its own: a policy hash is
-/// never a key hash.
+/// What a multisig output pays to (multisig spec section 3). A type of its own: a policy hash
+/// is never a key hash.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct PqMultisigId {
     /// The scheme byte, always [`PQ_MULTISIG_SCHEME`].
@@ -106,7 +109,7 @@ pub struct PqMultisigId {
 }
 
 impl PqMultisigId {
-    /// The output script `20 <policyHash:32> 52 c3` (ycash6 `GetScriptForPQMultisig`).
+    /// The output script `20 <policyHash:32> 52 c3` (multisig spec section 3).
     pub fn script(&self) -> Script {
         let mut bytes = Vec::with_capacity(OUTPUT_SCRIPT_LEN);
         bytes.push(0x20);
@@ -117,7 +120,7 @@ impl PqMultisigId {
 }
 
 impl Script {
-    /// The id of a multisig output (ycash6 `Solver`'s `TX_PQMULTISIG`): exactly the 35 bytes
+    /// The id of a multisig output (multisig spec section 3): exactly the 35 bytes
     /// `20 <policyHash:32> 52 c3`, else `None`.
     pub fn pq_multisig_id(&self) -> Option<PqMultisigId> {
         let [0x20, policy_hash @ .., OP_2, OP_CHECKPQMULTISIG] = self.as_raw_bytes() else {
@@ -193,9 +196,8 @@ pub fn pq_multisig_script_sig_size(k: usize, n: usize) -> usize {
     signer.saturating_mul(k).saturating_add(push_size(policy))
 }
 
-/// The serialized size of the input that spends a multisig output (ycash6
-/// `PQMultisigSpendInputSize`): the outpoint, the sequence, the scriptSig's compact size and the
-/// scriptSig.
+/// The serialized size of the input that spends a multisig output (multisig spec 3.4): the
+/// outpoint, the sequence, the scriptSig's compact size and the scriptSig.
 pub fn pq_multisig_spend_input_size(k: usize, n: usize) -> usize {
     let script_sig = pq_multisig_script_sig_size(k, n);
     let compact = if script_sig > 252 { 3 } else { 1 };

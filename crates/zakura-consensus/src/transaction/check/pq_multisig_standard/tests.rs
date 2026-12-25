@@ -1039,11 +1039,44 @@ fn spend_rows_decided_without_the_opcode() {
     assert_eq!(seen, DECIDED_WITHOUT_THE_OPCODE.len());
 }
 
+/// The one-commit rule ("Switching on" in the module): while `PqFeature::Multisig` is not built
+/// no spend that executes `0xc3` verifies. Every row ycash6 accepts by the opcode is a bad
+/// opcode here. A common-fork pin whose `eval` evaluates `0xc3`, moved without the switch,
+/// fails this test at the first such row.
+#[test]
+fn no_multisig_spend_verifies_while_not_built() {
+    let _init_guard = zakura_test::init();
+    if PqFeature::Multisig.is_built() {
+        return;
+    }
+    let network = replay_network();
+    let mut accepted_by_the_opcode = 0;
+    for spend in &spends() {
+        if spend.result != "OK" || DECIDED_WITHOUT_THE_OPCODE.contains(&spend.name.as_str()) {
+            continue;
+        }
+        let got = verify(&network, spend);
+        assert!(
+            got.is_err(),
+            "{}: OP_CHECKPQMULTISIG verifies while PqFeature::Multisig is not built. The \
+             common-fork pin and the switch move in one commit",
+            spend.name
+        );
+        assert_eq!(result_name(&got), "BAD_OPCODE", "{}", spend.name);
+        accepted_by_the_opcode += 1;
+    }
+    assert_eq!(
+        accepted_by_the_opcode, 16,
+        "19 accepted rows, 3 without the opcode"
+    );
+}
+
 /// Every spend row through the script verifier: ycash6's result, by name and by text.
 #[test]
 #[ignore = "needs OP_CHECKPQMULTISIG in the forked interpreter: zakura-common-ycash \
             crates/zcash_script/src/pq_multisig.rs `eval` is a stub at the pinned 8da60c95 \
-            (beta7 MS-4, then the pin of IN-10)"]
+            (beta7 MS-4, then the pin of IN-10). Remove this in the one commit that moves the \
+            pin and sets PqFeature::Multisig: \"Switching on\" in pq_multisig_standard.rs"]
 fn spend_rows_interpreter_replay() {
     let _init_guard = zakura_test::init();
     let network = replay_network();
