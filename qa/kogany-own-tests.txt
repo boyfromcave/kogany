@@ -267,6 +267,11 @@ zakura-chain ycash+yugen zakura_chain::work::tests::ycash::shapes_follow_network
 zakura-chain ycash+yugen zakura_chain::work::tests::ycash::solution_length_never_selects_parameters
 zakura-consensus ycash+yugen mixed_shapes_chain::mixed_shape_chain2_commits_through_the_pipeline
 zakura-consensus ycash+yugen mixed_shapes_chain::mixed_shape_chain_commits_through_the_pipeline
+zakura-consensus ycash+yugen pq_bonsai_vectors::every_spend_has_the_result_of_ycash6
+zakura-consensus ycash+yugen pq_bonsai_vectors::scheme_3_follows_the_bonsai_height
+zakura-consensus ycash+yugen pq_bonsai_vectors::the_flag_admits_nothing_but_scheme_3
+zakura-consensus ycash+yugen pq_bonsai_vectors::this_build_refuses_scheme_3_at_every_height
+zakura-consensus ycash+yugen pq_bonsai_vectors::without_the_flag_every_executed_scheme_3_check_is_the_scheme_error
 zakura-consensus ycash+yugen vault_chain::vault_acts_commit_reorg_and_reconsider_through_the_pipeline
 zakura-consensus ycash+yugen vault_chain::vault_state_survives_a_restart
 zakura-consensus ycash+yugen zakura_consensus::block::prepared::tests::changed_yugen_sidecar_misses_the_cache

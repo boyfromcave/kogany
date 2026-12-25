@@ -481,3 +481,42 @@ Pinned with the hooks, before their rules exist here: no Rust test reads them ye
 | `pq_bonsai_kat.json` | `src/test/pq_bonsai_tests.cpp` | BZ-5 (Bonsai) |
 | `pq_bonsai_vectors.json` | `src/test/pq_bonsai_tests.cpp` | BZ-5 |
 | `pq_combined_vectors.json` | `src/test/pq_combined_tests.cpp` | the last of SS-10, MS-9 and BZ-5 to merge |
+
+## pq_bonsai_kat.json
+
+Consumer: `crates/kogany-pq` (beta7 BZ-5). C++: ycash6 `src/test/pq_bonsai_tests.cpp` (`library_known_answers`).
+The library's own `vectors/kat.json` of `zpq-blake2-160` 0.4.0, unchanged.
+
+| key | Rust test (`crates/kogany-pq/tests/bonsai_kat.rs`) |
+|---|---|
+| `scheme`, `public_key_bytes`, `signature_bytes` | `library_known_answers` |
+| `parameter_block`, `parameter_block_blake2b` | not consumed (the library's parameters; the C++ test does not read them either) |
+| `cases[]` (count 36) | `library_known_answers` |
+| `cases[].name` | `library_known_answers` (failure message; `second-counter-in-layer-0` by name) |
+| `cases[].comment` | not consumed (prose) |
+| `cases[].public_key`, `.message`, `.context`, `.signature`, `.valid` | `library_known_answers` (verdict under the case's context equals `valid`; canonical only with a key), `no_known_answer_is_under_the_ycash_context` (refused under `YcashT`) |
+| `cases[].mode`, `.pk_seed` | `library_known_answers` (regular or custody; the key's first 20 bytes) |
+| `cases[].secret` | `library_known_answers` (presence marks an honest case); not replayed: the node has no signer |
+| `cases[].omitted_siblings`, `.derived_sk_seed`, `.derived_sk_prf`, `.randomizer_counter`, `.fors_leaves`, `.hypertree_index`, `.fors_public_key`, `.one_time_counters`, `.layer_roots` | not consumed: signer internals (the C++ test re-signs) |
+
+## pq_bonsai_vectors.json
+
+Consumers: `crates/kogany-pq` (the primitive) and `crates/zakura-consensus` (the script verifier), beta7 BZ-5.
+C++: ycash6 `src/test/pq_bonsai_tests.cpp`; the vectors' format is ycash6 `contrib/bonsai-vectors/README.md`.
+
+| key | Rust test (`crates/kogany-pq/tests/bonsai_kat.rs`, or `crates/zakura-consensus/tests/pq_bonsai_vectors.rs` where named) |
+|---|---|
+| `_comment` | not consumed (prose) |
+| `format`, `scheme`, `context` | `vector_keys_hash_under_scheme_3`; consensus `every_spend_has_the_result_of_ycash6` (`format`, `scheme`) |
+| `keys[].name`, `.mode` | `vector_keys_hash_under_scheme_3`, `honest_vector_signatures_verify` |
+| `keys[].seed`, `.pk` | `vector_keys_hash_under_scheme_3` (sizes; the public seed is the seed's last 20 bytes and the key's first); key setup is not replayed: no signer |
+| `keys[].keyhash`, `.script` | `vector_keys_hash_under_scheme_3` |
+| `keys[].walletSeed`, `.index`, `.export` | not consumed: wallet derivation and export (kogany has no wallet) |
+| `keys[].addresses`, `.addressesNeedBonsaiHeight`, `invalid_addresses[]` | not consumed here: the address codec is IN-7b's (`crates/kogany-yellowback/src/codecs/address.rs`) |
+| `spends[].name`, `.comment` | failure messages; rows named by the tests below |
+| `spends[].signer` | `honest_vector_signatures_verify` (the signer's key; the signature verifies and is canonical); signing is not replayed |
+| `spends[].branchId` | consensus `every_spend_has_the_result_of_ycash6` (the upgrade's branch ID on the network) |
+| `spends[].flags` | consensus `every_spend_has_the_result_of_ycash6` (the context's flags are exactly these), `without_the_flag_every_executed_scheme_3_check_is_the_scheme_error` |
+| `spends[].tx`, `.nIn`, `.spent[]`, `.scriptSig` | consensus `every_spend_has_the_result_of_ycash6`; here `honest_vector_signatures_verify`, `other_lengths_are_refused`, `one_changed_bit_is_refused`, `the_context_is_ycasht`, `a_second_counter_verifies`, `the_mode_is_part_of_the_key` |
+| `spends[].digest` | consensus `every_spend_has_the_result_of_ycash6` (kogany's ZIP-243 digest equals it); here the signed message |
+| `spends[].result` | consensus `every_spend_has_the_result_of_ycash6` (`script_error_string`, empty for success) |
