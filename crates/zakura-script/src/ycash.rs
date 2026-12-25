@@ -7,7 +7,8 @@
 //!
 //! - [`ScriptContext`]: the network, the spending height and the set-state snapshot;
 //! - [`script_flags`]: `P2SH | CHECKLOCKTIMEVERIFY` always, plus `Pq` where the PQREADY upgrade
-//!   is active (and `PqFalcon` from the Falcon height), plus `CHECKSEQUENCEVERIFY | Vault` where
+//!   is active (and `PqFalcon` from the Falcon height, `PqBonsai` from the Bonsai height once
+//!   Bonsai is built), plus `CHECKSEQUENCEVERIFY | Vault` where
 //!   the Vault upgrade is active — never keyed on the transaction version (a version-keyed
 //!   shortcut would turn 0xb2 back into `OP_NOP3`);
 //! - [`YcashSignatureChecker`]: the forked interpreter's five Ycash checker methods over
@@ -21,7 +22,12 @@ use kogany_vault::{
     state::StateRead,
     {Hash32, OutPoint},
 };
-use zakura_chain::{block::Height, parameters::Network, transaction::Transaction, transparent};
+use zakura_chain::{
+    block::Height,
+    parameters::{Network, PqFeature},
+    transaction::Transaction,
+    transparent,
+};
 use zcash_script::{
     interpreter::{self, Flags, SighashCalculator, SignatureChecker, SET_SIG_SIZE},
     script, signature,
@@ -139,11 +145,24 @@ pub fn standard_script_flags(network: &Network, height: Height) -> Flags {
 /// adds the post-quantum flag (`OP_CHECKPQSIG`, and Falcon's from the Falcon height); from Vault
 /// it adds the relative lock and the set opcodes, so from Vault the result is the union.
 pub fn script_flags(network: &Network, height: Height) -> Flags {
+    script_flags_if(network, height, PqFeature::is_built)
+}
+
+/// [`script_flags`] with `built` in place of [`PqFeature::is_built`], for tests.
+pub(crate) fn script_flags_if(
+    network: &Network,
+    height: Height,
+    built: fn(PqFeature) -> bool,
+) -> Flags {
     let mut flags = Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY;
     if network.is_pqready_active(height) {
         flags |= Flags::Pq;
         if is_pq_falcon_active(network, height) {
             flags |= Flags::PqFalcon;
+        }
+        // Scheme 0x03, from the network's Bonsai height (ycash6 `SCRIPT_VERIFY_PQ_BONSAI`).
+        if network.is_pq_feature_active_if(PqFeature::Bonsai, height, built) {
+            flags |= Flags::PqBonsai;
         }
     }
     if network.is_vault_active(height) {
@@ -194,6 +213,9 @@ pub struct YcashSignatureChecker<'a> {
     vault_state: Option<&'a (dyn StateRead + Send + Sync)>,
     /// The spending height.
     height: i64,
+    /// `Some` for the leader of a shared post-quantum signature: the group's message, or `None`
+    /// inside if there is none, which no signature satisfies.
+    pq_shared: Option<Option<[u8; 32]>>,
 }
 
 impl<'a> YcashSignatureChecker<'a> {
@@ -223,7 +245,16 @@ impl<'a> YcashSignatureChecker<'a> {
             },
             vault_state: context.vault_state.as_deref(),
             height: i64::from(context.height.0),
+            pq_shared: None,
         })
+    }
+
+    /// The checker of a leader of a shared post-quantum signature: `OP_CHECKPQSIG` verifies over
+    /// `digest`, the group's message, and only with the byte [`crate::SIGHASH_PQ_SHARED`] (ycash6
+    /// `TransactionSignatureChecker::CheckPQSig`).
+    pub(crate) fn with_pq_shared(mut self, digest: Option<[u8; 32]>) -> Self {
+        self.pq_shared = Some(digest);
+        self
     }
 }
 
@@ -286,10 +317,16 @@ impl SignatureChecker for YcashSignatureChecker<'_> {
         pub_key: &[u8],
         script_code: &script::Code,
     ) -> bool {
+        // A leader signs the group's message, marked SIGHASH_PQ_SHARED. No other byte verifies.
+        if let Some(digest) = self.pq_shared {
+            return hash_type.raw_bits() == i32::from(crate::SIGHASH_PQ_SHARED)
+                && digest
+                    .is_some_and(|digest| kogany_pq::verify_plain(scheme, pub_key, &digest, sig));
+        }
         // ycash6 `TransactionSignatureChecker::CheckPQSig`: the sighash of the raw hash-type
-        // byte, as for `OP_CHECKSIG`.
+        // byte, as for `OP_CHECKSIG`. Scheme 0x03 arrives only under `Flags::PqBonsai`.
         (self.sighash)(script_code, hash_type)
-            .is_some_and(|sighash| kogany_pq::verify(scheme, pub_key, &sighash, sig))
+            .is_some_and(|sighash| kogany_pq::verify_plain(scheme, pub_key, &sighash, sig))
     }
 }
 

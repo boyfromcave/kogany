@@ -13,6 +13,7 @@ links = "kogany_pq"
 
 [dependencies]
 sha2 = { workspace = true }
+zpq-blake2-160 = { workspace = true }
 
 [build-dependencies]
 cc = "1.2.66"

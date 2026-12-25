@@ -183,7 +183,7 @@ pub fn payee_policy_refusal(
     next: block::Height,
 ) -> Option<&'static str> {
     let step = network.pq_coinbase_step(next);
-    if step >= 2 && !payees_all(tx, |script| script.is_pq_coinbase_eligible()) {
+    if step >= 2 && !payees_all(tx, |script| script.is_pq_coinbase_eligible(network, next)) {
         return Some("yugen-bundle-payee-not-pq");
     }
     if step >= 1
@@ -1024,7 +1024,10 @@ mod payee_walk_tests {
     }
 
     fn is_pq(script: &[u8]) -> bool {
-        zakura_chain::transparent::Script::new(script).is_pq_coinbase_eligible()
+        zakura_chain::transparent::Script::new(script).is_pq_coinbase_eligible(
+            &zakura_chain::parameters::Network::Mainnet,
+            zakura_chain::block::Height(0),
+        )
     }
 
     /// ycash6 `pq_coinbase_run_scripts_all`'s table: version, count 1, one 129-byte entry, the

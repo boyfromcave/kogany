@@ -1,5 +1,6 @@
 //! Signature hashes for Zcash transactions
 
+mod pq_shared;
 mod v4;
 
 use std::sync::Arc;
@@ -158,6 +159,8 @@ pub struct SigHasher {
     precomputed_tx_data: PrecomputedTxData,
     v4: Option<V4Sighash>,
     zip244: Option<Zip244SighashCache>,
+    /// Ycash: the shared post-quantum signature message, for a transaction with a group.
+    pq_shared: Option<pq_shared::PqSharedSighash>,
 }
 
 impl SigHasher {
@@ -195,7 +198,15 @@ impl SigHasher {
             precomputed_tx_data,
             v4: V4Sighash::new(trans, branch_id, &all_previous_outputs),
             zip244: Zip244SighashCache::new(trans, &all_previous_outputs),
+            pq_shared: pq_shared::PqSharedSighash::new(trans, branch_id, &all_previous_outputs),
         })
+    }
+
+    /// Ycash: the message the leader of the group of `group_script` signs (ycash6
+    /// `PQSharedDigest`), under the branch id this hasher was made with. `None` if the
+    /// transaction has no such group.
+    pub fn pq_shared_sighash(&self, group_script: &[u8]) -> Option<SigHash> {
+        self.pq_shared.as_ref()?.digest(group_script)
     }
 
     /// Calculate the sighash for the current transaction.

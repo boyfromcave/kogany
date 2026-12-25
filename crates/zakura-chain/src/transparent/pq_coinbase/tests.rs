@@ -6,7 +6,38 @@
 //! lengths, the legacy shapes, a scheme registered by the test, and agreement with the registry.
 
 use super::{eligible_scheme, is_registered_scheme, OP_CHECKPQSIG};
-use crate::transparent::Script;
+#[cfg(feature = "ycash")]
+use super::{is_plain_scheme_if, SCHEME_BONSAI};
+#[cfg(feature = "ycash")]
+use crate::parameters::{
+    testnet::{ConfiguredActivationHeights, RegtestParameters},
+    PqFeature,
+};
+#[cfg(feature = "ycash")]
+use crate::transparent::CoinbaseSpendRestriction;
+use crate::{block::Height, parameters::Network, transparent::Script};
+
+/// The PQREADY and Bonsai heights of `bonsai_regtest`.
+const PQREADY: u32 = 10;
+const BONSAI: u32 = 20;
+
+/// A regtest with PQREADY at [`PQREADY`] and a Bonsai height at [`BONSAI`]. Only a `ycash` build
+/// accepts these heights.
+#[cfg(feature = "ycash")]
+fn bonsai_regtest() -> Network {
+    Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+        overwinter: Some(1),
+        sapling: Some(1),
+        blossom: Some(1),
+        heartwood: Some(1),
+        canopy: Some(1),
+        pqready: Some(PQREADY),
+        pq_bonsai: Some(BONSAI),
+        // Policy only: eligibility must not wait for it.
+        pq_features_use: Some(BONSAI + 20),
+        ..Default::default()
+    }))
+}
 
 /// `0x20 <hash:32> <scheme_op> OP_CHECKPQSIG` with a hash of `hash_len` bytes of 0x11.
 fn pqpkh(hash_len: u8, scheme_op: u8) -> Vec<u8> {
@@ -16,8 +47,24 @@ fn pqpkh(hash_len: u8, scheme_op: u8) -> Vec<u8> {
     script
 }
 
+/// The predicate's answer, which for a registry scheme no network and no height changes.
 fn eligible(script: &[u8]) -> bool {
-    Script::new(script).is_pq_coinbase_eligible()
+    #[cfg(feature = "ycash")]
+    let networks = [Network::Mainnet, bonsai_regtest()];
+    #[cfg(not(feature = "ycash"))]
+    let networks = [Network::Mainnet];
+    let answers: Vec<bool> = networks
+        .iter()
+        .flat_map(|network| {
+            [0, PQREADY, BONSAI - 1, BONSAI, u32::MAX]
+                .map(|height| Script::new(script).is_pq_coinbase_eligible(network, Height(height)))
+        })
+        .collect();
+    assert!(
+        answers.iter().all(|answer| *answer == answers[0]),
+        "{answers:?}"
+    );
+    answers[0]
 }
 
 /// Every scheme number a TX_PQPKH can push is eligible exactly when the registry knows it, and
@@ -142,4 +189,92 @@ fn a_newly_registered_scheme_qualifies_without_a_rule_change() {
     assert_eq!(eligible_scheme(&script, is_registered_scheme), None);
     assert_eq!(eligible_scheme(&script, with_scheme_3), Some(3));
     assert_eq!(eligible_scheme(&pqpkh(32, 0x54), with_scheme_3), None);
+}
+
+/// Bonsai is not built: scheme 3 is eligible at no height, on a network with a Bonsai height
+/// too, and such a script is no "inactive scheme" either (it is an ordinary script).
+#[cfg(feature = "ycash")]
+#[test]
+fn bonsai_is_not_eligible_while_it_is_not_built() {
+    assert!(!PqFeature::Bonsai.is_built());
+    let script = Script::new(&pqpkh(32, 0x50 + SCHEME_BONSAI));
+    for network in [Network::Mainnet, bonsai_regtest()] {
+        for height in [0, PQREADY, BONSAI - 1, BONSAI, BONSAI + 1, u32::MAX] {
+            assert!(!script.is_pq_coinbase_eligible(&network, Height(height)));
+            assert!(!network.is_pq_coinbase_scheme_inactive(Height(height), &script));
+        }
+    }
+}
+
+/// With Bonsai built, scheme 3 is eligible exactly from the network's Bonsai height (ycash6
+/// `IsPQCoinbaseScript`), and an eligible Bonsai script is never an inactive one (ycash6
+/// `IsPQCoinbaseSchemeInactive`). A network without the height never has it; the registry
+/// schemes do not depend on the switch.
+#[cfg(feature = "ycash")]
+#[test]
+fn bonsai_is_eligible_from_its_height_once_built() {
+    let all: fn(PqFeature) -> bool = |_| true;
+    let none: fn(PqFeature) -> bool = |_| false;
+    let network = bonsai_regtest();
+    let script = Script::new(&pqpkh(32, 0x50 + SCHEME_BONSAI));
+    for height in [0, PQREADY, BONSAI - 1, BONSAI, BONSAI + 1, u32::MAX] {
+        let at = Height(height);
+        assert_eq!(
+            is_plain_scheme_if(&network, at, SCHEME_BONSAI, all),
+            height >= BONSAI,
+            "{height}"
+        );
+        assert!(!is_plain_scheme_if(&network, at, SCHEME_BONSAI, none));
+        assert!(!is_plain_scheme_if(
+            &Network::Mainnet,
+            at,
+            SCHEME_BONSAI,
+            all
+        ));
+        assert!(!network.is_pq_coinbase_scheme_inactive_if(at, &script, all));
+        for scheme in [1, 2] {
+            assert_eq!(
+                is_plain_scheme_if(&network, at, scheme, all),
+                is_plain_scheme_if(&network, at, scheme, none)
+            );
+        }
+    }
+}
+
+/// The grace period's exemption is judged at the spending height (ycash6 `main.cpp`,
+/// `IsPQCoinbaseScript(params, nSpendHeight, script)`): a Bonsai coinbase coin is exempt from
+/// the Bonsai height and refused below it; a registry scheme at every height.
+#[cfg(feature = "ycash")]
+#[test]
+fn the_exemption_is_judged_at_the_spending_height() {
+    let all: fn(PqFeature) -> bool = |_| true;
+    let none: fn(PqFeature) -> bool = |_| false;
+    let network = bonsai_regtest();
+    let bonsai = Script::new(&pqpkh(32, 0x50 + SCHEME_BONSAI));
+    let registered = Script::new(&pqpkh(32, 0x51));
+    for height in [BONSAI - 1, BONSAI, BONSAI + 5] {
+        let spend_height = Height(height);
+        let undecided = CoinbaseSpendRestriction::DisallowCoinbaseSpendUnlessPq { spend_height };
+        let exempt = CoinbaseSpendRestriction::CheckCoinbaseMaturity { spend_height };
+        let refused = CoinbaseSpendRestriction::DisallowCoinbaseSpend;
+        assert_eq!(
+            network.pq_coinbase_spend_restriction_if(undecided, &bonsai, all),
+            if height >= BONSAI { exempt } else { refused },
+            "{height}"
+        );
+        assert_eq!(
+            network.pq_coinbase_spend_restriction_if(undecided, &bonsai, none),
+            refused
+        );
+        assert_eq!(
+            network.pq_coinbase_spend_restriction(undecided, &bonsai),
+            refused
+        );
+        for built in [all, none] {
+            assert_eq!(
+                network.pq_coinbase_spend_restriction_if(undecided, &registered, built),
+                exempt
+            );
+        }
+    }
 }

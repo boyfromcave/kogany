@@ -533,6 +533,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
 name = "blake2b_simd"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1120,6 +1129,7 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
  "crypto-common 0.1.7",
+ "subtle",
 ]
 
 [[package]]
@@ -1960,6 +1970,7 @@ dependencies = [
  "hex",
  "serde_json",
  "sha2 0.10.9",
+ "zpq-blake2-160",
 ]
 
 [[package]]
@@ -3928,7 +3939,7 @@ dependencies = [
 [[package]]
 name = "zakura-address"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "bech32",
  "blake2b_simd",
@@ -3946,7 +3957,7 @@ checksum = "bf7e62f2fddf5f4943bc6f2cef767cb9f7fb1946ac1bf096999800ebb9575b2a"
 [[package]]
 name = "zakura-bellman"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2s_simd",
  "ff",
@@ -3989,7 +4000,7 @@ dependencies = [
 [[package]]
 name = "zakura-bls12-381"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "ff",
  "group",
@@ -4112,7 +4123,7 @@ dependencies = [
 [[package]]
 name = "zakura-equihash"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "corez",
@@ -4122,7 +4133,7 @@ dependencies = [
 [[package]]
 name = "zakura-halo2-gadgets"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "arrayvec",
  "ff",
@@ -4136,7 +4147,7 @@ dependencies = [
 [[package]]
 name = "zakura-halo2-poseidon"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "ff",
  "group",
@@ -4146,7 +4157,7 @@ dependencies = [
 [[package]]
 name = "zakura-halo2-proofs"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -4188,7 +4199,7 @@ dependencies = [
 [[package]]
 name = "zakura-jubjub"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "ff",
  "group",
@@ -4287,7 +4298,7 @@ dependencies = [
 [[package]]
 name = "zakura-note-encryption"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "chacha20 0.10.2",
  "chacha20poly1305 0.11.0",
@@ -4299,7 +4310,7 @@ dependencies = [
 [[package]]
 name = "zakura-orchard"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "corez",
@@ -4323,7 +4334,7 @@ dependencies = [
 [[package]]
 name = "zakura-orchard-legacy"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "ff",
  "group",
@@ -4338,7 +4349,7 @@ dependencies = [
 [[package]]
 name = "zakura-pairing"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "group",
 ]
@@ -4346,7 +4357,7 @@ dependencies = [
 [[package]]
 name = "zakura-pasta-curves"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "cc",
@@ -4362,7 +4373,7 @@ dependencies = [
 [[package]]
 name = "zakura-primitives"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "corez",
@@ -4386,7 +4397,7 @@ dependencies = [
 [[package]]
 name = "zakura-protocol"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "corez",
  "hex",
@@ -4422,7 +4433,7 @@ dependencies = [
 [[package]]
 name = "zakura-reddsa"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "group",
@@ -4438,7 +4449,7 @@ dependencies = [
 [[package]]
 name = "zakura-redjubjub"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "rand_core 0.10.1",
  "serde",
@@ -4536,7 +4547,7 @@ dependencies = [
 [[package]]
 name = "zakura-sapling-crypto"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "blake2s_simd",
@@ -4592,7 +4603,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei"
 version = "0.1.2"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "blake2b_simd",
  "once_cell",
@@ -4609,7 +4620,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei-artifacts"
 version = "0.2.0"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "zakura-bento",
  "zakura-sensei-shared",
@@ -4619,7 +4630,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei-macros"
 version = "0.1.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4630,7 +4641,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei-shared"
 version = "0.2.0"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "zakura-bento",
  "zakura-udon",
@@ -4666,7 +4677,7 @@ dependencies = [
 [[package]]
 name = "zakura-sinsemilla"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "group",
  "once_cell",
@@ -4761,7 +4772,7 @@ dependencies = [
 [[package]]
 name = "zakura-transparent"
 version = "5.4.0+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "bs58",
  "corez",
@@ -4809,7 +4820,7 @@ dependencies = [
 [[package]]
 name = "zakura-zcash-script"
 version = "0.0.1+ycash.1"
-source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=e390b0ca80cbfc4e7da195cdd60a23b18dff34f8#e390b0ca80cbfc4e7da195cdd60a23b18dff34f8"
+source = "git+https://github.com/boyfromcave/zakura-common-ycash?rev=8da60c95b79510bb75eec72ad60360c7d179ab85#8da60c95b79510bb75eec72ad60360c7d179ab85"
 dependencies = [
  "bitflags",
  "bounded-vec",
@@ -4884,3 +4895,12 @@ name = "zmij"
 version = "1.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
+
+[[package]]
+name = "zpq-blake2-160"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07ca987b8fa532bd7443a30e8fd5043617cf4ccbb2111ecf0e9137f13d100308"
+dependencies = [
+ "blake2",
+]
