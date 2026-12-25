@@ -20,6 +20,7 @@ use zakura_chain::{block::Block, serialization::ZcashDeserializeInto};
 use zakura_network::InventoryResponse::Available;
 
 use super::*;
+use crate::components::auth_download_height::poison_coinbase_height;
 
 type TestNetwork = BoxCloneService<zn::Request, zn::Response, BoxError>;
 type TestVerifier = BoxCloneService<zakura_consensus::Request, block::Hash, BoxError>;
@@ -480,6 +481,78 @@ async fn kogany_a_busy_peers_newest_announcement_replaces_the_one_before() {
     let admission = harness.downloads.spawner.admission();
     assert!(admission.deferred.is_empty());
     assert_eq!(admission.queue_len(), 0);
+}
+
+/// kogany: a deferred announcement is dropped when the inbound queue is full.
+///
+/// A finished download frees a queue slot before its peer's deferred block is admitted, so this
+/// asks for the admission directly.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_deferred_block_is_not_admitted_to_a_full_queue() {
+    let mut harness = Harness::new([]);
+    let limit = harness.downloads.spawner.full_verify_concurrency_limit;
+    for octet in 1..=u8::try_from(limit).expect("the test queue is small") {
+        assert_eq!(
+            harness
+                .downloads
+                .download_and_verify(unavailable(octet), Some(legacy(octet))),
+            DownloadAction::AddedToQueue
+        );
+    }
+
+    let spawner = &harness.downloads.spawner;
+    let mut admission = spawner.admission();
+    let source = legacy(0xff);
+    admission.deferred.insert(
+        source.clone().into(),
+        (unavailable(0xff), Some(source.clone())),
+    );
+    let admitted = spawner
+        .admit_deferred(&mut admission, source.into())
+        .is_some();
+    let queue_len = admission.queue_len();
+    let deferred = admission.deferred.len();
+    // A failed assertion must not poison the lock that dropping the downloads takes.
+    drop(admission);
+
+    assert!(!admitted, "the full queue refuses the deferred block");
+    assert_eq!(queue_len, limit);
+    assert_eq!(deferred, 0);
+}
+
+/// kogany: a peer that sends a poisoned body loses its deferred block, and the poisoned block's
+/// re-request takes the freed slot. This needs no Zcash-only vectors, so it also runs on Ycash.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_poisoned_block_drops_its_peers_deferred_block() {
+    let poisoned = poison_coinbase_height(&block_1(), block::Height(5));
+    assert_eq!(poisoned.hash(), block_1().hash());
+    let mut harness = Harness::new([poisoned.clone()]);
+    harness.downloads.spawner.full_verify_concurrency_limit = 2;
+
+    for (hash, source, action) in [
+        (poisoned.hash(), legacy(1), DownloadAction::AddedToQueue),
+        (unavailable(2), legacy(1), DownloadAction::Deferred),
+        (unavailable(3), legacy(2), DownloadAction::AddedToQueue),
+    ] {
+        assert_eq!(
+            harness.downloads.download_and_verify(hash, Some(source)),
+            action
+        );
+    }
+
+    let (error, _) = harness
+        .downloads
+        .next()
+        .await
+        .expect("the poisoned download finishes")
+        .expect_err("a poisoned tip child is rejected");
+    assert!(error.is::<GossipedTipChildHeightMismatch>(), "{error}");
+    assert!(harness.downloads.spawner.admission().deferred.is_empty());
+    assert_eq!(
+        harness.downloads.retry_poisoned(poisoned.hash()),
+        Some(DownloadAction::AddedToQueue),
+        "the re-request takes the slot the poisoned download freed"
+    );
 }
 
 /// Two children of the same missing parent share one parent download.
