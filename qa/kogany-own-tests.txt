@@ -249,6 +249,7 @@ zakura-chain ycash+yugen zakura_chain::transaction::unmined::zip317::tests::zip3
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_round_trips
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_shared_vectors
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::ycash_transparent_prefixes_parse
+zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_bonsai_script_is_unusable_until_the_first_use_height
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_newly_registered_scheme_qualifies_without_a_rule_change
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_wrong_length_is_not_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::an_unregistered_scheme_is_not_eligible
@@ -487,6 +488,7 @@ zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::ycash_getblock_v1_bl
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::ycash_long_poll_before_step2_keeps_serving_a_legacy_miner
 zakura-rpc ycash+yugen zakura_rpc::methods::tests::vectors::ycash_protocol_version_and_standard_fee
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_block_over_the_size_or_sigop_limit_is_refused
+zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_bonsai_payout_and_run_wait_for_the_first_use_height
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_legacy_record_run_is_refused_from_step2
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_pq_coinbase_at_step2_is_valid_and_carries_no_fund_output
 zakura-rpc ycash+yugen zakura_rpc::methods::types::get_block_template::coinbase_for::tests::a_pq_payout_is_payable_from_pqready

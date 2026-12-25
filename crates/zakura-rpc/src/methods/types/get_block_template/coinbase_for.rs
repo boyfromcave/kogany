@@ -27,7 +27,7 @@ use zakura_chain::{
     amount::{Amount, NegativeAllowed, NonNegative},
     block::{self, Height, MAX_BLOCK_BYTES},
     chain_tip::ChainTip,
-    parameters::{subsidy::block_subsidy, ycash::ydf, Network, NetworkUpgrade},
+    parameters::{subsidy::block_subsidy, ycash::ydf, Network, NetworkUpgrade, PqFeature},
     primitives::redjubjub::{Binding, Signature},
     sapling,
     serialization::{ZcashDeserialize, ZcashSerialize},
@@ -323,6 +323,17 @@ impl Payout {
     /// `bad-cb-pq-scheme-inactive`; before it the coin could not be spent until the scheme is
     /// admitted).
     fn check_payable_at(&self, network: &Network, height: Height) -> RpcResult<()> {
+        self.check_payable_at_if(network, height, PqFeature::is_built)
+    }
+
+    /// [`Self::check_payable_at`] with `built` in place of [`PqFeature::is_built`] for the
+    /// scheme in use (ycashd `IsPQCoinbaseSchemeUnusable`), for tests.
+    fn check_payable_at_if(
+        &self,
+        network: &Network,
+        height: Height,
+        built: fn(PqFeature) -> bool,
+    ) -> RpcResult<()> {
         let payable = match self {
             Self::P2pkh(_) | Self::P2sh(_) => true,
             Self::Pq(_) => network.is_pqready_active(height),
@@ -353,7 +364,7 @@ impl Payout {
             ));
         }
         if let Self::Pq(script) = self {
-            if network.is_pq_coinbase_scheme_inactive(height, script) {
+            if network.is_pq_coinbase_scheme_unusable_if(height, script, built) {
                 return Err(ErrorObject::new(
                     INVALID_ADDRESS_OR_KEY,
                     format!(

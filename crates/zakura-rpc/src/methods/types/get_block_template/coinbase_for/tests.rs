@@ -1578,6 +1578,65 @@ fn a_pq_payout_of_an_inactive_scheme_is_refused() {
     }
 }
 
+/// With Bonsai built, a Bonsai payout and a record run that pays a Bonsai script are refused
+/// until the first-use height (ycashd `IsPQCoinbaseSchemeUnusable`, `ycash6 src/rpc/mining.cpp`
+/// and `src/yugen/state.cpp`), also where the scheme is active. Not built: an ordinary script.
+#[test]
+fn a_bonsai_payout_and_run_wait_for_the_first_use_height() {
+    use super::super::ycash::{pq_run_conflict, pq_run_conflict_if};
+    use zakura_chain::parameters::{
+        testnet::{ConfiguredActivationHeights, RegtestParameters},
+        PqFeature,
+    };
+
+    let all: fn(PqFeature) -> bool = |_| true;
+    // PQREADY at 8, step 1 at 20, Bonsai at 30, first use at 36.
+    let network = Network::new_regtest(RegtestParameters {
+        activation_heights: ConfiguredActivationHeights {
+            pqready: Some(8),
+            pq_coinbase_step1: Some(20),
+            pq_bonsai: Some(30),
+            pq_features_use: Some(36),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let mut script = vec![0x20];
+    script.extend_from_slice(&[0x11; 32]);
+    script.extend_from_slice(&[0x53, 0xc2]);
+    let payout = Payout::Pq(transparent::Script::new(&script));
+    let run = [(script, 1_000)];
+    for height in [19, 20, 29, 30, 35, 36] {
+        let at = Height(height);
+        // The payout is asked before step 1 too; the run from step 1.
+        assert_eq!(
+            payout
+                .check_payable_at_if(&network, at, all)
+                .map_err(|error| error.message().to_string()),
+            if height < 36 {
+                Err(format!(
+                    "Address type cannot receive a coinbase at height {height}: pq (the \
+                     address's signature scheme is not active at that height)"
+                ))
+            } else {
+                Ok(())
+            },
+        );
+        assert_eq!(
+            pq_run_conflict_if(&network, at, &run, all).is_some(),
+            (20..36).contains(&height),
+            "{height}"
+        );
+        assert!(payout.check_payable_at(&network, at).is_ok());
+        assert_eq!(pq_run_conflict(&network, at, &run), None);
+    }
+}
+
 /// From step 1 a record run that pays a prover at a post-quantum script of an inactive scheme
 /// has no valid coinbase; under step 2 a legacy payee is named first (ycashd's order).
 #[test]

@@ -178,6 +178,33 @@ impl Network {
         self.is_pq_coinbase_scheme_inactive_if(height, script, PqFeature::is_built)
     }
 
+    /// **Policy, never consensus**: should a template for the block at `next_height` not pay
+    /// `script` (ycash6 `IsPQCoinbaseSchemeUnusable`, `src/main.cpp`)? An inactive scheme
+    /// ([`Network::is_pq_coinbase_scheme_inactive`]), or, where Bonsai is built, a Bonsai
+    /// TX_PQPKH while Bonsai is not usable at `next_height`
+    /// ([`Network::is_pq_feature_usable`]): below its height the coin could not be spent, and
+    /// below the first-use height no spend of it is relayed.
+    pub fn is_pq_coinbase_scheme_unusable(&self, next_height: Height, script: &Script) -> bool {
+        self.is_pq_coinbase_scheme_unusable_if(next_height, script, PqFeature::is_built)
+    }
+
+    /// [`Network::is_pq_coinbase_scheme_unusable`] with `built` in place of
+    /// [`PqFeature::is_built`], for tests.
+    #[doc(hidden)]
+    pub fn is_pq_coinbase_scheme_unusable_if(
+        &self,
+        next_height: Height,
+        script: &Script,
+        built: fn(PqFeature) -> bool,
+    ) -> bool {
+        if self.is_pq_coinbase_scheme_inactive_if(next_height, script, built) {
+            return true;
+        }
+        built(PqFeature::Bonsai)
+            && eligible_scheme(script.as_raw_bytes(), |scheme| scheme == SCHEME_BONSAI).is_some()
+            && !self.is_pq_feature_usable_if(PqFeature::Bonsai, next_height, built)
+    }
+
     /// [`Network::is_pq_coinbase_scheme_inactive`] with `built` in place of
     /// [`PqFeature::is_built`], for tests.
     fn is_pq_coinbase_scheme_inactive_if(
