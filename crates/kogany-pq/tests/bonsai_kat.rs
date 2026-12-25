@@ -228,13 +228,30 @@ fn other_lengths_are_refused() {
     assert!(bonsai::verify(&pk, &digest, &sig));
 
     let longer = |bytes: &[u8]| [bytes, &[0u8][..]].concat();
-    for bad_sig in [&sig[..SIG_SIZE - 1], &sig[1..], &longer(&sig), &[]] {
+    // One byte in front: the good bytes follow it whole (ycash6 `bonsai.cpp`, the size test).
+    let led = |bytes: &[u8]| [&[0u8][..], bytes].concat();
+    assert_eq!(led(&sig)[1..], sig[..]);
+    for bad_sig in [
+        &sig[..SIG_SIZE - 1],
+        &sig[1..],
+        &longer(&sig),
+        &led(&sig),
+        &[],
+    ] {
         assert!(!bonsai::verify(&pk, &digest, bad_sig));
         assert!(!verify_with_context(&pk, &digest, CONTEXT, bad_sig));
+        assert!(!kogany_pq::verify_plain(SCHEME, &pk, &digest, bad_sig));
     }
-    for bad_pk in [&pk[..PUBKEY_SIZE - 1], &pk[1..], &longer(&pk), &[]] {
+    for bad_pk in [
+        &pk[..PUBKEY_SIZE - 1],
+        &pk[1..],
+        &longer(&pk),
+        &led(&pk),
+        &[],
+    ] {
         assert!(!bonsai::verify(bad_pk, &digest, &sig));
         assert!(!verify_with_context(bad_pk, &digest, CONTEXT, &sig));
+        assert!(!kogany_pq::verify_plain(SCHEME, bad_pk, &digest, &sig));
     }
     // The vectors' own rows: one signature byte less, and one more before the hash type.
     for name in ["signature-short", "signature-long"] {
@@ -342,9 +359,12 @@ fn the_mode_is_part_of_the_key() {
 fn the_library_is_pinned_exactly() {
     let root = common::testdata().join("../..");
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+    // Every line that names the library, wherever it stands: a `[patch]` table for it, as a
+    // line or as a header, is a second line.
     let lines = |text: &str| -> Vec<String> {
         text.lines()
-            .filter(|line| line.starts_with("zpq-blake2-160"))
+            .filter(|line| line.contains("zpq-blake2-160") || line.contains("zpq_blake2_160"))
+            .filter(|line| !line.starts_with("description = "))
             .map(str::to_owned)
             .collect()
     };
@@ -357,6 +377,8 @@ fn the_library_is_pinned_exactly() {
         lines(&read("crates/kogany-pq/Cargo.toml")),
         ["zpq-blake2-160 = { workspace = true }"]
     );
+    // Cargo reads `[patch]` from its configuration too.
+    assert_eq!(lines(&read(".cargo/config.toml")), [""; 0]);
 
     // One package of that name in the lock file, from crates.io, with the checksum ycash6 locks.
     let lock = read("Cargo.lock");
@@ -374,5 +396,66 @@ fn the_library_is_pinned_exactly() {
             "checksum = \"07ca987b8fa532bd7443a30e8fd5043617cf4ccbb2111ecf0e9137f13d100308\"\n",
             "dependencies = [\n \"blake2\",\n]",
         )]
+    );
+}
+
+/// Nothing between the verifier and the process catches a panic (`bonsai::verify_with_context`
+/// says why): no Rayon panic handler in any crate, no call of `catch_unwind` in this crate, in
+/// the script crate or in the two files a script check of a block passes through.
+#[test]
+fn nothing_catches_a_panic_of_the_verifier() {
+    fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let crates = common::testdata().join("../../crates");
+    let holders = |needle: &str, dirs: &[&str]| -> Vec<String> {
+        let mut files = Vec::new();
+        for dir in dirs {
+            let dir = crates.join(dir);
+            if dir.is_dir() {
+                sources(&dir, &mut files);
+            } else {
+                files.push(dir);
+            }
+        }
+        assert!(!files.is_empty());
+        let mut found: Vec<String> = files
+            .iter()
+            .filter(|file| std::fs::read_to_string(file).unwrap().contains(needle))
+            .map(|file| file.strip_prefix(&crates).unwrap().display().to_string())
+            .collect();
+        found.sort();
+        found
+    };
+
+    let all: Vec<String> = std::fs::read_dir(&crates)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap() + "/src")
+        .filter(|src| crates.join(src).is_dir())
+        .collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    assert!(all.contains(&"zakurad/src") && all.contains(&"zakura-consensus/src"));
+    assert_eq!(holders("panic_handler(", &all), [""; 0]);
+    // The pool the node builds is found by the same search.
+    assert!(holders("build_global", &all).contains(&"zakurad/src/application.rs".to_owned()));
+
+    assert_eq!(
+        holders(
+            "catch_unwind(",
+            &[
+                "kogany-pq/src",
+                "zakura-script/src",
+                "zakura-consensus/src/script.rs",
+                "zakura-consensus/src/primitives.rs",
+            ]
+        ),
+        [""; 0]
     );
 }
