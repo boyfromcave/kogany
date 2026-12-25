@@ -19,7 +19,7 @@
 //! number and the scheme registry answers (`kogany_vault::template::is_known_pq_scheme`, ycash6
 //! `pq::IsKnownScheme`), so a newly registered scheme qualifies with no change to this rule.
 //! Scheme 0x03 (Bonsai) is no registry scheme: it is a plain coin's only, and eligible from the
-//! network's Bonsai height ([`is_plain_scheme`], ycash6 `IsPQCoinbaseScript`).
+//! network's Bonsai height ([`is_plain_scheme_if`], ycash6 `IsPQCoinbaseScript`).
 //! Whether the scheme is *active* (FN-DSA-512 behind the Falcon height) is not asked by that
 //! predicate. A second one asks it, [`Network::is_pq_coinbase_scheme_inactive`]: from step 1 a
 //! coinbase output with a non-zero value may not pay a coinbase-eligible script whose scheme
