@@ -100,8 +100,8 @@ fn is_plain_scheme(network: &Network, height: Height, scheme: u8) -> bool {
 impl Script {
     /// Is this a coinbase-eligible post-quantum script in a block at `height` on `network`
     /// (ycash6 `IsPQCoinbaseScript`): one of the eligible shapes ([`eligible_scheme`]) with a
-    /// scheme the registry knows, or with Bonsai from its height? Always `false` in a Zcash
-    /// build.
+    /// scheme the registry knows, or with Bonsai from its height? A Zcash build has no
+    /// registry scheme.
     ///
     /// Consensus callers pass the block's height, the spend side the spending height.
     pub fn is_pq_coinbase_eligible(&self, network: &Network, height: Height) -> bool {

@@ -252,7 +252,7 @@ impl<'a> YcashSignatureChecker<'a> {
     /// The checker of a leader of a shared post-quantum signature: `OP_CHECKPQSIG` verifies over
     /// `digest`, the group's message, and only with the byte [`crate::SIGHASH_PQ_SHARED`] (ycash6
     /// `TransactionSignatureChecker::CheckPQSig`).
-    pub fn with_pq_shared(mut self, digest: Option<[u8; 32]>) -> Self {
+    pub(crate) fn with_pq_shared(mut self, digest: Option<[u8; 32]>) -> Self {
         self.pq_shared = Some(digest);
         self
     }

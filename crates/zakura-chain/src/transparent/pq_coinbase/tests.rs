@@ -31,6 +31,8 @@ fn bonsai_regtest() -> Network {
         canopy: Some(1),
         pqready: Some(PQREADY),
         pq_bonsai: Some(BONSAI),
+        // Policy only: eligibility must not wait for it.
+        pq_features_use: Some(BONSAI + 20),
         ..Default::default()
     }))
 }

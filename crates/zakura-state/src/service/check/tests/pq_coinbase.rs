@@ -413,3 +413,19 @@ fn the_state_verifier_decides_the_exemption_per_spent_output() {
         Err(UnshieldedTransparentCoinbaseSpend { .. })
     ));
 }
+
+/// The check exempts nothing by itself: a grace-period restriction that no caller decided for
+/// the spent output is refused, whatever the output's script.
+#[test]
+fn an_undecided_restriction_is_refused() {
+    let undecided = || transparent::CoinbaseSpendRestriction::DisallowCoinbaseSpendUnlessPq {
+        spend_height: Height(STEP1 + MIN_TRANSPARENT_COINBASE_MATURITY),
+    };
+    for script in [pqpkh(1), pqpkh(2), p2pkh()] {
+        let utxo = coinbase_utxo(script, 1);
+        assert_eq!(
+            check::utxo::transparent_coinbase_spend(outpoint(0), undecided(), &utxo),
+            unshielded()
+        );
+    }
+}

@@ -596,9 +596,12 @@ zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::yc
 zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::ycash_one_point_zero_batch_with_a_failing_entry
 zakura-rpc ycash+yugen zakura_rpc::server::tests::http_request_compatibility::ycash_one_point_zero_null_absent_and_empty_params_are_no_arguments
 zakura-script ycash zakura_script::pq_hooks_tests::a_leader_is_checked_over_the_shared_message_only
+zakura-script ycash zakura_script::pq_hooks_tests::a_leader_keeps_strict_encoding_without_the_pq_flag
+zakura-script ycash zakura_script::pq_hooks_tests::a_leaders_signature_verifies_over_the_message_under_the_shared_byte_only
 zakura-script ycash zakura_script::pq_hooks_tests::scheme_3_is_refused_and_reaches_the_stub_only_with_its_flag
 zakura-script ycash zakura_script::pq_hooks_tests::the_bonsai_flag_follows_the_switch_and_the_height
 zakura-script ycash zakura_script::pq_hooks_tests::the_precheck_is_asked_first
+zakura-script ycash zakura_script::pq_hooks_tests::the_role_is_the_inputs_own
 zakura-script ycash zakura_script::pq_hooks_tests::the_stubs_change_no_verdict
 zakura-script ycash zakura_script::script_error_text::tests::multisig_and_empty_if_are_ycashds_texts
 zakura-script ycash zakura_script::script_error_text::tests::verify_failures_are_ycashds_texts
@@ -618,6 +621,7 @@ zakura-state ycash+yugen zakura_state::error::tests::a_yugen_node_fault_is_unsco
 zakura-state ycash+yugen zakura_state::error::tests::median_time_past_rules_keep_their_misbehavior_score
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::a_mixed_input_transaction_is_refused_in_the_grace_period
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::an_exempt_output_still_needs_maturity
+zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::an_undecided_restriction_is_refused
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::before_step1_every_coinbase_output_must_be_shielded
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::from_step2_earlier_coinbase_is_released
 zakura-state ycash+yugen zakura_state::service::check::tests::pq_coinbase::in_the_grace_period_only_post_quantum_coinbase_is_exempt

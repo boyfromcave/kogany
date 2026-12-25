@@ -260,8 +260,9 @@ impl<T: Deref<Target = zakura_chain::transaction::Transaction>> CachedFfiTransac
         // A leader's signature ends in `SIGHASH_PQ_SHARED`, which `StrictEnc` does not know. Its
         // scriptSig is push-only and its script the fixed template, so `StrictEnc` reaches that
         // one byte only, and the checker requires it (ycash6 `interpreter.cpp`, OP_CHECKPQSIG).
+        // Only where `OP_CHECKPQSIG` exists: without `Flags::Pq` nothing is waived.
         let pq_leader = pq_role == PqShareRole::Leader;
-        let flags = if pq_leader {
+        let flags = if pq_leader && flags.contains(Flags::Pq) {
             flags - Flags::StrictEnc
         } else {
             flags

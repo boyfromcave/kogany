@@ -56,6 +56,12 @@ fn network() -> Network {
 
 /// The SLH-DSA spend ycash6 signed for the PQREADY epoch, with `edit` applied to its scriptSig.
 fn spend(network: &Network, edit: impl FnOnce(&mut Vec<u8>)) -> CachedFfiTransaction {
+    spend_n(network, 1, edit)
+}
+
+/// [`spend`] with input 0 and its coin repeated to `count` inputs (later outpoint indexes), each
+/// with the edited scriptSig. With more than one input no signature verifies.
+fn spend_n(network: &Network, count: u32, edit: impl FnOnce(&mut Vec<u8>)) -> CachedFfiTransaction {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/pqready/pqready_spend_vectors.json");
     let vectors: Value =
@@ -68,16 +74,34 @@ fn spend(network: &Network, edit: impl FnOnce(&mut Vec<u8>)) -> CachedFfiTransac
         .expect("an SLH-DSA spend signed for PQREADY");
     let field = |key: &str| hex::decode(spend[key].as_str().expect("hex")).expect("hex");
     let mut transaction: Transaction = field("tx").zcash_deserialize_into().expect("parses");
-    let transparent::Input::PrevOut { unlock_script, .. } = &mut transaction.inputs_mut()[0] else {
+    let Transaction::V4 { inputs, .. } = &mut transaction else {
+        panic!("a v4 transaction");
+    };
+    let transparent::Input::PrevOut {
+        outpoint,
+        unlock_script,
+        sequence,
+    } = inputs[0].clone()
+    else {
         panic!("input 0 spends a prevout");
     };
     let mut script_sig = unlock_script.as_raw_bytes().to_vec();
     edit(&mut script_sig);
-    *unlock_script = transparent::Script::new(&script_sig);
-    let outputs = Arc::new(vec![transparent::Output {
+    *inputs = (0..count)
+        .map(|index| transparent::Input::PrevOut {
+            outpoint: transparent::OutPoint {
+                hash: outpoint.hash,
+                index: outpoint.index + index,
+            },
+            unlock_script: transparent::Script::new(&script_sig),
+            sequence,
+        })
+        .collect();
+    let coin = transparent::Output {
         value: Amount::try_from(spend["amount"].as_u64().expect("an amount")).expect("valid"),
         lock_script: transparent::Script::new(&field("scriptPubKey")),
-    }]);
+    };
+    let outputs = Arc::new(vec![coin; count as usize]);
     CachedFfiTransaction::new_on(
         network,
         Arc::new(transaction),
@@ -200,9 +224,140 @@ fn a_leader_is_checked_over_the_shared_message_only() {
         Err(Error::ScriptInvalid)
     );
     assert_eq!(spend(&network, |_| {}).is_valid_in(0, &policy), Ok(()));
+
+    // A member keeps `StrictEnc`: the shared byte is an encoding error, as for an ordinary input.
+    let mut member = spend(&network, shared_byte);
+    member.pq_share_roles = Some(vec![PqShareRole::Member]);
+    assert!(matches!(
+        interpreter_error(member.is_valid_in(0, &policy)),
+        Some(interpreter::Error::SignatureEncoding(
+            signature::Error::SigHashType(_)
+        ))
+    ));
 }
 
-/// A regtest with PQREADY at `PQREADY_HEIGHT` and a Bonsai height 5 blocks above it.
+/// The role is read at the input's own index: of two inputs with the shared byte under the relay
+/// flags, the leader fails on its signature and the other on the encoding.
+#[test]
+fn the_role_is_the_inputs_own() {
+    let network = network();
+    let policy = context(&network).with_standard_policy();
+    let shared_byte = |script_sig: &mut Vec<u8>| set_hash_type(script_sig, SIGHASH_PQ_SHARED);
+    let encoding = |result| {
+        matches!(
+            interpreter_error(result),
+            Some(interpreter::Error::SignatureEncoding(
+                signature::Error::SigHashType(_)
+            ))
+        )
+    };
+    for leader in [0, 1] {
+        let mut two = spend_n(&network, 2, shared_byte);
+        let mut roles = vec![PqShareRole::None; 2];
+        roles[leader] = PqShareRole::Leader;
+        two.pq_share_roles = Some(roles);
+        assert_eq!(
+            two.is_valid_in(leader, &policy),
+            Err(Error::ScriptInvalid),
+            "{leader}"
+        );
+        assert!(encoding(two.is_valid_in(1 - leader, &policy)), "{leader}");
+    }
+}
+
+/// Below PQREADY there is no `OP_CHECKPQSIG`, so nothing is waived for a leader: an ECDSA
+/// signature with the shared byte, checked in the scriptSig, is the encoding error ycash6 gives
+/// ("Signature hash type missing or not understood").
+#[test]
+fn a_leader_keeps_strict_encoding_without_the_pq_flag() {
+    let network = network();
+    let below = ScriptContext::new(network.clone(), Height(PQREADY_HEIGHT - 1), None)
+        .with_standard_policy();
+    // `<DER signature, hash type 0x11> <compressed key> OP_CHECKSIG`.
+    let mut der = vec![0x30, 0x44, 0x02, 0x20];
+    der.extend([0x01; 32]);
+    der.extend([0x02, 0x20]);
+    der.extend([0x01; 32]);
+    der.push(SIGHASH_PQ_SHARED);
+    let mut script_sig = vec![u8::try_from(der.len()).expect("small")];
+    script_sig.extend(der);
+    script_sig.push(33);
+    script_sig.push(0x02);
+    script_sig.extend([0x11; 32]);
+    script_sig.push(0xac);
+    for role in [PqShareRole::Leader, PqShareRole::None] {
+        let mut cached = spend(&network, |sig| *sig = script_sig.clone());
+        cached.pq_share_roles = Some(vec![role]);
+        let result = cached.is_valid_in(0, &below);
+        assert_eq!(
+            crate::script_error_string(result.as_ref().expect_err("refused")),
+            "Signature hash type missing or not understood",
+            "{role:?}"
+        );
+        assert!(
+            matches!(
+                interpreter_error(result),
+                Some(interpreter::Error::SignatureEncoding(
+                    signature::Error::SigHashType(_)
+                ))
+            ),
+            "{role:?}"
+        );
+    }
+}
+
+/// The leader's check itself: the group's message verifies under the byte `SIGHASH_PQ_SHARED`
+/// and under no other, and not without a message or over another one.
+#[test]
+fn a_leaders_signature_verifies_over_the_message_under_the_shared_byte_only() {
+    use zcash_script::interpreter::SignatureChecker;
+
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/yellowback/pq_vectors.json");
+    let vectors: Value =
+        serde_json::from_slice(&std::fs::read(path).expect("the vector file")).expect("JSON");
+    let key = &vectors["keys"][0];
+    let field = |name: &str| hex::decode(key[name].as_str().expect("hex")).expect("hex");
+    let scheme = u8::try_from(key["scheme"].as_u64().expect("a scheme")).expect("small");
+    let (pk, sig) = (field("pk"), field("sig"));
+    let message: [u8; 32] = field("msg").try_into().expect("32 bytes");
+
+    let network = network();
+    let any = spend(&network, |_| {});
+    let ctx = context(&network);
+    // The ordinary sighash is another value: only the leader's branch can verify.
+    let sighash = |_: &script::Code, _: &signature::HashType| Some([0u8; 32]);
+    let checker = |digest: Option<Option<[u8; 32]>>| {
+        let base = CallbackTransactionSignatureChecker {
+            sighash: &sighash,
+            lock_time: 0,
+            is_final: true,
+        };
+        let checker = YcashSignatureChecker::new(base, &any.transaction, 0, &ctx)
+            .expect("input 0 spends a prevout");
+        match digest {
+            Some(digest) => checker.with_pq_shared(digest),
+            None => checker,
+        }
+    };
+    let code = script::Code(Vec::new());
+    let verifies = |digest, byte: u8| {
+        let hash_type = signature::HashType::from_bits(i32::from(byte), false).expect("lax");
+        checker(digest).check_pq_sig(scheme, &sig, &hash_type, &pk, &code)
+    };
+    assert!(verifies(Some(Some(message)), SIGHASH_PQ_SHARED));
+    for byte in [0x01, 0x02, 0x03, 0x81, 0x10, 0x91] {
+        assert!(!verifies(Some(Some(message)), byte), "{byte:#x}");
+    }
+    assert!(!verifies(Some(None), SIGHASH_PQ_SHARED));
+    assert!(!verifies(Some(Some([0u8; 32])), SIGHASH_PQ_SHARED));
+    // No leader: the ordinary sighash, which this signature is not over.
+    assert!(!verifies(None, SIGHASH_PQ_SHARED));
+    assert!(!verifies(None, 0x01));
+}
+
+/// A regtest with PQREADY at `PQREADY_HEIGHT`, a Bonsai height 5 blocks above it and a first-use
+/// height 30 blocks above it.
 fn bonsai_regtest() -> Network {
     Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
         overwinter: Some(1),
@@ -212,6 +367,8 @@ fn bonsai_regtest() -> Network {
         canopy: Some(1),
         pqready: Some(PQREADY_HEIGHT),
         pq_bonsai: Some(PQREADY_HEIGHT + 5),
+        // Policy only: the flag below must not wait for it.
+        pq_features_use: Some(PQREADY_HEIGHT + 30),
         ..Default::default()
     }))
 }
