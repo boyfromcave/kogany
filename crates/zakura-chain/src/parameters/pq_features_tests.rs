@@ -132,6 +132,18 @@ fn each_feature_has_its_height_and_first_use_moves_usable_alone() {
     }
 }
 
+/// Shared signatures have a height on every network with PQREADY, so this switch alone keeps them
+/// out of blocks. The change that builds them changes this test.
+#[test]
+fn shared_signatures_are_not_built() {
+    let _init_guard = zakura_test::init();
+    assert!(!PqFeature::Shared.is_built());
+    let fast = Network::new_default_testnet();
+    assert!(fast.pq_feature_height(PqFeature::Shared).is_some());
+    assert!(!fast.is_pq_feature_active(PqFeature::Shared, Height::MAX));
+    assert!(!fast.is_pq_feature_usable(PqFeature::Shared, Height::MAX));
+}
+
 /// The fast testnet has its compiled values, 270400 among them; no other network has any of the
 /// three.
 #[test]

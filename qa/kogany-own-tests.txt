@@ -173,6 +173,7 @@ zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::each_featu
 zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::only_the_fast_testnet_has_compiled_parameters
 zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::peer_minimums_are_a_version_and_a_first_tip
 zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::schedule_refusals
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::shared_signatures_are_not_built
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_collapsed_pqready_is_listed_at_the_vault_height
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_collapsed_pqready_survives_a_round_trip_and_an_overlay
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_lower_pqready_height_changes_an_existing_vault_chain
@@ -422,6 +423,7 @@ zakura-network ycash+yugen zakura_network::ycash::tests::minimum_peer_version_is
 zakura-network ycash+yugen zakura_network::ycash::tests::minimum_peer_version_never_exceeds_the_advertised_version
 zakura-network ycash+yugen zakura_network::ycash::tests::msg_wtx_is_never_sent
 zakura-network ycash+yugen zakura_network::ycash::tests::msg_wtx_is_refused_on_receipt
+zakura-network ycash+yugen zakura_network::ycash::tests::of_two_minimums_in_force_the_larger_is_asked
 zakura-network ycash+yugen zakura_network::ycash::tests::operator_local_peer_is_accepted_on_any_port
 zakura-network ycash+yugen zakura_network::ycash::tests::operator_local_peer_is_not_gossiped
 zakura-network ycash+yugen zakura_network::ycash::tests::operator_local_peer_on_zcash_port_is_kept_gossip_is_not

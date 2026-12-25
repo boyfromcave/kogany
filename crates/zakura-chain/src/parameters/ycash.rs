@@ -188,9 +188,8 @@ pub fn peer_minimums(network: &Network) -> impl Iterator<Item = PeerMinimum> {
 }
 
 /// The PQ coinbase peer minimum on `network`: the protocol version a node advertises there (or a
-/// larger one, [`peer_minimums`]) and
-/// asks of every peer from the returned height (the step 1 height) on, or `None` where there is
-/// none. Only the default (`fast`) testnet has one
+/// larger one, [`peer_minimums`]) and asks of every peer from the returned height (the step 1
+/// height) on, or `None` where there is none. Only the default (`fast`) testnet has one
 /// ([`testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`]); Mainnet, the shadow-fork testnets, configured
 /// testnets and Regtest have none (ycash6 `nPQCoinbaseProtocolVersion` 0).
 pub fn pq_coinbase_peer_min_version(network: &Network) -> Option<(u32, Height)> {

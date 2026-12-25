@@ -46,14 +46,15 @@ pub const MIN_PEER_PROTO_VERSION: Version = Version(270_013);
 pub const CURRENT_PROTOCOL_VERSION: u32 = 270_200;
 
 /// The minimum a node asks of a peer on the default (`fast`) Ycash testnet from that network's PQ
-/// coinbase step 1 height on
-/// (pqready plan PQ-D26, RC-3; [`profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`], ycash6
-/// `PQ_COINBASE_PROTOCOL_VERSION`). Every other network keeps [`CURRENT_PROTOCOL_VERSION`] and
-/// no such minimum, so Mainnet, the shadow-fork testnets and Regtest behave exactly as before.
+/// coinbase step 1 height on (pqready plan PQ-D26, RC-3;
+/// [`profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`], ycash6 `PQ_COINBASE_PROTOCOL_VERSION`).
+/// Every other network keeps [`CURRENT_PROTOCOL_VERSION`] and no such minimum, so Mainnet, the
+/// shadow-fork testnets and Regtest behave exactly as before.
 pub const PQ_COINBASE_PROTOCOL_VERSION: u32 = profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST;
 
 /// The protocol version of the post-quantum features of beta7 on the default (`fast`) testnet
-/// ([`profile::testnet::PQ_FEATURES_PROTOCOL_VERSION_FAST`], ycash6 `PQ_FEATURES_PROTOCOL_VERSION`).
+/// ([`profile::testnet::PQ_FEATURES_PROTOCOL_VERSION_FAST`], ycash6
+/// `PQ_FEATURES_PROTOCOL_VERSION`).
 /// Regtest can configure one (`activation_heights.pq_features_protocol_version`).
 pub const PQ_FEATURES_PROTOCOL_VERSION: u32 = profile::testnet::PQ_FEATURES_PROTOCOL_VERSION_FAST;
 
@@ -72,7 +73,15 @@ pub fn advertised_version(network: &Network) -> Version {
 /// `tip`, if any. ycashd applies it on top of the current epoch's version
 /// (`ycash6 src/main.cpp`, `MinPeerProtoVersionAt`).
 pub fn pq_min_version_at(network: &Network, tip: zakura_chain::block::Height) -> Option<Version> {
-    profile::peer_minimums(network)
+    largest_in_force(profile::peer_minimums(network), tip)
+}
+
+/// The largest version of `minimums` in force while the tip is at `tip`.
+fn largest_in_force(
+    minimums: impl Iterator<Item = profile::PeerMinimum>,
+    tip: zakura_chain::block::Height,
+) -> Option<Version> {
+    minimums
         .filter(|minimum| minimum.from_tip.is_some_and(|from| tip >= from))
         .map(|minimum| Version(minimum.version))
         .max()

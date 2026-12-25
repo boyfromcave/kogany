@@ -291,6 +291,42 @@ fn pq_features_raise_the_minimum_from_the_tip_below_first_use() {
     }
 }
 
+/// With step 1's minimum and the features' both in force the larger one is asked, whichever comes
+/// first; before that the one in force. No network has both yet.
+#[test]
+fn of_two_minimums_in_force_the_larger_is_asked() {
+    let minimum = |version, from_tip| zakura_chain::parameters::ycash::PeerMinimum {
+        version,
+        from_tip: Some(Height(from_tip)),
+    };
+    let step1 = minimum(270_300, 100);
+    let features = minimum(270_400, 200);
+    for minimums in [[step1, features], [features, step1]] {
+        for (tip, asked) in [
+            (99, None),
+            (100, Some(270_300)),
+            (199, Some(270_300)),
+            (200, Some(270_400)),
+            (201, Some(270_400)),
+        ] {
+            assert_eq!(
+                largest_in_force(minimums.into_iter(), Height(tip)),
+                asked.map(Version),
+                "tip {tip}"
+            );
+        }
+    }
+    // A first use below step 1: the features' minimum stays when step 1's joins it.
+    let early = [step1, minimum(270_400, 50)];
+    for tip in [50, 99, 100, 101] {
+        assert_eq!(
+            largest_in_force(early.into_iter(), Height(tip)),
+            Some(Version(270_400)),
+            "tip {tip}"
+        );
+    }
+}
+
 /// A configured Testnet is not the default one, so it neither enforces the `fast` step heights
 /// nor advertises or asks the raised version, whether it has a magic of its own or keeps the
 /// `fast` magic and changes another key (one predicate, `is_default_testnet()`).

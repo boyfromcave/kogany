@@ -41,17 +41,18 @@ pub use wallet::{
 
 /// `YELLOWBACK_RPC_VERSION` (`ycash6/src/rpc/yellowback.cpp`), in every build: `15`, the
 /// post-quantum features of beta7 (`getblockchaininfo.pqfeatures`; no `yed_*`, `vault_*` or `set_*`
-/// shape change). `14` was the PQREADY slot and its coinbase rule (`getblocktemplate.pqcoinbase` and `getcoinbasetemplatefor.pqcoinbase`
-/// on a network with a step 1 height, the `getblockchaininfo.upgrades` entry `50515231`, a
-/// post-quantum `mining.miner_address`, and from step 2 `getcoinbasetemplatefor` pays `pq` only with
-/// fund 0; no `yed_*`, `vault_*` or `set_*` shape change). ycashd has one value on every build, so
-/// kogany's build without `yugen` says 15 too. `13` was the free-movement release (the pool cap
-/// fields, the coinbase template's record run; `fund` no longer includes it); `12` was the Yugen
-/// RPCs (`yugen_*`, `gettransferstatus`, `submittransfer`, `submitbundle`; kogany Yugen M5 Y11,
-/// decision Y-6), both on the Yugen line only. `11` was tag v2 (beta4 D-T2/D-T3):
-/// `yed_gettag.version` (1 or 2) and `payoutScheme`, and every payee / `payoutAddress` may be a
-/// plain-YEC post-quantum address (D-9 form). `10` was the beta3 additions in one step (decision
-/// B3-D5). `9` was the scheme-visible post-quantum address prefixes (D-9), `8` the fee structure.
+/// shape change). `14` was the PQREADY slot and its coinbase rule (`getblocktemplate.pqcoinbase`
+/// and `getcoinbasetemplatefor.pqcoinbase` on a network with a step 1 height, the
+/// `getblockchaininfo.upgrades` entry `50515231`, a post-quantum `mining.miner_address`, and from
+/// step 2 `getcoinbasetemplatefor` pays `pq` only with fund 0; no `yed_*`, `vault_*` or `set_*`
+/// shape change). ycashd has one value on every build, so kogany's build without `yugen` says 15
+/// too. `13` was the free-movement release (the pool cap fields, the coinbase template's record
+/// run; `fund` no longer includes it); `12` was the Yugen RPCs (`yugen_*`, `gettransferstatus`,
+/// `submittransfer`, `submitbundle`; kogany Yugen M5 Y11, decision Y-6), both on the Yugen line
+/// only. `11` was tag v2 (beta4 D-T2/D-T3): `yed_gettag.version` (1 or 2) and `payoutScheme`, and
+/// every payee / `payoutAddress` may be a plain-YEC post-quantum address (D-9 form). `10` was the
+/// beta3 additions in one step (decision B3-D5). `9` was the scheme-visible post-quantum address
+/// prefixes (D-9), `8` the fee structure.
 pub const YED_RPC_VERSION: i64 = 15;
 
 /// The `yed_*` read and node-state methods over `state`, and the wallet refusals, for `network`.

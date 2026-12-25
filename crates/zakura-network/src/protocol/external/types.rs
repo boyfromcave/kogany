@@ -37,9 +37,9 @@ impl Version {
         let height = height.into().unwrap_or(block::Height(0));
         let min_spec = Version::min_specified_for_height(network, height);
 
-        // kogany: the PQ coinbase rule (from step 1; pqready plan PQ-D26, RC-3) and the post-quantum
-        // features (from the tip below their first use) raise the minimum on a network that names
-        // such a version, where kogany also advertises it.
+        // kogany: the PQ coinbase rule (from step 1; pqready plan PQ-D26, RC-3) and the
+        // post-quantum features (from the tip below their first use) raise the minimum on a
+        // network that names such a version, where kogany also advertises it.
         #[cfg(feature = "ycash")]
         let min_spec = max(
             min_spec,
