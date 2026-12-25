@@ -22,5 +22,14 @@ pub(super) fn has_pq_shared_group_if(
     spent: &[transparent::Output],
     built: fn(PqFeature) -> bool,
 ) -> bool {
-    built(PqFeature::Shared) && zakura_script::pq_share_roles(tx, spent).is_some()
+    let group = zakura_script::pq_share_roles(tx, spent).is_some();
+    #[cfg(test)]
+    let group = group || FORCED_GROUP.with(std::cell::Cell::get);
+    built(PqFeature::Shared) && group
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's "this transaction has a group" on this thread, while the consensus rule finds none.
+    pub(super) static FORCED_GROUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

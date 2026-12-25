@@ -21,12 +21,15 @@ use super::{
     mempool_pq_feature_check_if, mempool_standard_checks, pq_feature_relay_refusal,
     pq_feature_relay_refusal_if,
 };
-use crate::transaction::check::pq_multisig_standard::has_pq_multisig_input_if;
+use crate::transaction::check::{
+    pq_multisig_standard::has_pq_multisig_input_if, pq_shared_standard::FORCED_GROUP,
+};
 
 const PQREADY: u32 = 8;
 const BONSAI: u32 = 12;
 const USE: u32 = 30;
 
+const SHARED_NOT_YET: Option<&str> = Some("pq-shared-signature-not-yet");
 const MULTISIG_NOT_YET: Option<&str> = Some("pq-multisig-not-yet");
 const BONSAI_NOT_YET: Option<&str> = Some("pq-bonsai-not-yet");
 
@@ -323,4 +326,73 @@ fn the_standardness_precheck_asks_the_first_use_before_the_inputs() {
     );
     assert_eq!(check(USE), Err(TransactionError::NonStandardInputs));
     FORCED_BUILT.with(|forced| forced.set(None));
+}
+
+/// A shared spend (ycash6 `HasPQSharedGroup`, `policy/pqfeatures.cpp:50`): refused while the
+/// feature is not usable for the next block, named before the other two, reject code 64 and no
+/// score. The group is a test's stand-in: the consensus rule finds none in this build.
+#[test]
+fn a_shared_spend_waits_for_the_first_use_height() {
+    use crate::error::TransactionError;
+
+    let with_use = network(Some(USE));
+    let spend = tx(&[&[], &[]]);
+    let coins = [output(&pqpkh(1)), output(&pqpkh(1))];
+    let refusal = |network: &Network, next: u32, built: fn(PqFeature) -> bool| {
+        pq_feature_relay_refusal_if(&spend, &coins, network, Height(next), built)
+    };
+    // No group: two coins of a PQREADY scheme are no feature.
+    assert_eq!(refusal(&with_use, USE - 1, all), None);
+
+    FORCED_GROUP.with(|forced| forced.set(true));
+    for next in [1, PQREADY, BONSAI, USE - 1] {
+        assert_eq!(refusal(&with_use, next, all), SHARED_NOT_YET, "{next}");
+    }
+    for next in [USE, USE + 1] {
+        assert_eq!(refusal(&with_use, next, all), None, "{next}");
+    }
+    // Without a first-use height it waits for PQREADY.
+    let without = network(None);
+    assert_eq!(refusal(&without, PQREADY - 1, all), SHARED_NOT_YET);
+    assert_eq!(refusal(&without, PQREADY, all), None);
+    // Not built: not asked. This build's own switch answers the same.
+    assert_eq!(refusal(&with_use, USE - 1, only_bonsai), None);
+    if !PqFeature::Shared.is_built() {
+        assert_eq!(refusal(&with_use, USE - 1, PqFeature::is_built), None);
+        assert_eq!(
+            mempool_pq_feature_check(&spend, &coins, &with_use, Height(USE - 1)),
+            Ok(())
+        );
+    }
+    // Named before multisig and Bonsai.
+    let others = [output(&pqpkh(3)), output(&multisig())];
+    assert_eq!(
+        pq_feature_relay_refusal_if(&spend, &others, &with_use, Height(USE - 1), all),
+        SHARED_NOT_YET
+    );
+
+    // The verifier's error, alone and before the input rules of the standardness pre-check.
+    let shared = TransactionError::NonStandardTransaction {
+        reason: "pq-shared-signature-not-yet".into(),
+    };
+    assert_eq!(shared.mempool_misbehavior_score(), 0);
+    assert_eq!(
+        mempool_pq_feature_check_if(&spend, &coins, &with_use, Height(USE - 1), all),
+        Err(shared.clone())
+    );
+    assert_eq!(
+        mempool_pq_feature_check_if(&spend, &coins, &with_use, Height(USE), all),
+        Ok(())
+    );
+    FORCED_BUILT.with(|forced| forced.set(Some(all)));
+    assert_eq!(
+        mempool_standard_checks(&spend, &coins, &with_use, Height(USE - 1)),
+        Err(shared.clone())
+    );
+    assert_ne!(
+        mempool_standard_checks(&spend, &coins, &with_use, Height(USE)),
+        Err(shared)
+    );
+    FORCED_BUILT.with(|forced| forced.set(None));
+    FORCED_GROUP.with(|forced| forced.set(false));
 }
