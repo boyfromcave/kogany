@@ -22,14 +22,14 @@ use zakura_chain::{
     transparent::{
         self,
         pq_multisig::{
-            pq_multisig_spend_input_size, PqMultisigSpend, MAX_PQ_MULTISIG_KEYS,
-            MAX_STANDARD_PQ_MULTISIG_K, OP_CHECKPQMULTISIG,
+            pq_multisig_spend_input_size, pq_multisig_spend_pushes, PqMultisigPolicy,
+            PqMultisigSpend, MAX_PQ_MULTISIG_KEYS, MAX_STANDARD_PQ_MULTISIG_K, OP_CHECKPQMULTISIG,
         },
     },
 };
 
 use super::ycash_standard::{
-    fee_at_rate, MAX_STANDARD_PQ_SCRIPTSIG, ONE_THIRD_DUST_THRESHOLD_RATE,
+    fee_at_rate, push_only_stack, MAX_STANDARD_PQ_SCRIPTSIG, ONE_THIRD_DUST_THRESHOLD_RATE,
 };
 
 /// `OP_CHECKPQSIG`.
@@ -125,12 +125,19 @@ pub fn has_pq_multisig_input_if(
 
 // ---- the input ------------------------------------------------------------------------------
 
-/// Whether `script_sig` is a standard spend of a multisig output: at most
-/// [`MAX_STANDARD_PQ_SCRIPTSIG`] bytes, only pushes, the last one a well-formed policy, and
-/// exactly `4k + 1` of them. Otherwise the input is `bad-txns-nonstandard-inputs`.
+/// Whether `script_sig` is a standard spend of a multisig output (multisig spec 3.6; ycash6
+/// `AreInputsStandard` for a `TX_PQMULTISIG` coin): at most [`MAX_STANDARD_PQ_SCRIPTSIG`] bytes,
+/// a stack that `EvalScript` builds from pushes alone ([`push_only_stack`]: no push above 520
+/// bytes, no `OP_RESERVED`), its last item a well-formed policy, and exactly `4k + 1` items.
+/// Otherwise the input is `bad-txns-nonstandard-inputs`.
 pub fn is_standard_input(script_sig: &[u8]) -> bool {
     script_sig.len() <= MAX_STANDARD_PQ_SCRIPTSIG
-        && PqMultisigSpend::parse(script_sig).is_some_and(|spend| spend.has_exact_pushes())
+        && push_only_stack(script_sig).is_some_and(|stack| {
+            stack
+                .last()
+                .and_then(|policy| PqMultisigPolicy::parse(policy))
+                .is_some_and(|policy| stack.len() == pq_multisig_spend_pushes(policy.k))
+        })
 }
 
 // ---- dust -----------------------------------------------------------------------------------

@@ -329,20 +329,46 @@ fn standard_input_edges() {
     assert!(!is_standard_input(&good[..good.len() - 1]), "cut short");
     assert!(!is_standard_input(&[]));
 
-    // the size: 9,000 bytes pass and 9,001 do not, with the pushes and the policy unchanged
-    let policy = raw_policy(5, 16);
-    let sized = |first: usize| {
-        let mut script_sig = push(&vec![0; first]);
-        script_sig.extend_from_slice(&blank_script_sig(5, &policy)[push(&[0; 520]).len()..]);
+    // the stack is the one EvalScript builds (ycash6 `AreInputsStandard`): a push above 520
+    // bytes or an OP_RESERVED among the 4k + 1 fails there, whatever the count says
+    let rest = &good[push(&[0; 520]).len()..];
+    assert!(is_standard_input(&[&push(&[0; 520])[..], rest].concat()));
+    assert!(!is_standard_input(&[&push(&[0; 521])[..], rest].concat()));
+    assert!(
+        is_standard_input(&[&[0x4f][..], rest].concat()),
+        "OP_1NEGATE"
+    );
+    assert!(!is_standard_input(&[&[0x50][..], rest].concat()));
+    let before_policy = good.len() - push(&policy).len();
+    let mut reserved_last = good[push(&[0; 520]).len()..before_policy].to_vec();
+    reserved_last.push(0x50);
+    reserved_last.extend_from_slice(&push(&policy));
+    assert!(!is_standard_input(&reserved_last), "OP_RESERVED mid-way");
+    // a policy cannot be above 520 bytes (16 keys are 514), and an OP_n is none
+    assert!(!is_standard_input(&blank_script_sig(1, &raw_policy(1, 17))));
+    assert!(!is_standard_input(&[&good[..], &[0x51]].concat()));
+
+    // the size: 9,000 bytes pass and 9,001 do not, with no push above 520 bytes: 16 signers
+    // of a 16-key policy, pushes of 520 bytes, of nothing and one that fills up
+    let policy = raw_policy(16, 16);
+    let sized = |fill: usize| {
+        let mut script_sig = Vec::new();
+        for _ in 0..16 {
+            script_sig.extend(push(&[0; 520]));
+        }
+        script_sig.extend(push(&vec![0; fill]));
+        script_sig.extend(vec![0x00; 47]);
+        script_sig.extend(push(&policy));
         script_sig
     };
-    assert_eq!(sized(520).len(), 8_392);
-    let at_limit = sized(520 + 9_000 - 8_392);
+    let at_limit = sized(67);
     assert_eq!(at_limit.len(), MAX_STANDARD_PQ_SCRIPTSIG);
     assert!(is_standard_input(&at_limit));
-    let above = sized(520 + 9_001 - 8_392);
+    let above = sized(68);
     assert_eq!(above.len(), MAX_STANDARD_PQ_SCRIPTSIG + 1);
     assert!(!is_standard_input(&above));
+    // the size is a test of its own: without it the 9,001 bytes have a good stack
+    assert!(ycash_standard::push_only_stack(&above).is_some_and(|stack| stack.len() == 65));
     // 6 signers never fit
     for n in 6..=16 {
         let script_sig = blank_script_sig(6, &raw_policy(6, n));
