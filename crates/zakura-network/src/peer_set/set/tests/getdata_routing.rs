@@ -4,7 +4,16 @@
 //! reads peer messages but does not take the next request from its client channel. These tests use
 //! real connections, so they observe when a routed block request is actually written to a peer.
 
-use std::{collections::HashSet, iter, sync::Arc, time::Duration};
+use std::{
+    collections::HashSet,
+    iter,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    task::{Context, Wake, Waker},
+    time::Duration,
+};
 
 use futures::{
     channel::mpsc,
@@ -33,7 +42,10 @@ use crate::{
 
 use zakura_test::mock_service::{MockService, PanicAssertion};
 
-use super::{PeerSetBuilder, PeerSetGuard};
+use super::{
+    super::tx_retry::{PeerResponse, Retry},
+    PeerSetBuilder, PeerSetGuard,
+};
 
 /// The block that peers advertise in these tests.
 const BLOCK_HASH: block::Hash = block::Hash([0x77; 32]);
@@ -2008,4 +2020,305 @@ async fn kogany_a_transaction_announced_by_a_busy_peer_arrives_from_it() {
         ),
         "{response:?}"
     );
+}
+
+/// Records whether it was woken.
+#[derive(Default)]
+struct WakeFlag(AtomicBool);
+
+impl Wake for WakeFlag {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Two idle peers, and a transaction download that the first one failed.
+struct FailedTxDownload {
+    set: PeerSet<TestDiscover, MockChainTip>,
+    _guard: PeerSetGuard,
+    first: TestPeer,
+    second: TestPeer,
+    id: UnminedTxId,
+}
+
+impl FailedTxDownload {
+    /// The peer set sees `inventory`, if any, before the retry.
+    async fn new(
+        inventory: impl FnOnce(InventoryHash, &TestPeer, &TestPeer) -> Option<InventoryChange>,
+    ) -> Self {
+        let mut first = TestPeer::spawn(1);
+        let mut second = TestPeer::spawn(2);
+        let id = UnminedTxId::Legacy(transaction::Hash([0x71; 32]));
+        let (mut set, mut guard) =
+            peer_set_with_peers(&mut [&mut first, &mut second], crate::Config::default());
+        if let Some(change) = inventory(id.into(), &first, &second) {
+            guard
+                .inventory_sender()
+                .as_mut()
+                .expect("guard has an inventory sender")
+                .send(change)
+                .expect("peer set receives inventory");
+        }
+        set.ready().await.expect("both peers are ready");
+        assert_eq!(set.ready_services.len(), 2);
+        Self {
+            set,
+            _guard: guard,
+            first,
+            second,
+            id,
+        }
+    }
+
+    /// Passes the retry to the peer set as its owner does, with `alternate` as the second
+    /// announcer. Returns the routed response, if any, and whether the owner was woken.
+    fn retry(
+        &mut self,
+        alternate: Option<PeerSocketAddr>,
+        caller_waits: bool,
+    ) -> (Option<PeerResponse>, bool) {
+        let (retries, mut incoming) = tokio::sync::mpsc::channel(1);
+        let (reply, mut routed) = tokio::sync::oneshot::channel();
+        let download = self
+            .set
+            .tx_announcers
+            .begin(self.id, self.first.addr, alternate)
+            .expect("the transaction has no other download");
+        let retry = Retry {
+            download,
+            first: self.first.addr,
+            reply,
+        };
+        assert!(retries.try_send(retry).is_ok());
+        if !caller_waits {
+            routed.close();
+        }
+        let woken = Arc::new(WakeFlag::default());
+        let waker = Waker::from(woken.clone());
+        self.set
+            .poll_transaction_retries(&mut Context::from_waker(&waker), &mut incoming)
+            .expect("the peer set runs");
+        (routed.try_recv().ok(), woken.0.load(Ordering::SeqCst))
+    }
+}
+
+/// kogany: a retry goes to the other announcer, and the peer set's owner is woken to poll it.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_routed_tx_retry_wakes_the_owner() {
+    let _init_guard = zakura_test::init();
+    let mut download = FailedTxDownload::new(|_, _, _| None).await;
+    let (response, woken) = download.retry(Some(download.second.addr), true);
+    assert!(response.is_some());
+    assert!(woken, "the owner polls the newly busy peer");
+    assert_eq!(
+        download.second.written_now().await,
+        Some(Message::GetData(vec![download.id.into()]))
+    );
+}
+
+/// kogany: a retry does not ask an announcer that has said it is missing the transaction.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_tx_retry_skips_an_announcer_that_is_missing_it() {
+    let _init_guard = zakura_test::init();
+    let mut download = FailedTxDownload::new(|hash, _, second| {
+        Some(InventoryStatus::new_missing(hash, second.addr))
+    })
+    .await;
+    let (response, _) = download.retry(Some(download.second.addr), true);
+    assert!(response.is_none());
+    assert_eq!(download.second.written_now().await, None);
+}
+
+/// kogany: a retry does not ask the first peer again, although the inventory registry still lists
+/// it as an advertiser.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_tx_retry_never_asks_the_first_peer_again() {
+    let _init_guard = zakura_test::init();
+    let mut download = FailedTxDownload::new(|hash, first, _| {
+        Some(InventoryStatus::new_available(hash, first.addr))
+    })
+    .await;
+    let (response, _) = download.retry(None, true);
+    assert!(response.is_none());
+    assert_eq!(download.first.written_now().await, None);
+}
+
+/// kogany: a retry whose caller gave up takes no peer.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_tx_retry_without_a_caller_is_dropped() {
+    let _init_guard = zakura_test::init();
+    let mut download = FailedTxDownload::new(|_, _, _| None).await;
+    let _ = download.retry(Some(download.second.addr), false);
+    assert_eq!(download.set.ready_services.len(), 2);
+}
+
+/// kogany: a peer that does not answer starts no second request, although another peer announced
+/// the transaction.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_silent_peer_starts_no_tx_retry() {
+    let _init_guard = zakura_test::init();
+    let mut first = TestPeer::spawn(1);
+    let mut second = TestPeer::spawn(2);
+    let id = UnminedTxId::Legacy(transaction::Hash([0x71; 32]));
+    let (set, _guard) =
+        peer_set_with_peers(&mut [&mut first, &mut second], crate::Config::default());
+    let announcers = set.tx_announcers.clone();
+    let (driver, _adverts) =
+        crate::peer_set::driver::spawn(set, zakura_rt::sync::CancellationToken::new());
+    let response = tokio::spawn(driver.clone().oneshot(Request::TransactionsByIdFrom {
+        ids: [id].into(),
+        source: crate::PeerSource::LegacySocket(first.addr),
+    }));
+    assert_eq!(
+        StoragePeers::next_message(&mut first).await,
+        Message::GetData(vec![id.into()])
+    );
+    announcers.observe(&Request::AdvertiseTransactionIds(
+        [id].into(),
+        Some(crate::PeerSource::LegacySocket(second.addr)),
+    ));
+
+    tokio::time::advance(crate::constants::REQUEST_TIMEOUT).await;
+    assert_eq!(second.written_now().await, None);
+    assert!(response.await.expect("the request task finishes").is_err());
+}
+
+/// A peer set that holds one transaction request for a busy advertiser.
+struct HeldTx {
+    set: PeerSet<TestDiscover, MockChainTip>,
+    _guard: PeerSetGuard,
+    advertiser: TestPeer,
+    other: TestPeer,
+    id: UnminedTxId,
+    response: BoxFuture<'static, Result<Response, BoxError>>,
+    /// Kept so the advertiser's connection does not see its requests cancelled.
+    _earlier: Vec<BoxFuture<'static, Result<Response, BoxError>>>,
+}
+
+impl HeldTx {
+    async fn new() -> Self {
+        let mut advertiser = TestPeer::spawn(1);
+        let mut other = TestPeer::spawn(2);
+        let (mut set, guard) =
+            peer_set_with_peers(&mut [&mut advertiser, &mut other], crate::Config::default());
+        let earlier = Self::fill(&mut set, &mut advertiser, [0x51, 0x52]).await;
+        let id = Self::id(0x71);
+        let response = set
+            .ready()
+            .await
+            .expect("the other peer is ready")
+            .call(Self::request(id, &advertiser));
+        assert_eq!(set.held_tx_requests.len(), 1);
+        Self {
+            set,
+            _guard: guard,
+            advertiser,
+            other,
+            id,
+            response,
+            _earlier: earlier,
+        }
+    }
+
+    fn id(byte: u8) -> UnminedTxId {
+        UnminedTxId::Legacy(transaction::Hash([byte; 32]))
+    }
+
+    fn request(id: UnminedTxId, source: &TestPeer) -> Request {
+        Request::TransactionsByIdFrom {
+            ids: iter::once(id).collect(),
+            source: crate::PeerSource::LegacySocket(source.addr),
+        }
+    }
+
+    /// Makes `peer` busy: its connection writes one request, and its client holds the next.
+    async fn fill(
+        set: &mut PeerSet<TestDiscover, MockChainTip>,
+        peer: &mut TestPeer,
+        bytes: [u8; 2],
+    ) -> Vec<BoxFuture<'static, Result<Response, BoxError>>> {
+        let ids = bytes.map(Self::id);
+        let mut responses = Vec::new();
+        for (id, written) in ids.into_iter().zip([Some(ids[0]), None]) {
+            let request = Self::request(id, peer);
+            responses.push(set.ready().await.expect("a peer is ready").call(request));
+            assert_eq!(
+                peer.written_now().await,
+                written.map(|id| Message::GetData(vec![id.into()]))
+            );
+        }
+        responses
+    }
+
+    /// Routes the held requests as the peer set's owner does. Returns whether it was woken.
+    fn route(&mut self) -> bool {
+        let woken = Arc::new(WakeFlag::default());
+        let waker = Waker::from(woken.clone());
+        self.set
+            .route_held_tx_requests(&mut Context::from_waker(&waker))
+            .expect("the peer set runs");
+        woken.0.load(Ordering::SeqCst)
+    }
+}
+
+/// kogany: the peer set's owner is woken after a held request is routed, to poll the newly busy
+/// peer.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_routed_held_tx_request_wakes_the_owner() {
+    let _init_guard = zakura_test::init();
+    let mut held = HeldTx::new().await;
+    tokio::time::advance(super::super::TX_ADVERTISER_WAIT).await;
+    assert!(held.route(), "the owner polls the newly busy peer");
+    assert!(held.set.held_tx_timer.is_none(), "no timer woke the owner");
+    assert_eq!(
+        held.other.written_now().await,
+        Some(Message::GetData(vec![held.id.into()]))
+    );
+}
+
+/// kogany: a held request whose caller gave up is dropped, and takes no peer.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_held_tx_request_without_a_caller_is_dropped() {
+    let _init_guard = zakura_test::init();
+    let mut held = HeldTx::new().await;
+    held.response = futures::future::pending().boxed();
+    tokio::time::advance(super::super::TX_ADVERTISER_WAIT).await;
+    held.route();
+    assert!(held.set.held_tx_requests.is_empty());
+    assert!(held.set.ready_services.contains_key(&held.other.addr));
+}
+
+/// kogany: a held request that has waited long enough keeps waiting while no peer is ready, and
+/// goes to the first peer that is.
+#[tokio::test(start_paused = true)]
+async fn kogany_an_expired_held_tx_request_waits_for_a_ready_peer() {
+    let _init_guard = zakura_test::init();
+    let mut held = HeldTx::new().await;
+    let _others = HeldTx::fill(&mut held.set, &mut held.other, [0x61, 0x62]).await;
+    assert!(held.set.ready_services.is_empty());
+
+    tokio::time::advance(super::super::TX_ADVERTISER_WAIT).await;
+    held.route();
+    assert_eq!(held.set.held_tx_requests.len(), 1);
+    assert!(
+        futures::poll!(&mut held.response).is_pending(),
+        "the caller gets no error"
+    );
+
+    for (answered, next) in [(0x61, HeldTx::id(0x62)), (0x62, held.id)] {
+        held.other
+            .peer_inbound
+            .send(Ok(Message::NotFound(vec![HeldTx::id(answered).into()])))
+            .await
+            .expect("connection is open");
+        assert_eq!(
+            StoragePeers::next_message(&mut held.other).await,
+            Message::GetData(vec![next.into()])
+        );
+        if next != held.id {
+            held.set.ready().await.expect("the other peer is ready");
+            held.route();
+        }
+    }
+    assert_eq!(held.advertiser.written_now().await, None);
 }
