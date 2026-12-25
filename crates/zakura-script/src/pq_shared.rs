@@ -71,17 +71,12 @@ pub fn pq_share_roles(
         return None;
     }
     let inputs = transaction.inputs();
-    let mut any_empty = false;
-    for input in inputs {
-        match input {
-            transparent::Input::PrevOut { unlock_script, .. } => {
-                any_empty |= unlock_script.as_raw_bytes().is_empty();
-            }
-            transparent::Input::Coinbase { .. } => return None,
-        }
-    }
     // `Transaction::V4` is a v4 transaction of the Sapling or the Yugen version group.
-    if !any_empty || !matches!(transaction, Transaction::V4 { .. }) || spent.len() != inputs.len() {
+    if !matches!(transaction, Transaction::V4 { .. })
+        || inputs.iter().any(is_coinbase)
+        || !inputs.iter().any(has_empty_script_sig)
+        || spent.len() != inputs.len()
+    {
         return None;
     }
 
@@ -91,7 +86,6 @@ pub fn pq_share_roles(
         count: usize,
         empty: usize,
     }
-    let is_empty = |index: usize| matches!(&inputs[index], transparent::Input::PrevOut { unlock_script, .. } if unlock_script.as_raw_bytes().is_empty());
     let mut by_script: HashMap<&[u8], Inputs> = HashMap::new();
     for (index, coin) in spent.iter().enumerate() {
         let script = coin.lock_script.as_raw_bytes();
@@ -104,7 +98,7 @@ pub fn pq_share_roles(
             empty: 0,
         });
         of_script.count += 1;
-        if is_empty(index) {
+        if has_empty_script_sig(&inputs[index]) {
             of_script.empty += 1;
         }
     }
@@ -118,7 +112,7 @@ pub fn pq_share_roles(
         // A group: the lowest input signs, every other input of the script is empty.
         if of_script.empty == 0
             || of_script.empty + 1 != of_script.count
-            || is_empty(of_script.first)
+            || has_empty_script_sig(&inputs[of_script.first])
         {
             continue;
         }
@@ -130,6 +124,20 @@ pub fn pq_share_roles(
         any = true;
     }
     any.then_some(roles)
+}
+
+fn is_coinbase(input: &transparent::Input) -> bool {
+    matches!(input, transparent::Input::Coinbase { .. })
+}
+
+/// A scriptSig of length 0. `OP_0` is not empty.
+fn has_empty_script_sig(input: &transparent::Input) -> bool {
+    match input {
+        transparent::Input::PrevOut { unlock_script, .. } => {
+            unlock_script.as_raw_bytes().is_empty()
+        }
+        transparent::Input::Coinbase { .. } => false,
+    }
 }
 
 /// TX_PQPKH, `0x20 <keyHash:32> OP_n OP_CHECKPQSIG`: the only script that can be in a group,
