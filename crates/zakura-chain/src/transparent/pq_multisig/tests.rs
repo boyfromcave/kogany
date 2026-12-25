@@ -4,12 +4,34 @@
 
 //! The multisig forms against `testdata/yellowback/pq_multisig_static.json`, the file ycash6
 //! tests (checked against `PIN` first), and the edges of each rule.
+//!
+//! Replayed here: `constants` (`opcode`, `policytag`, `scheme`, `maxkeys`, `maxstandardk`,
+//! `versions`), `keys` (the key hash and the key's addresses), `policies` (the policy, its
+//! hash, script, scriptSig size and addresses), `invalid_policies`, `invalid_addresses`. The
+//! relay rows (`sigops`, `dust`, `policies.standard` and `.sigops`, `constants.hashtype`,
+//! `.maxstandardscriptsig` and `.branchids`) are replayed in `zakura-consensus`
+//! `transaction/check/pq_multisig_standard/tests.rs`.
+//!
+//! This tree has no multisig address type yet. The address rows are read with the decoder of
+//! this file, [`decode_multisig_address`] (Base58Check of `version:3 || policyHash:32`); when
+//! the type arrives it takes that function's place and [`policy_address_rows_replay`] says so
+//! by failing.
+//!
+//! Not replayed, and why:
+//!
+//! - `keys.seed`, `derivations`: key generation and derivation. No Falcon key generation is in
+//!   this tree; a node verifies only.
+//! - `creates`, `records`, `policies.record`, `policies.create_error`: the wallet's
+//!   `createpqmultisig` and its record. kogany has no wallet.
+//! - `containers`, `large_containers`, `combines`, `signs`, and of `constants` `mincontainer`,
+//!   `maxcontainer`, `maxcontainertext`, `cosignerlabel`: the signing container, a wallet
+//!   format. kogany has no home for it.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::transparent::Address;
+use crate::{parameters::NetworkKind, transparent::Address};
 
 /// `testdata/yellowback/pq_multisig_static.json`, after checking its SHA-256 against `PIN`.
 fn load_static() -> Value {
@@ -121,6 +143,140 @@ fn constants_are_the_files() {
     );
     // 667 bytes of signature and hash type, 897 of key, each cut at 520.
     assert_eq!(PQ_MULTISIG_CHUNK_SIZES, [520, 667 - 520, 520, 897 - 520]);
+    // one 3-byte address version for each network, all different
+    let versions = NETWORKS.map(|(name, _)| address_version(&vectors, name));
+    assert!(versions[0] != versions[1] && versions[1] != versions[2] && versions[0] != versions[2]);
+}
+
+// ---- keys and addresses ---------------------------------------------------------------------
+
+/// The networks of the address rows, by the file's name.
+const NETWORKS: [(&str, NetworkKind); 3] = [
+    ("main", NetworkKind::Mainnet),
+    ("test", NetworkKind::Testnet),
+    ("regtest", NetworkKind::Regtest),
+];
+
+/// `constants.versions` of `network`: the three bytes that begin a multisig address.
+fn address_version(vectors: &Value, network: &str) -> [u8; 3] {
+    hex_field(&vectors["constants"]["versions"], network)
+        .try_into()
+        .expect("a version is 3 bytes")
+}
+
+/// Why a text is no multisig address of a network.
+#[derive(Debug, Eq, PartialEq)]
+enum AddressError {
+    /// Not Base58, or the checksum is wrong.
+    Checksum,
+    /// The payload is not 35 bytes; holds its length.
+    Length(usize),
+    /// The payload does not begin with the network's version; holds what it begins with.
+    Version([u8; 3]),
+}
+
+/// The policy hash of the multisig address `text` under `version`:
+/// `Base58Check(version:3 || policyHash:32)` (multisig spec section 3). The test's decoder, until
+/// the address type is in this tree.
+fn decode_multisig_address(text: &str, version: [u8; 3]) -> Result<[u8; 32], AddressError> {
+    let payload = bs58::decode(text)
+        .with_check(None)
+        .into_vec()
+        .map_err(|_| AddressError::Checksum)?;
+    let Ok(payload) = <[u8; 35]>::try_from(&payload[..]) else {
+        return Err(AddressError::Length(payload.len()));
+    };
+    let (got, hash) = payload.split_at(3);
+    let got: [u8; 3] = got.try_into().expect("3 of 35 bytes");
+    if got != version {
+        return Err(AddressError::Version(got));
+    }
+    Ok(hash.try_into().expect("32 of 35 bytes"))
+}
+
+/// Every `keys` row: the key is a Falcon key, its hash is `SHA256(0x02 || pk)`, and each of its
+/// addresses is the plain post-quantum address of that hash on its network. The key hashes of
+/// every policy row are hashes of these keys.
+#[test]
+fn key_rows_replay() {
+    let vectors = load_static();
+    let keys = rows(&vectors, "keys");
+    assert_eq!(keys.len(), 16);
+    let mut hashes = std::collections::BTreeSet::new();
+    for row in keys {
+        let pk = hex_field(row, "pk");
+        assert_eq!(pk.len(), 897);
+        let hash: [u8; 32] = Sha256::new()
+            .chain_update([PQ_MULTISIG_SCHEME])
+            .chain_update(&pk)
+            .finalize()
+            .into();
+        assert_eq!(hash.to_vec(), hex_field(row, "hash"));
+        assert!(hashes.insert(hash), "a key twice");
+        for (name, network_kind) in NETWORKS {
+            let text = row["addresses"][name].as_str().expect("address");
+            assert_eq!(
+                text.parse::<Address>().ok(),
+                Some(Address::PayToPqKeyHash {
+                    network_kind,
+                    scheme: PQ_MULTISIG_SCHEME,
+                    key_hash: hash,
+                }),
+                "{name} {text}"
+            );
+        }
+    }
+    let mut used = 0;
+    for row in rows(&vectors, "policies") {
+        let policy = PqMultisigPolicy::parse(&hex_field(row, "policy")).expect("well formed");
+        for key_hash in &policy.key_hashes {
+            assert!(hashes.contains(key_hash), "{}", row["name"]);
+            used += 1;
+        }
+    }
+    assert!(used >= 16, "the policies do use the keys: {used}");
+}
+
+/// Every address of every `policies` row is `Base58Check(version || policyHash)` of its
+/// network, for the hash of the row's policy and of the row's script, and of no other network.
+#[test]
+fn policy_address_rows_replay() {
+    let vectors = load_static();
+    let policies = rows(&vectors, "policies");
+    assert_eq!(policies.len(), 13);
+    let mut seen = std::collections::BTreeSet::new();
+    for row in policies {
+        let hash = pq_multisig_policy_hash(&hex_field(row, "policy"));
+        let id = Script::new(&hex_field(row, "script"))
+            .pq_multisig_id()
+            .expect("a multisig output");
+        assert_eq!(id.policy_hash, hash);
+        for (name, _) in NETWORKS {
+            let text = row["addresses"][name].as_str().expect("address");
+            let version = address_version(&vectors, name);
+            assert_eq!(
+                decode_multisig_address(text, version),
+                Ok(hash),
+                "{} {name}",
+                row["name"]
+            );
+            // and written back, byte for byte
+            let payload = [&version[..], &hash[..]].concat();
+            assert_eq!(bs58::encode(payload).with_check().into_string(), text);
+            for (other, _) in NETWORKS.into_iter().filter(|(other, _)| *other != name) {
+                assert_eq!(
+                    decode_multisig_address(text, address_version(&vectors, other)),
+                    Err(AddressError::Version(version)),
+                    "{text} on {other}"
+                );
+            }
+            // The address type is not in this tree: when it is, it replaces
+            // `decode_multisig_address` in this file and this line goes.
+            assert!(text.parse::<Address>().is_err(), "{text}");
+            assert!(seen.insert(text.to_owned()), "an address twice");
+        }
+    }
+    assert_eq!(seen.len(), 39);
 }
 
 /// Every `policies` row: the policy parses to the row's k and its hashes in ascending order,
@@ -413,19 +569,56 @@ fn sizes_are_the_specifications() {
     assert_eq!(pq_multisig_spend_pushes(255), 1_021);
 }
 
-/// Every `invalid_addresses` row is no transparent address. (The valid `sqk`/`tqk`/`rqk`
-/// addresses are not decoded here yet either: the address type is not in this tree.)
+/// Every `invalid_addresses` row is refused on its network, and for the row's reason: a wrong
+/// checksum, a payload one byte short or long, a version of no network, the version of another
+/// network (there the text is one of the file's valid addresses), or another address form.
 #[test]
 fn invalid_address_rows_are_refused() {
     let vectors = load_static();
     let invalid = rows(&vectors, "invalid_addresses");
     assert_eq!(invalid.len(), 18);
+    let versions = NETWORKS.map(|(name, _)| address_version(&vectors, name));
+    let valid: std::collections::BTreeSet<&str> = rows(&vectors, "policies")
+        .iter()
+        .chain(rows(&vectors, "creates"))
+        .flat_map(|row| match &row["addresses"] {
+            Value::Object(addresses) => addresses.values().filter_map(Value::as_str).collect(),
+            _ => row["address"].as_str().into_iter().collect::<Vec<_>>(),
+        })
+        .collect();
+    let mut reasons = std::collections::BTreeMap::<&str, u32>::new();
     for row in invalid {
         let text = row["address"].as_str().expect("address");
-        if row["reason"] == "other-network" {
-            // A valid address of another network: decided by the caller's network, not here.
-            continue;
+        let reason = row["reason"].as_str().expect("reason");
+        let network = row["network"].as_str().expect("network");
+        let got = decode_multisig_address(text, address_version(&vectors, network));
+        match reason {
+            "bad-checksum" => assert_eq!(got, Err(AddressError::Checksum), "{text}"),
+            "truncated" => assert_eq!(got, Err(AddressError::Length(34)), "{text}"),
+            "extended" => assert_eq!(got, Err(AddressError::Length(36)), "{text}"),
+            "unknown-version" | "yed-form" => {
+                let Err(AddressError::Version(version)) = got else {
+                    panic!("{reason} {text}: {got:?}");
+                };
+                assert!(!versions.contains(&version), "{reason} {text}");
+            }
+            "other-network" => {
+                let Err(AddressError::Version(version)) = got else {
+                    panic!("{reason} {text}: {got:?}");
+                };
+                assert!(versions.contains(&version), "{text}");
+                assert!(decode_multisig_address(text, version).is_ok());
+                assert!(valid.contains(text), "{text} is valid on its own network");
+            }
+            other => panic!("reason {other}"),
         }
-        assert!(text.parse::<Address>().is_err(), "{} {text}", row["reason"]);
+        *reasons.entry(reason).or_default() += 1;
+        if reason != "other-network" {
+            // No address of any kind. (A valid address of another network is decided by the
+            // caller's network, not by the parser.)
+            assert!(text.parse::<Address>().is_err(), "{reason} {text}");
+        }
     }
+    assert_eq!(reasons.len(), 6);
+    assert!(reasons.values().all(|rows| *rows == 3), "{reasons:?}");
 }
