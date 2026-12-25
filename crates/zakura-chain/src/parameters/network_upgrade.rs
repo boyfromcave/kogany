@@ -694,6 +694,107 @@ impl Network {
             .is_some_and(|no_deposit| height >= no_deposit)
     }
 
+    /// kogany: the height from which `OP_CHECKPQSIG` admits scheme 0x03 (Bonsai), given PQREADY
+    /// is active (ycash6 `Consensus::Params::pqBonsaiHeight`), `None` when it never does. Not a
+    /// network upgrade, and not recorded in the state. Only Regtest configures one.
+    pub fn pq_bonsai_height(&self) -> Option<block::Height> {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_BONSAI,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.pq_bonsai_height(),
+        }
+    }
+
+    /// kogany: the first-use height of the post-quantum features (ycash6 `nPQFeaturesUseHeight`),
+    /// `None` for ycashd's 0: each feature is used from its own height, with no peer minimum.
+    /// **Policy, never part of a block's verdict.** Only Regtest configures one.
+    pub fn pq_features_use_height(&self) -> Option<block::Height> {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_FEATURES_USE_HEIGHT,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => None,
+            Network::Testnet(params) => params.pq_features_use_height(),
+        }
+    }
+
+    /// kogany: the peer protocol version of the post-quantum features (ycash6
+    /// `nPQFeaturesProtocolVersion`), 0 for none: advertised at once, asked of peers from the
+    /// tip below the first-use height. Only Regtest configures one.
+    pub fn pq_features_protocol_version(&self) -> u32 {
+        match self {
+            #[cfg(feature = "ycash")]
+            Network::Mainnet => super::ycash::mainnet::PQ_FEATURES_PROTOCOL_VERSION,
+            #[cfg(not(feature = "ycash"))]
+            Network::Mainnet => 0,
+            Network::Testnet(params) => params.pq_features_protocol_version(),
+        }
+    }
+
+    /// kogany, consensus: whether `OP_CHECKPQSIG` admits scheme 0x03 (Bonsai) at `height`
+    /// (ycash6 `IsPQBonsaiActive`): PQREADY is active and `height` is at or above
+    /// [`Network::pq_bonsai_height`]. The one test for Bonsai activation.
+    pub fn is_pq_bonsai_active(&self, height: block::Height) -> bool {
+        self.is_pqready_active(height) && self.pq_bonsai_height().is_some_and(|from| height >= from)
+    }
+
+    /// kogany: the first height at which the network's consensus parameters admit `feature`,
+    /// built or not (ycash6 `PQFeatureHeight`): PQREADY's for shared signatures, the later of
+    /// PQREADY's and Falcon's for multisig, of PQREADY's and Bonsai's for Bonsai. `None` where the
+    /// network has no such height.
+    pub fn pq_feature_height(&self, feature: PqFeature) -> Option<block::Height> {
+        let pqready = self.pqready_activation_height()?;
+        let own = match feature {
+            PqFeature::Shared => pqready,
+            PqFeature::Multisig => self.pq_falcon_height()?,
+            PqFeature::Bonsai => self.pq_bonsai_height()?,
+        };
+        Some(pqready.max(own))
+    }
+
+    /// kogany, consensus: `feature` is built and its height is reached at `height` (ycash6
+    /// `IsPQFeatureActive`). Block verdicts ask this, never [`Network::is_pq_feature_usable`].
+    pub fn is_pq_feature_active(&self, feature: PqFeature, height: block::Height) -> bool {
+        self.is_pq_feature_active_if(feature, height, PqFeature::is_built)
+    }
+
+    /// [`Network::is_pq_feature_active`] with `built` in place of [`PqFeature::is_built`], for
+    /// tests.
+    pub fn is_pq_feature_active_if(
+        &self,
+        feature: PqFeature,
+        height: block::Height,
+        built: fn(PqFeature) -> bool,
+    ) -> bool {
+        built(feature)
+            && self
+                .pq_feature_height(feature)
+                .is_some_and(|from| height >= from)
+    }
+
+    /// kogany, **policy, never consensus**: relay, block templates and wallets may use `feature` in
+    /// a block at `next_height` (ycash6 `IsPQFeatureUsable`): it is active there and `next_height`
+    /// is not below [`Network::pq_features_use_height`].
+    pub fn is_pq_feature_usable(&self, feature: PqFeature, next_height: block::Height) -> bool {
+        self.is_pq_feature_usable_if(feature, next_height, PqFeature::is_built)
+    }
+
+    /// [`Network::is_pq_feature_usable`] with `built` in place of [`PqFeature::is_built`], for
+    /// tests.
+    pub fn is_pq_feature_usable_if(
+        &self,
+        feature: PqFeature,
+        next_height: block::Height,
+        built: fn(PqFeature) -> bool,
+    ) -> bool {
+        self.is_pq_feature_active_if(feature, next_height, built)
+            && self
+                .pq_features_use_height()
+                .is_none_or(|from| next_height >= from)
+    }
+
     /// kogany: the PQ coinbase step in force at `height`: 0 before the step 1 height (or with
     /// none), 1 from the step 1 height (the grace period), 2 from the step 2 height.
     ///
@@ -734,6 +835,32 @@ impl Network {
     pub fn is_vault_active(&self, height: block::Height) -> bool {
         self.vault_activation_height()
             .is_some_and(|activation| height >= activation)
+    }
+}
+
+/// kogany: the post-quantum features of beta7 (ycash6 `PQFeature`; its doc/pqready.md, "The
+/// post-quantum features of 6.25.0-beta7").
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum PqFeature {
+    /// One signature for all inputs of one post-quantum address.
+    Shared,
+    /// `OP_CHECKPQMULTISIG`: k of n Falcon keys.
+    Multisig,
+    /// `OP_CHECKPQSIG` scheme 0x03.
+    Bonsai,
+}
+
+impl PqFeature {
+    /// Every feature, in ycashd's order.
+    pub const ALL: [Self; 3] = [Self::Shared, Self::Multisig, Self::Bonsai];
+
+    /// Whether this build implements the feature (ycash6 `IsPQFeatureBuilt`): the one switch.
+    pub fn is_built(self) -> bool {
+        match self {
+            Self::Shared => false,
+            Self::Multisig => false,
+            Self::Bonsai => false,
+        }
     }
 }
 

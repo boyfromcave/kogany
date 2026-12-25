@@ -1579,6 +1579,11 @@ impl From<Arc<testnet::Parameters>> for DTestnetParameters {
                     // configured Testnet refuses the key, as ycashd refuses
                     // `-saplingnodepositheight` off regtest).
                     heights.sapling_no_deposit = params.sapling_no_deposit_height().map(|h| h.0);
+                    // kogany: and the parameters of the post-quantum features, likewise.
+                    heights.pq_bonsai = params.pq_bonsai_height().map(|h| h.0);
+                    heights.pq_features_use = params.pq_features_use_height().map(|h| h.0);
+                    heights.pq_features_protocol_version =
+                        Some(params.pq_features_protocol_version()).filter(|&version| version != 0);
                 }
                 heights
             }),
@@ -2100,6 +2105,25 @@ where
         return Err(de::Error::custom(
             "sapling_no_deposit_height may only be used on regtest",
         ));
+    }
+
+    // kogany: ycashd refuses `-pqbonsaiheight`, `-pqfeaturesuseheight` and
+    // `-pqfeaturesprotocolversion` off regtest, in this order.
+    if let Some(heights) = &activation_heights {
+        for (key, value) in [
+            ("pq_bonsai_height", heights.pq_bonsai),
+            ("pq_features_use_height", heights.pq_features_use),
+            (
+                "pq_features_protocol_version",
+                heights.pq_features_protocol_version,
+            ),
+        ] {
+            if value.is_some() {
+                return Err(de::Error::custom(format!(
+                    "{key} may only be used on regtest"
+                )));
+            }
+        }
     }
 
     let mut params_builder = testnet::Parameters::build();

@@ -292,7 +292,7 @@ async fn rpc_getinfo() {
 }
 
 /// kogany: `protocolversion` is the version of the node's `version` message (ycashd
-/// `AdvertisedProtocolVersion`): 270300 on the default (`fast`) Testnet, 270200 elsewhere; and
+/// `AdvertisedProtocolVersion`): 270400 on the default (`fast`) Testnet, 270200 elsewhere; and
 /// `getstandardfee` is ycashd's marginal fee.
 #[cfg(feature = "ycash")]
 #[tokio::test(flavor = "multi_thread")]
@@ -301,7 +301,7 @@ async fn ycash_protocol_version_and_standard_fee() {
 
     for (network, version) in [
         (Mainnet, 270_200),
-        (Network::new_default_testnet(), 270_300),
+        (Network::new_default_testnet(), 270_400),
         (Network::new_regtest(Default::default()), 270_200),
     ] {
         let mempool: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
@@ -7741,6 +7741,157 @@ fn sapling_no_deposit_info_matches_ycashd() {
             serde_json::to_value(info).expect("serializes"),
             serde_json::json!({"height": 50, "nextblock": next_block}),
             "tip {tip}"
+        );
+    }
+}
+
+/// kogany: `getblockchaininfo.pqfeatures` is ycashd's, text for text (ycash6
+/// `src/test/pq_features_tests.cpp`, `pq_features_json`).
+#[cfg(feature = "ycash")]
+#[test]
+fn pq_features_info_matches_ycashd() {
+    use zakura_chain::{
+        block::Height,
+        parameters::{
+            testnet::{ConfiguredActivationHeights, RegtestParameters},
+            Network, PqFeature,
+        },
+    };
+
+    use crate::methods::PqFeaturesInfo;
+
+    let _init_guard = zakura_test::init();
+    let json = |network: &Network, tip, built| {
+        PqFeaturesInfo::of(network, Height(tip), built)
+            .map(|info| serde_json::to_string(&info).expect("serializes"))
+    };
+    let network = |bonsai: Option<u32>, first_use: Option<u32>| {
+        Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            canopy: Some(1),
+            pqready: Some(104),
+            pq_falcon: Some(0),
+            pq_bonsai: bonsai,
+            pq_features_use: first_use,
+            pq_features_protocol_version: Some(270_400),
+            ..Default::default()
+        }))
+    };
+    let all: fn(PqFeature) -> bool = |_| true;
+    let none: fn(PqFeature) -> bool = |_| false;
+
+    // Absent on a network without PQREADY.
+    for without in [Network::Mainnet, Network::new_ycash_testnet_slow()] {
+        assert_eq!(json(&without, 4_000_000, all), None);
+    }
+    // With no feature built: the peer minimum alone.
+    let scheduled = network(Some(104), Some(400));
+    assert_eq!(
+        json(&scheduled, 398, none).as_deref(),
+        Some(r#"{"peerminimum":270400}"#)
+    );
+    // The frozen shapes, at the last tip before first use and at the next.
+    let before = concat!(
+        r#"{"peerminimum":270400,"#,
+        r#""sharedsignatures":{"height":104,"useheight":400,"nextblock":false},"#,
+        r#""multisig":{"height":104,"useheight":400,"nextblock":false,"maxk":5,"maxn":16},"#,
+        r#""bonsai":{"height":104,"useheight":400,"nextblock":false}}"#
+    );
+    assert_eq!(json(&scheduled, 398, all).as_deref(), Some(before));
+    assert_eq!(
+        json(&scheduled, 399, all),
+        Some(before.replace("false", "true"))
+    );
+    // No Bonsai: not built, or no height on the network.
+    let without_bonsai = Some(before.replace(
+        r#","bonsai":{"height":104,"useheight":400,"nextblock":false}"#,
+        "",
+    ));
+    assert_eq!(
+        json(&scheduled, 398, |feature| feature != PqFeature::Bonsai),
+        without_bonsai
+    );
+    assert_eq!(json(&network(None, Some(400)), 398, all), without_bonsai);
+    // No first-use height: each feature from its own height, and no peer minimum though the
+    // version is set.
+    assert_eq!(
+        json(&network(Some(204), None), 103, all).as_deref(),
+        Some(concat!(
+            r#"{"peerminimum":0,"#,
+            r#""sharedsignatures":{"height":104,"useheight":104,"nextblock":true},"#,
+            r#""multisig":{"height":104,"useheight":104,"nextblock":true,"maxk":5,"maxn":16},"#,
+            r#""bonsai":{"height":204,"useheight":204,"nextblock":false}}"#
+        ))
+    );
+    // A feature whose own height is above the first-use height starts at its own.
+    let late = network(Some(500), Some(400));
+    assert!(json(&late, 0, all)
+        .expect("PQREADY has a height")
+        .contains(r#""bonsai":{"height":500,"useheight":500,"#));
+    // `nextblock` is `is_pq_feature_usable` at the next block.
+    for tip in [102, 103, 398, 399, 498, 499, 500] {
+        let info = PqFeaturesInfo::of(&late, Height(tip), all).expect("PQREADY has a height");
+        let info = serde_json::to_value(info).expect("serializes");
+        for (feature, name) in
+            PqFeature::ALL
+                .into_iter()
+                .zip(["sharedsignatures", "multisig", "bonsai"])
+        {
+            assert_eq!(
+                info[name]["nextblock"],
+                late.is_pq_feature_usable_if(feature, Height(tip + 1), all),
+                "{name} at tip {tip}"
+            );
+        }
+    }
+}
+
+/// kogany: `getblockchaininfo` passes the tip to `pqfeatures`: `nextblock` turns true at the tip
+/// below the first-use height, not before.
+#[cfg(feature = "ycash")]
+#[tokio::test(flavor = "multi_thread")]
+async fn getblockchaininfo_pqfeatures_follow_the_tip() {
+    use zakura_chain::parameters::testnet::{ConfiguredActivationHeights, RegtestParameters};
+
+    let _init_guard = zakura_test::init();
+    crate::methods::PQ_FEATURE_BUILT.set(|_| true);
+
+    let blocks: Vec<Arc<Block>> = zakura_test::vectors::CONTINUOUS_MAINNET_BLOCKS
+        .values()
+        .map(|block_bytes| block_bytes.zcash_deserialize_into().unwrap())
+        .collect();
+    let tip_height = u32::try_from(blocks.len()).expect("a few blocks") - 1;
+    let mempool: MockService<_, _, _, BoxError> = MockService::build().for_unit_tests();
+    let (state, read_state, tip, _) = zakura_state::populated_state(blocks, &Mainnet).await;
+
+    for (first_use, next_block) in [(tip_height + 1, true), (tip_height + 2, false)] {
+        // The RPC's network, not the state's, has the heights.
+        let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+            canopy: Some(1),
+            pqready: Some(1),
+            pq_features_use: Some(first_use),
+            pq_features_protocol_version: Some(270_400),
+            ..Default::default()
+        }));
+        let (_tx, rx) = tokio::sync::watch::channel(None);
+        let (rpc, _rpc_tx_queue) = mock_rpc(
+            network,
+            Buffer::new(mempool.clone(), 1),
+            Buffer::new(state.clone(), 1),
+            Buffer::new(read_state.clone(), 1),
+            tip.clone(),
+            rx,
+        );
+        let info = rpc.get_blockchain_info().await.expect("answers");
+        let info = serde_json::to_value(info).expect("serializes");
+        assert_eq!(info["blocks"], tip_height);
+        assert_eq!(
+            info["pqfeatures"],
+            serde_json::json!({
+                "peerminimum": 270_400,
+                "sharedsignatures":
+                    {"height": 1, "useheight": first_use, "nextblock": next_block},
+            }),
+            "first use {first_use}"
         );
     }
 }

@@ -45,33 +45,46 @@ pub const MIN_PEER_PROTO_VERSION: Version = Version(270_013);
 /// holds them.
 pub const CURRENT_PROTOCOL_VERSION: u32 = 270_200;
 
-/// The protocol version a node of this release advertises on the default (`fast`) Ycash
-/// testnet, and the minimum it asks of a peer from that network's PQ coinbase step 1 height on
-/// (pqready plan PQ-D26, RC-3; [`profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`], ycash6
-/// `PQ_COINBASE_PROTOCOL_VERSION`). Every other network keeps [`CURRENT_PROTOCOL_VERSION`] and
-/// no such minimum, so Mainnet, the shadow-fork testnets and Regtest behave exactly as before.
+/// The minimum a node asks of a peer on the default (`fast`) Ycash testnet from that network's PQ
+/// coinbase step 1 height on (pqready plan PQ-D26, RC-3;
+/// [`profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`], ycash6 `PQ_COINBASE_PROTOCOL_VERSION`).
+/// Every other network keeps [`CURRENT_PROTOCOL_VERSION`] and no such minimum, so Mainnet, the
+/// shadow-fork testnets and Regtest behave exactly as before.
 pub const PQ_COINBASE_PROTOCOL_VERSION: u32 = profile::testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST;
 
-/// Returns the protocol version kogany advertises on `network`: the PQ coinbase peer minimum
-/// where the network has one ([`profile::pq_coinbase_peer_min_version`], the default `fast`
-/// testnet), [`CURRENT_PROTOCOL_VERSION`] everywhere else.
+/// The protocol version of the post-quantum features of beta7 on the default (`fast`) testnet
+/// ([`profile::testnet::PQ_FEATURES_PROTOCOL_VERSION_FAST`], ycash6
+/// `PQ_FEATURES_PROTOCOL_VERSION`).
+/// Regtest can configure one (`activation_heights.pq_features_protocol_version`).
+pub const PQ_FEATURES_PROTOCOL_VERSION: u32 = profile::testnet::PQ_FEATURES_PROTOCOL_VERSION_FAST;
+
+/// Returns the protocol version kogany advertises on `network`: the largest of
+/// [`CURRENT_PROTOCOL_VERSION`] and the network's [`profile::peer_minimums`], in force yet or not
+/// (ycash6 `src/net.cpp`, `AdvertisedProtocolVersion`).
 pub fn advertised_version(network: &Network) -> Version {
-    Version(match profile::pq_coinbase_peer_min_version(network) {
-        Some((version, _)) => version.max(CURRENT_PROTOCOL_VERSION),
-        None => CURRENT_PROTOCOL_VERSION,
-    })
+    Version(
+        profile::peer_minimums(network)
+            .map(|minimum| minimum.version)
+            .fold(CURRENT_PROTOCOL_VERSION, u32::max),
+    )
 }
 
-/// Returns the minimum peer version the PQ coinbase rule asks at `height` on `network`, if any:
-/// [`PQ_COINBASE_PROTOCOL_VERSION`] on the default (`fast`) testnet at or above its step 1
-/// height, `None` on every other network and below the height. ycashd applies it on top of the
-/// current epoch's version (`ycash6 src/main.cpp`, `MinPeerProtoVersionAt`).
-pub fn pq_coinbase_min_version(
-    network: &Network,
-    height: zakura_chain::block::Height,
+/// Returns the largest of the network's [`profile::peer_minimums`] in force while the tip is at
+/// `tip`, if any. ycashd applies it on top of the current epoch's version
+/// (`ycash6 src/main.cpp`, `MinPeerProtoVersionAt`).
+pub fn pq_min_version_at(network: &Network, tip: zakura_chain::block::Height) -> Option<Version> {
+    largest_in_force(profile::peer_minimums(network), tip)
+}
+
+/// The largest version of `minimums` in force while the tip is at `tip`.
+fn largest_in_force(
+    minimums: impl Iterator<Item = profile::PeerMinimum>,
+    tip: zakura_chain::block::Height,
 ) -> Option<Version> {
-    let (version, from) = profile::pq_coinbase_peer_min_version(network)?;
-    (height >= from).then_some(Version(version))
+    minimums
+        .filter(|minimum| minimum.from_tip.is_some_and(|from| tip >= from))
+        .map(|minimum| Version(minimum.version))
+        .max()
 }
 
 /// The version ycashd gives an upgrade it never schedules (`UPGRADE_ZFUTURE.nProtocolVersion`,

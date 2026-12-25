@@ -14,7 +14,8 @@
 //! `vault_branch_id`; testnet-yb-slow has its own), `pq_coinbase_step1_height` and
 //! `pq_coinbase_step2_height` (the PQ coinbase rule's two heights, ycash6 `nPQCoinbaseHeight` and
 //! `nPQCoinbaseOnlyHeight`), `sapling_no_deposit_height` (the Sapling no-deposit height W,
-//! ycash6 `nSaplingNoDepositHeight`) and `ydf_mandate_end_height`
+//! ycash6 `nSaplingNoDepositHeight`), `pq_bonsai_height`, `pq_features_use_height` (0: none) and
+//! `pq_features_protocol_version` (the post-quantum features of beta7) and `ydf_mandate_end_height`
 //! (`nYdfMandateEndHeight`, the first height without a mandatory development-fund output; the
 //! fast profile's is the release-candidate cut gate of beta3 item 5). The protocol version, Falcon
 //! height, set maturity, the other branch ids, shadow split and YED columns are other chunks'
@@ -77,6 +78,20 @@ fn main() {
         fields.insert(
             "sapling_no_deposit_height".to_owned(),
             height(network.sapling_no_deposit_height()),
+        );
+        // The post-quantum features (ycash6 `pqBonsaiHeight`, `nPQFeaturesUseHeight`,
+        // `nPQFeaturesProtocolVersion`).
+        fields.insert(
+            "pq_bonsai_height".to_owned(),
+            height(network.pq_bonsai_height()),
+        );
+        fields.insert(
+            "pq_features_use_height".to_owned(),
+            json!(network.pq_features_use_height().map_or(0, |h| h.0)),
+        );
+        fields.insert(
+            "pq_features_protocol_version".to_owned(),
+            json!(network.pq_features_protocol_version()),
         );
         fields.insert(
             "ydf_mandate_end_height".to_owned(),

@@ -405,7 +405,6 @@ behaviours follow ycashd's there, each against Zakura's own:
     sends a block holding one is scored 100, as by ycashd.
   - _The calls._ `getblockchaininfo` carries `"saplingNoDeposit": {"height": n,
     "nextblock": bool}` on a network that has the height, and nothing on any other.
-    `rpcversion` stays 14.
   - _The old name._ No old name is kept. A configuration with the old key is refused as an unknown
     field: rename the key. The state is unchanged: v1.9.0-ycash.beta6 reads and writes the same
     heights record.
@@ -415,6 +414,24 @@ behaviours follow ycashd's there, each against Zakura's own:
     chain reaches this node's W, the node does not start and names the state cache to delete.
   - _Checkpoints._ A checkpoint-verified block is not examined; no checkpoint may be added at or
     above W unless ycashd adds the same one.
+- **The post-quantum features of beta7** (shared signatures, Falcon multisig, Bonsai; ycashd
+  `doc/pqready.md`, "The post-quantum features of 6.25.0-beta7"). This release holds their common
+  parameters; no feature is built, so none is active on any network.
+  - _Heights._ Shared signatures start at the PQREADY height, multisig at the later of PQREADY's
+    and Falcon's, Bonsai at the later of PQREADY's and its own (no public network has one yet).
+  - _First use._ One height for all three, H: relay, templates and wallets use a feature from H,
+    blocks may hold it from its own height. Policy, never part of a block's verdict. No public
+    network has one yet; the release that ships the features sets it for the fast testnet
+    (`qa/kogany_vault_params.py release`, R12).
+  - _Peers._ The fast testnet advertises protocol version 270400 (`protocolversion`; 270200
+    elsewhere) and will ask it of peers from tip H - 1. Older peers are then disconnected and
+    refused, and can connect again after a reorganisation below that tip.
+  - _Regtest keys,_ in `activation_heights`: `pq_bonsai_height`, `pq_features_use_height` and
+    `pq_features_protocol_version` (ycashd's `-pqbonsaiheight`, `-pqfeaturesuseheight`,
+    `-pqfeaturesprotocolversion`). The node does not start, with ycashd's texts, with one of the
+    two heights below the PQREADY height or without one, nor with a key on another network.
+  - _The calls._ `getblockchaininfo.pqfeatures` is ycashd's: absent on a network with no PQREADY
+    height, else `{"peerminimum": n}` and an entry per built feature. `rpcversion` is 15.
 - **The YED payout key.** A transparent P2PKH `mining.miner_address` is also the Yellowback payout
   key the coinbase tag names, as ycashd takes `-mineraddress` when no `-yellowbackpayoutaddress`
   is set. `mining.yellowback_payout_address` (ycashd `-yellowbackpayoutaddress`) names the key

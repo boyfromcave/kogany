@@ -773,6 +773,30 @@ pub(crate) fn check_sapling_no_deposit_schedule(
     Ok(())
 }
 
+/// kogany: the schedule refusals of the post-quantum features of beta7 (shared signatures, Falcon
+/// multisig, Bonsai), on a network's final parameters, as ycashd's `InitError`s in its order
+/// (`ycash6 src/main.cpp` `PQFeatureParamsError`): the Bonsai height, then the first-use height,
+/// needs PQREADY active at or below it.
+///
+/// ycashd's third refusal, a peer minimum above the version the node advertises, cannot arise from
+/// a configuration on either line; here `Version::min_remote_for_height` (`zakura-network`)
+/// asserts it. A Zcash build has none of these heights and nothing is asked.
+pub(crate) fn check_pq_features_schedule_of(
+    network: &Network,
+) -> Result<(), ParametersBuilderError> {
+    let has_pqready = |from: Height| network.is_pqready_active(from);
+    if network.pq_bonsai_height().is_some_and(|h| !has_pqready(h)) {
+        return Err(ParametersBuilderError::PqBonsaiWithoutPqReady);
+    }
+    if network
+        .pq_features_use_height()
+        .is_some_and(|h| !has_pqready(h))
+    {
+        return Err(ParametersBuilderError::PqFeaturesUseWithoutPqReady);
+    }
+    Ok(())
+}
+
 /// kogany (Yugen M5 Y2): Yugen's anchor grid (yugen-spec 0.5.1 section 2, ycash6
 /// `yugen::ANCHOR_GRID`); the activation height must lie on it.
 const YUGEN_ANCHOR_GRID: u32 = 16;
@@ -889,6 +913,36 @@ pub struct ConfiguredActivationHeights {
         skip_serializing_if = "Option::is_none"
     )]
     pub sapling_no_deposit: Option<u32>,
+    /// kogany: the Bonsai height (ycash6 `Consensus::Params::pqBonsaiHeight`,
+    /// `-pqbonsaiheight`), from which `OP_CHECKPQSIG` admits scheme 0x03. Not a network upgrade.
+    /// Refused below the PQREADY height or without one. `None` is never. Regtest only; only a
+    /// `ycash` build accepts one.
+    #[serde(
+        rename = "pq_bonsai_height",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pq_bonsai: Option<u32>,
+    /// kogany: the first-use height of shared post-quantum signatures, Falcon multisig and Bonsai
+    /// (ycash6 `nPQFeaturesUseHeight`, `-pqfeaturesuseheight`). Policy, never part of a block's
+    /// verdict. Refused below the PQREADY height or without one. `None` and 0: none, and no peer
+    /// minimum. Regtest only; only a `ycash` build accepts one.
+    #[serde(
+        rename = "pq_features_use_height",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pq_features_use: Option<u32>,
+    /// kogany: the peer protocol version of those features (ycash6 `nPQFeaturesProtocolVersion`,
+    /// `-pqfeaturesprotocolversion`): advertised at once if above the node's own, and asked of
+    /// peers from the tip below the first-use height. `None` and 0: none. Regtest only; only a
+    /// `ycash` build accepts one.
+    #[serde(
+        rename = "pq_features_protocol_version",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pq_features_protocol_version: Option<u32>,
     /// Activation height for `NU5` network upgrade.
     #[serde(rename = "NU5")]
     pub nu5: Option<u32>,
@@ -933,6 +987,9 @@ impl ConfiguredActivationHeights {
             pq_coinbase_step1,
             pq_coinbase_step2,
             sapling_no_deposit,
+            pq_bonsai,
+            pq_features_use,
+            pq_features_protocol_version,
             nu5,
             nu6,
             nu6_1,
@@ -1074,6 +1131,9 @@ impl ConfiguredActivationHeights {
             pq_coinbase_step1,
             pq_coinbase_step2,
             sapling_no_deposit,
+            pq_bonsai,
+            pq_features_use,
+            pq_features_protocol_version,
             nu5,
             nu6,
             nu6_1,
@@ -1131,6 +1191,11 @@ impl ConfiguredActivationHeights {
             pq_coinbase_step1: self.pq_coinbase_step1.or(base.pq_coinbase_step1),
             pq_coinbase_step2: self.pq_coinbase_step2.or(base.pq_coinbase_step2),
             sapling_no_deposit: self.sapling_no_deposit.or(base.sapling_no_deposit),
+            pq_bonsai: self.pq_bonsai.or(base.pq_bonsai),
+            pq_features_use: self.pq_features_use.or(base.pq_features_use),
+            pq_features_protocol_version: self
+                .pq_features_protocol_version
+                .or(base.pq_features_protocol_version),
             nu5: self.nu5.or(base.nu5),
             nu6: self.nu6.or(base.nu6),
             nu6_1: self.nu6_1.or(base.nu6_1),
@@ -1263,6 +1328,12 @@ pub struct ParametersBuilder {
     /// kogany: the Sapling no-deposit height, see
     /// [`Parameters::sapling_no_deposit_height`].
     sapling_no_deposit_height: Option<Height>,
+    /// kogany: the Bonsai height, see [`Parameters::pq_bonsai_height`].
+    pq_bonsai_height: Option<Height>,
+    /// kogany: the first-use height, see [`Parameters::pq_features_use_height`].
+    pq_features_use_height: Option<Height>,
+    /// kogany: the peer version, see [`Parameters::pq_features_protocol_version`].
+    pq_features_protocol_version: u32,
     /// kogany: the Yugen pool cap schedule, see [`Parameters::yugen_pool_cap_schedule`].
     yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
 }
@@ -1345,6 +1416,10 @@ impl Default for ParametersBuilder {
             // kogany: nor a Sapling no-deposit height (the default testnet adds its own in
             // `Parameters::default()`, as the step heights).
             sapling_no_deposit_height: None,
+            // kogany: nor a parameter of the post-quantum features of beta7, likewise.
+            pq_bonsai_height: None,
+            pq_features_use_height: None,
+            pq_features_protocol_version: 0,
             // ycash6 `vYugenPoolCap`: 1,000,000 YEC from the activation on every network.
             yugen_pool_cap: crate::parameters::yugen_pool_cap::DEFAULT_SCHEDULE.to_vec(),
         }
@@ -1433,6 +1508,9 @@ impl ParametersBuilder {
             pq_coinbase_step1,
             pq_coinbase_step2,
             sapling_no_deposit,
+            pq_bonsai,
+            pq_features_use,
+            pq_features_protocol_version,
             nu5,
             nu6,
             nu6_1,
@@ -1470,6 +1548,15 @@ impl ParametersBuilder {
         // kogany: and the Sapling no-deposit height (PQ-D8).
         #[cfg(not(feature = "ycash"))]
         if sapling_no_deposit.is_some() {
+            return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
+        }
+
+        // kogany: and the parameters of the post-quantum features of beta7.
+        #[cfg(not(feature = "ycash"))]
+        if pq_bonsai.is_some()
+            || pq_features_use.is_some()
+            || pq_features_protocol_version.is_some()
+        {
             return Err(ParametersBuilderError::YcashUpgradeNeedsYcashBuild);
         }
 
@@ -1593,6 +1680,16 @@ impl ParametersBuilder {
         self.pq_coinbase_step1_height = pq_coinbase_step1.map(Height);
         self.pq_coinbase_step2_height = pq_coinbase_step2.map(Height);
         self.sapling_no_deposit_height = sapling_no_deposit.map(Height);
+        // kogany: and the parameters of the post-quantum features. ycashd reads them as int32.
+        let in_range = |value: u32| {
+            Height::try_from(value).map_err(|_| ParametersBuilderError::PqFeaturesOutOfRange)
+        };
+        self.pq_bonsai_height = pq_bonsai.map(in_range).transpose()?;
+        self.pq_features_use_height = pq_features_use
+            .map(in_range)
+            .transpose()?
+            .filter(|&height| height != Height(0));
+        self.pq_features_protocol_version = in_range(pq_features_protocol_version.unwrap_or(0))?.0;
 
         Ok(self)
     }
@@ -1888,6 +1985,9 @@ impl ParametersBuilder {
             pq_coinbase_step1_height,
             pq_coinbase_step2_height,
             sapling_no_deposit_height,
+            pq_bonsai_height,
+            pq_features_use_height,
+            pq_features_protocol_version,
             yugen_pool_cap,
         } = self;
         let mut parameters = Parameters {
@@ -1915,6 +2015,9 @@ impl ParametersBuilder {
             pq_coinbase_step1_height,
             pq_coinbase_step2_height,
             sapling_no_deposit_height,
+            pq_bonsai_height,
+            pq_features_use_height,
+            pq_features_protocol_version,
             yugen_pool_cap,
         };
 
@@ -1967,6 +2070,8 @@ impl ParametersBuilder {
         check_pq_coinbase_schedule_of(&network)?;
         // kogany: then the Sapling no-deposit height's (ycashd's order).
         check_sapling_no_deposit_schedule_of(&network)?;
+        // kogany: then the post-quantum features'.
+        check_pq_features_schedule_of(&network)?;
         check_lockbox_disbursements(&self.lockbox_disbursements)?;
         check_derived_nsm_seed_schedule(&network)?;
 
@@ -2012,6 +2117,11 @@ impl ParametersBuilder {
             pq_coinbase_step1_height: _,
             pq_coinbase_step2_height: _,
             sapling_no_deposit_height: _,
+            // kogany: a configured Testnet has none of these; the step heights compared below
+            // already tell it from the default one.
+            pq_bonsai_height: _,
+            pq_features_use_height: _,
+            pq_features_protocol_version: _,
             // Only Regtest can replace the schedule, and Regtest is never the default Testnet.
             yugen_pool_cap: _,
         } = Self::default();
@@ -2160,6 +2270,13 @@ pub struct Parameters {
     /// kogany: the Sapling no-deposit height (PQREADY plan PQ-D8, PQ-D13), `None` when the
     /// rule never applies.
     sapling_no_deposit_height: Option<Height>,
+    /// kogany: the Bonsai height (ycash6 `pqBonsaiHeight`), `None` when never.
+    pq_bonsai_height: Option<Height>,
+    /// kogany: the first-use height of the post-quantum features (ycash6
+    /// `nPQFeaturesUseHeight`), `None` for ycashd's 0. Policy.
+    pq_features_use_height: Option<Height>,
+    /// kogany: their peer protocol version (ycash6 `nPQFeaturesProtocolVersion`), 0: none.
+    pq_features_protocol_version: u32,
     /// kogany: the Yugen pool cap schedule (ycash6 `Consensus::Params::vYugenPoolCap`), well
     /// formed by construction.
     yugen_pool_cap: Vec<crate::parameters::yugen_pool_cap::PoolCapEntry>,
@@ -2214,6 +2331,14 @@ impl Default for Parameters {
             sapling_no_deposit_height: Some(
                 crate::parameters::ycash::testnet::SAPLING_NO_DEPOSIT_FAST,
             ),
+            // kogany: and the parameters of the post-quantum features of beta7.
+            #[cfg(feature = "ycash")]
+            pq_bonsai_height: crate::parameters::ycash::testnet::PQ_BONSAI_FAST,
+            #[cfg(feature = "ycash")]
+            pq_features_use_height: crate::parameters::ycash::testnet::PQ_FEATURES_USE_HEIGHT_FAST,
+            #[cfg(feature = "ycash")]
+            pq_features_protocol_version:
+                crate::parameters::ycash::testnet::PQ_FEATURES_PROTOCOL_VERSION_FAST,
             ..Self::build().finish()
         }
     }
@@ -2325,6 +2450,8 @@ impl Parameters {
         check_pq_coinbase_schedule_of(&Network::new_configured_testnet(parameters.clone()))?;
         // kogany: then the Sapling no-deposit height's (ycashd's order).
         check_sapling_no_deposit_schedule_of(&Network::new_configured_testnet(parameters.clone()))?;
+        // kogany: then the post-quantum features'.
+        check_pq_features_schedule_of(&Network::new_configured_testnet(parameters.clone()))?;
         Ok(parameters)
     }
 
@@ -2377,6 +2504,10 @@ impl Parameters {
             pq_coinbase_step2_height: _,
             // kogany: and the Sapling no-deposit height (ycashd's -saplingnodepositheight).
             sapling_no_deposit_height: _,
+            // kogany: and the parameters of the post-quantum features.
+            pq_bonsai_height: _,
+            pq_features_use_height: _,
+            pq_features_protocol_version: _,
             // kogany: so is the Yugen pool cap schedule, as ycashd's -yugentestvaluecap.
             yugen_pool_cap: _,
         } = default_regtest();
@@ -2512,6 +2643,27 @@ impl Parameters {
     /// (`activation_heights.sapling_no_deposit_height`).
     pub fn sapling_no_deposit_height(&self) -> Option<Height> {
         self.sapling_no_deposit_height
+    }
+
+    /// kogany: the height from which `OP_CHECKPQSIG` admits scheme 0x03 (Bonsai), given PQREADY
+    /// is active (ycash6 `Consensus::Params::pqBonsaiHeight`). `None`: never. Only Regtest
+    /// configures one (`activation_heights.pq_bonsai_height`).
+    pub fn pq_bonsai_height(&self) -> Option<Height> {
+        self.pq_bonsai_height
+    }
+
+    /// kogany: the first-use height of the post-quantum features (ycash6
+    /// `nPQFeaturesUseHeight`; `None` is ycashd's 0). Policy, never part of a block's verdict.
+    /// Only Regtest configures one (`activation_heights.pq_features_use_height`).
+    pub fn pq_features_use_height(&self) -> Option<Height> {
+        self.pq_features_use_height
+    }
+
+    /// kogany: the peer protocol version of the post-quantum features (ycash6
+    /// `nPQFeaturesProtocolVersion`), 0 for none. Only Regtest configures one
+    /// (`activation_heights.pq_features_protocol_version`).
+    pub fn pq_features_protocol_version(&self) -> u32 {
+        self.pq_features_protocol_version
     }
 
     /// kogany: the Yugen pool cap schedule (yugen-spec 0.6.0 §13.3.6; ycash6

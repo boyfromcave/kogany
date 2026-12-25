@@ -28,16 +28,22 @@ a network sets none) are compared the same way: the pinned ycash6 extractor prin
 network, so a C++ document without them is a difference.
 
 The Sapling no-deposit height (`sapling_no_deposit_height`: ycash6
-`consensus.nSaplingNoDepositHeight`) is line-optional (`LINE_OPTIONAL_KEYS`, as ycash6's
+`consensus.nSaplingNoDepositHeight`) and the Bonsai height (`pq_bonsai_height`: ycash6
+`consensus.pqBonsaiHeight`) are line-optional (`LINE_OPTIONAL_KEYS`, as ycash6's
 `LINE_OPTIONAL`): compared where the C++ document has it (ycash6 prints it), "not compared" where
-it does not (ycash-dd, the v4.5.0 line, has no such rule).
+it does not (ycash-dd, the v4.5.0 line, has neither rule). The first-use height and the peer version
+of the post-quantum features (`pq_features_use_height`, `pq_features_protocol_version`) are compared
+with both lines.
 
 `release TAG` is the release guard of `kogany-release.yml` (ycash6's rule R9, `release_problems`
 and `r9_applies` in its `qa/yellowback-vault-params.py`): a `-ycash.rcN` or final tag, and a
 `-ycash.betaN` tag from v1.8.0-ycash.beta3 on, is refused while testnet-yb-fast's YDF mandate end
 is unset or still the provisional 600,000 the tree carries until the release-candidate cut. The
 fast testnet runs betas, so a beta that kept the provisional value would never end the mandate
-there; v1.8.0-ycash.beta1 and -beta2 predate the value and still pass. Wherever R9 binds, `release`
+there; v1.8.0-ycash.beta1 and -beta2 predate the value and still pass. From v1.9.0-ycash.beta7 on
+`release` also applies ycash6's R12: testnet-yb-fast names the first-use height of the post-quantum
+features, above 536,224, and their peer protocol version 270400; mainnet names neither, and no Bonsai
+height (`PARAMS_SOURCE`; the shadow forks have no constant of their own). Wherever R9 binds, `release`
 also applies R10 under `--root`: doc/release-notes/TAG.md exists and holds no placeholder (`NOTES_PLACEHOLDERS`). The height is read from the source
 (`mandate_end::TESTNET_FAST` in `YDF_SOURCE`, under `--root`, default `.`) or, with `--params`,
 from an extractor document.
@@ -55,7 +61,9 @@ import sys
 # The C++ keys kogany must print as well (the last component of a flattened key): a key ycash6
 # prints and kogany lacks fails the comparison instead of being "not compared".
 # The PQ coinbase peer minimum (pqready plan RC-3) is one: both lines print it.
-REQUIRED_KEYS = ("ydf_mandate_end_height", "pq_peer_min_protocol_version", "pq_peer_min_protocol_version_height")
+# So are the first-use height and the peer version of the post-quantum features.
+REQUIRED_KEYS = ("ydf_mandate_end_height", "pq_peer_min_protocol_version", "pq_peer_min_protocol_version_height",
+                 "pq_features_use_height", "pq_features_protocol_version")
 
 # The keys kogany prints that a C++ extractor may not print yet: compared when the C++ document has
 # them, "not compared" when it does not. ycash6 prints the PQREADY slot's height and branch id and,
@@ -66,8 +74,8 @@ PENDING_CXX_KEYS = ()
 
 # The keys only some lines carry (ycash6 qa/yellowback-vault-params.py `LINE_OPTIONAL`): compared
 # when the C++ document has them, "not compared" when it does not. The Sapling no-deposit height
-# W is ycash6's and kogany's; ycash-dd has no such rule.
-LINE_OPTIONAL_KEYS = ("sapling_no_deposit_height",)
+# W is ycash6's and kogany's; ycash-dd has no such rule. Bonsai's height likewise.
+LINE_OPTIONAL_KEYS = ("sapling_no_deposit_height", "pq_bonsai_height")
 
 # testnet-yb-fast's mandate end in kogany (beta3 item 5, B3-D4), and the provisional value the tree
 # carries until the release-candidate cut (ycash6 qa/yellowback-vault-params.py, the same name).
@@ -78,6 +86,15 @@ PROVISIONAL_FAST_YDF_MANDATE_END_HEIGHT = 600000
 # vX.Y.Z-ycash.betaN.
 R9_BETA_FROM = (1, 8, 0, 3)
 BETA_TAG = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)-ycash\.beta([1-9][0-9]*)(?:\.[0-9]+)?\Z")
+
+# R12 (ycash6's rule of the same name): the first release with the post-quantum features' first-use height,
+# (X, Y, Z, build) with build as ycash6 counts it (betaN: N; rcN: 25 + N; a release: 50 + N), the height it
+# must be above (the fast testnet's Sapling no-deposit height) and the peer version.
+PARAMS_SOURCE = "crates/zakura-chain/src/parameters/ycash.rs"
+R12_FROM = (1, 9, 0, 7)
+PQ_FEATURES_USE_HEIGHT_ABOVE = 536224
+PQ_FEATURES_PROTOCOL_VERSION = 270400
+RELEASE_NUMBERS = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)-ycash\.(beta|rc)?([0-9]+)(?:\.[0-9]+)?\Z")
 
 # R10 (ycash6's rule of the same name; the beta3 cut): the notes the release publishes
 # (doc/release-notes/<tag>.md, which kogany-release.yml passes to `gh release create`) exist and hold
@@ -173,6 +190,61 @@ def release_problems(fast_ydf_end, stage, tag=None):
     return []
 
 
+def r12_applies(tag):
+    """Whether R12 binds TAG: from R12_FROM on, and any text that is not a release tag."""
+    m = RELEASE_NUMBERS.match(tag or "")
+    if not m:
+        return True
+    build = {"beta": 0, "rc": 25, None: 50}[m.group(4)] + int(m.group(5))
+    return tuple(int(g) for g in m.groups()[:3]) + (build,) >= R12_FROM
+
+
+def pq_features_from_source(text):
+    """{constant: value} of the post-quantum features' constants in ycash.rs, None for a height that is not
+    set: exactly one definition of each, else ValueError."""
+    out = {}
+    for name, kind in (("PQ_BONSAI", "h"), ("PQ_FEATURES_USE_HEIGHT", "h"), ("PQ_FEATURES_PROTOCOL_VERSION", "v"),
+                       ("PQ_FEATURES_USE_HEIGHT_FAST", "h"), ("PQ_FEATURES_PROTOCOL_VERSION_FAST", "v")):
+        shape = r"Option<Height> = (?:None|Some\(Height\(([0-9_]+)\)\))" if kind == "h" else r"u32 = ([0-9_]+)"
+        found = re.findall(r"^ *pub const %s: %s;" % (name, shape), text, flags=re.M)
+        if len(found) != 1:
+            raise ValueError("%s: expected one definition of %s, found %d" % (PARAMS_SOURCE, name, len(found)))
+        out[name] = int(found[0].replace("_", "")) if found[0] else None
+    return out
+
+
+def pq_features_from_params(doc):
+    """The same values from an extractor document."""
+    main, fast = doc.get("main", {}), doc.get("test", {}).get("fast", {})
+    bonsai = main.get("pq_bonsai_height")
+    return {"PQ_BONSAI": None if bonsai == "NO_ACTIVATION_HEIGHT" else bonsai,
+            "PQ_FEATURES_USE_HEIGHT": main.get("pq_features_use_height") or None,
+            "PQ_FEATURES_PROTOCOL_VERSION": main.get("pq_features_protocol_version", 0),
+            "PQ_FEATURES_USE_HEIGHT_FAST": fast.get("pq_features_use_height") or None,
+            "PQ_FEATURES_PROTOCOL_VERSION_FAST": fast.get("pq_features_protocol_version")}
+
+
+def pq_features_problems(values, tag):
+    """R12: why TAG may not be cut with these values (pq_features_from_source)."""
+    if not r12_applies(tag):
+        return []
+    use, version = values["PQ_FEATURES_USE_HEIGHT_FAST"], values["PQ_FEATURES_PROTOCOL_VERSION_FAST"]
+    problems = []
+    if not use:
+        problems.append("R12: testnet-yb-fast's first-use height of the post-quantum features "
+                        "(PQ_FEATURES_USE_HEIGHT_FAST) is unset; set it at the release cut, the same value as ycash6's")
+    elif use <= PQ_FEATURES_USE_HEIGHT_ABOVE:
+        problems.append("R12: testnet-yb-fast's first-use height of the post-quantum features "
+                        "(PQ_FEATURES_USE_HEIGHT_FAST) must be above %d (got %d)" % (PQ_FEATURES_USE_HEIGHT_ABOVE, use))
+    if version != PQ_FEATURES_PROTOCOL_VERSION:
+        problems.append("R12: testnet-yb-fast's peer protocol version of the post-quantum features "
+                        "(PQ_FEATURES_PROTOCOL_VERSION_FAST) must be %d (got %r)" % (PQ_FEATURES_PROTOCOL_VERSION, version))
+    for name in ("PQ_BONSAI", "PQ_FEATURES_USE_HEIGHT", "PQ_FEATURES_PROTOCOL_VERSION"):
+        if values[name]:
+            problems.append("R12: mainnet must not name %s (got %r)" % (name, values[name]))
+    return problems
+
+
 def notes_problems(text, where):
     """R10: the release notes WHERE (TEXT, or None when the file is missing) exist and hold no placeholder."""
     if text is None:
@@ -189,17 +261,22 @@ def release(args):
         print("kogany_vault_params: %r is not a kogany release tag (v<X.Y.Z>-ycash.<beta|rc><n>)" % args.tag,
               file=sys.stderr)
         return 2
+    features = {}
     try:
         if args.params:
             with open(args.params, encoding="utf-8") as f:
-                end = fast_ydf_end_from_params(json.load(f))
+                doc = json.load(f)
+            end, features = fast_ydf_end_from_params(doc), pq_features_from_params(doc)
         else:
             with open(os.path.join(args.root, YDF_SOURCE), encoding="utf-8") as f:
                 end = fast_ydf_end_from_source(f.read())
+            if r12_applies(args.tag):
+                with open(os.path.join(args.root, PARAMS_SOURCE), encoding="utf-8") as f:
+                    features = pq_features_from_source(f.read())
     except (OSError, ValueError) as exc:
         print("kogany_vault_params: %s" % exc, file=sys.stderr)
         return 2
-    problems = release_problems(end, stage, args.tag)
+    problems = release_problems(end, stage, args.tag) + pq_features_problems(features, args.tag)
     if not args.params and r9_applies(stage, args.tag):
         where = NOTES_FILE % args.tag
         try:

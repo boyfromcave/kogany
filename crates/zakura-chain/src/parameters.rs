@@ -34,6 +34,8 @@ pub use constants::MAX_NON_FINALIZED_CHAIN_FORKS;
 
 #[cfg(test)]
 mod pq_coinbase_tests;
+#[cfg(all(test, feature = "ycash"))]
+mod pq_features_tests;
 #[cfg(test)]
 mod pqready_tests;
 #[cfg(test)]

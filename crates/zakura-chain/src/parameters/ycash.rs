@@ -64,6 +64,13 @@ pub mod mainnet {
     /// `nSaplingNoDepositHeight`): none is set. A height written here is held to the schedule
     /// refusals at build time (`compiled_sapling_no_deposit_schedule_is_valid`).
     pub const SAPLING_NO_DEPOSIT: Option<Height> = None;
+    /// The Bonsai height on Ycash mainnet (ycash6 `pqBonsaiHeight`): none is set.
+    pub const PQ_BONSAI: Option<Height> = None;
+    /// The first-use height of the post-quantum features on Ycash mainnet (ycash6
+    /// `nPQFeaturesUseHeight` 0): none is set.
+    pub const PQ_FEATURES_USE_HEIGHT: Option<Height> = None;
+    /// Their peer protocol version on Ycash mainnet (ycash6 `nPQFeaturesProtocolVersion`): none.
+    pub const PQ_FEATURES_PROTOCOL_VERSION: u32 = 0;
 }
 
 /// Network upgrade activation heights on the re-forked Ycash testnet, the `fast` profile.
@@ -126,6 +133,18 @@ pub mod testnet {
     /// checkpoint of the network (cross-line contract rule 1). Carried by the default Testnet
     /// only (`Parameters::default()`), like the step heights.
     pub const SAPLING_NO_DEPOSIT_FAST: Height = Height(536_224);
+    /// The Bonsai height on the `fast` testnet profile (ycash6 `CTestNetFastParams`
+    /// `pqBonsaiHeight`): none until Bonsai is built.
+    pub const PQ_BONSAI_FAST: Option<Height> = None;
+    /// The first-use height of the post-quantum features on the `fast` testnet profile (ycash6
+    /// `CTestNetFastParams` `nPQFeaturesUseHeight`; policy). Set at the release cut, above
+    /// [`SAPLING_NO_DEPOSIT_FAST`]; the release guard (`qa/kogany_vault_params.py`, R12) refuses
+    /// a tree without it.
+    pub const PQ_FEATURES_USE_HEIGHT_FAST: Option<Height> = None;
+    /// The peer protocol version of those features on the `fast` testnet profile (ycash6
+    /// `PQ_FEATURES_PROTOCOL_VERSION`): advertised at once, asked of peers from tip
+    /// [`PQ_FEATURES_USE_HEIGHT_FAST`] - 1. The wire format is that of 270200.
+    pub const PQ_FEATURES_PROTOCOL_VERSION_FAST: u32 = 270_400;
 
     /// The first height of the maximum block time rule on the Ycash testnet:
     /// `nFutureTimestampSoftForkHeight = Blossom + 6` (`ycash6 src/chainparams.cpp:538`).
@@ -136,9 +155,41 @@ pub mod testnet {
     pub const LAST_SHARED_HEIGHT: Height = Height(510_247);
 }
 
-/// The PQ coinbase peer minimum on `network`: the protocol version a node advertises there and
-/// asks of every peer from the returned height (the step 1 height) on, or `None` where there is
-/// none. Only the default (`fast`) testnet has one
+/// A protocol version a node advertises at once and asks of its peers from a tip on.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct PeerMinimum {
+    /// The protocol version.
+    pub version: u32,
+    /// The first tip height at which a peer below it is refused; `None`: never.
+    pub from_tip: Option<Height>,
+}
+
+/// The peer minimums of `network` beside its upgrades' own versions (ycash6 `src/main.cpp`
+/// `MinPeerProtoVersionAt`, `src/net.cpp` `AdvertisedProtocolVersion`):
+///
+/// - the PQ coinbase rule's, from tip step 1 ([`pq_coinbase_peer_min_version`]);
+/// - the post-quantum features', from tip `H_U - 1`, where the next block may hold what
+///   [`Network::is_pq_feature_usable`] admits to the mempool; never without a first-use height.
+pub fn peer_minimums(network: &Network) -> impl Iterator<Item = PeerMinimum> {
+    let step1 = pq_coinbase_peer_min_version(network).map(|(version, step1)| PeerMinimum {
+        version,
+        from_tip: Some(step1),
+    });
+    let features = match network.pq_features_protocol_version() {
+        0 => None,
+        version => Some(PeerMinimum {
+            version,
+            from_tip: network
+                .pq_features_use_height()
+                .map(|height| Height(height.0.saturating_sub(1))),
+        }),
+    };
+    [step1, features].into_iter().flatten()
+}
+
+/// The PQ coinbase peer minimum on `network`: the protocol version a node advertises there (or a
+/// larger one, [`peer_minimums`]) and asks of every peer from the returned height (the step 1
+/// height) on, or `None` where there is none. Only the default (`fast`) testnet has one
 /// ([`testnet::PQ_COINBASE_PROTOCOL_VERSION_FAST`]); Mainnet, the shadow-fork testnets, configured
 /// testnets and Regtest have none (ycash6 `nPQCoinbaseProtocolVersion` 0).
 pub fn pq_coinbase_peer_min_version(network: &Network) -> Option<(u32, Height)> {
@@ -360,6 +411,36 @@ const _: () = assert!(
         Some(testnet::SAPLING_NO_DEPOSIT_FAST),
     ),
     "The Sapling no-deposit height of the fast testnet breaks a schedule refusal: it needs a step 2 height at or below it and Yugen at or below it"
+);
+
+/// Whether a compiled Bonsai or first-use height meets ycashd's start-up rule
+/// (`testnet::check_pq_features_schedule_of`): none, or PQREADY at or below it.
+pub(super) const fn compiled_pq_features_height_is_valid(
+    pqready: Option<Height>,
+    height: Option<Height>,
+) -> bool {
+    match (pqready, height) {
+        (_, None) => true,
+        (Some(Height(pqready)), Some(Height(height))) => pqready <= height,
+        (None, Some(_)) => false,
+    }
+}
+
+const _: () = assert!(
+    compiled_pq_features_height_is_valid(None, mainnet::PQ_BONSAI)
+        && compiled_pq_features_height_is_valid(
+            Some(testnet::PQREADY_FAST),
+            testnet::PQ_BONSAI_FAST
+        ),
+    "The Bonsai height requires PQREADY active at or below it"
+);
+const _: () = assert!(
+    compiled_pq_features_height_is_valid(None, mainnet::PQ_FEATURES_USE_HEIGHT)
+        && compiled_pq_features_height_is_valid(
+            Some(testnet::PQREADY_FAST),
+            testnet::PQ_FEATURES_USE_HEIGHT_FAST
+        ),
+    "The first-use height of the post-quantum features requires PQREADY active at or below it"
 );
 
 /// Ycash network magics. Mainnet and Regtest share Zcash's (`ycash6 src/chainparams.cpp:224-227,

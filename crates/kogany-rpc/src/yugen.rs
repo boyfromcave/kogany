@@ -1,7 +1,9 @@
-//! The Yugen RPCs (kogany Yugen M5, package Y11; rpcversion 12, decision Y-6; 14 since the PQREADY coinbase rule (no shape change); 13 since the free-movement release: pool_cap_zat, pool_cap_next_zat, yugenrun, yugenwithheld): `yugen_getinfo`,
-//! `yugen_getblockdata`, `yugen_getanchor`, `gettransferstatus`, `submittransfer`,
-//! `submitbundle` and `yugen_checktransfer` (bundler-first, beta6), with ycashd's shapes and errors (`ycash6 src/rpc/yugen.cpp`,
-//! `doc/yugen-node.md`).
+//! The Yugen RPCs (kogany Yugen M5, package Y11; rpcversion 12, decision Y-6; 15 since the
+//! post-quantum features of beta7 (no shape change); 14 since the PQREADY coinbase rule (no shape
+//! change); 13 since the free-movement release: pool_cap_zat, pool_cap_next_zat, yugenrun,
+//! yugenwithheld): `yugen_getinfo`, `yugen_getblockdata`, `yugen_getanchor`, `gettransferstatus`,
+//! `submittransfer`, `submitbundle` and `yugen_checktransfer` (bundler-first, beta6), with ycashd's
+//! shapes and errors (`ycash6 src/rpc/yugen.cpp`, `doc/yugen-node.md`).
 //!
 //! Copyright (c) 2026 The Ycash developers. Distributed under the MIT software license.
 //!
@@ -40,9 +42,10 @@ use zakura_state::{BoxError, HashOrHeight, ReadRequest, ReadResponse};
 
 use crate::json::{raw_hex, rpc_error, Yec};
 
-/// ycashd's `YUGEN_RPC_VERSION`: it follows `yed_getinfo.rpcversion` (14: the PQREADY coinbase
-/// rule, no `yugen_*` shape change; 13: the free-movement release).
-pub const YUGEN_RPC_VERSION: i64 = 14;
+/// ycashd's `YUGEN_RPC_VERSION`: it follows `yed_getinfo.rpcversion` (15: the post-quantum features
+/// of beta7, 14: the PQREADY coinbase rule, both with no `yugen_*` shape change; 13: the
+/// free-movement release).
+pub const YUGEN_RPC_VERSION: i64 = 15;
 
 /// The read state service the calls read.
 pub type ReadStateService = BoxCloneSyncService<ReadRequest, ReadResponse, BoxError>;
@@ -1247,7 +1250,7 @@ mod tests {
         );
         assert_eq!(info["pool_cap_zat"], 100_000_000_000_000i64);
         assert_eq!(info["pool_cap_next_zat"], 100_000_000_000_000i64);
-        assert_eq!(info["rpcversion"], 14);
+        assert_eq!(info["rpcversion"], 15);
         assert_eq!(info["network"], 2);
         assert_eq!(info["anchor_window"], 96);
     }
