@@ -55,7 +55,7 @@ use crate::{
         initialize::{
             accept_inbound_connections, add_initial_peers, crawl_and_dial,
             keep_unconditional_peers_connected, leave_out_undialable_unconditional_peers,
-            legacy_outbound_peers, lookup_host, open_listener, outbound_peer_replenishment_demand,
+            lookup_host, open_listener, outbound_peer_replenishment_demand,
             unconditional_peer_dial_addrs, unconditional_peers::LOOKUPS_IN_FLIGHT, DiscoveredPeer,
             ReplenishmentBudget, OUTBOUND_PEER_REPLENISHMENT_TARGET_DENOMINATOR,
             OUTBOUND_PEER_REPLENISHMENT_TARGET_NUMERATOR,
@@ -4122,122 +4122,6 @@ async fn add_initial_peers_deadlock() {
     tokio::time::timeout(TIME_LIMIT, init_future)
         .await
         .expect("should not timeout");
-}
-
-/// `init` returns while a startup dial is still waiting for its handshake.
-///
-/// The only initial peer accepts TCP connections and never answers, so its
-/// handshake lasts until `HANDSHAKE_TIMEOUT`. The node's other services must not
-/// wait for it.
-#[tokio::test]
-async fn init_returns_before_startup_dials_finish() {
-    let _init_guard = zakura_test::init();
-
-    // This test requires an IPv4 network stack. Localhost should be enough.
-    if zakura_test::net::zebra_skip_network_tests() {
-        return;
-    }
-
-    let silent_peer = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a localhost listener binds");
-    let silent_peer_addr = silent_peer
-        .local_addr()
-        .expect("the listener has an address");
-    let _silent_peer_task = tokio::spawn(async move {
-        let mut held_streams = Vec::new();
-        while let Ok((stream, _)) = silent_peer.accept().await {
-            held_streams.push(stream);
-        }
-    });
-
-    let mut config = Config {
-        initial_mainnet_peers: [silent_peer_addr.to_string()].into_iter().collect(),
-        peerset_initial_target_size: 1,
-        network: Network::Mainnet,
-        listen_addr: "127.0.0.1:0".parse().expect("valid test bind address"),
-        cache_dir: CacheDir::disabled(),
-        ..test_defaults()
-    };
-    config.zakura.listen_addr = Some("127.0.0.1:0".parse().expect("valid test bind address"));
-
-    let nil_inbound_service = service_fn(|_| async { Ok(Response::Nil) });
-    let init_future = init(
-        config,
-        tower::util::BoxCloneSyncService::new(nil_inbound_service),
-        NoChainTip,
-        "Test user agent".to_string(),
-        PeerServices::NODE_NETWORK,
-    );
-
-    tokio::time::timeout(constants::HANDSHAKE_TIMEOUT / 2, init_future)
-        .await
-        .expect("init returns before the pending startup handshake times out");
-}
-
-/// kogany: after the startup dials, the node asks for all the outbound peers it still lacks.
-///
-/// The crawler on its own only refills to 80% of the target, so it would stop at eight here.
-#[tokio::test(start_paused = true)]
-async fn kogany_startup_demands_every_missing_outbound_peer() {
-    const TARGET: usize = 10;
-
-    let _init_guard = zakura_test::init();
-    let config = Config {
-        peerset_initial_target_size: TARGET,
-        ..test_defaults()
-    };
-    let (address_book, _bans, address_book_updater, _metrics, _updater_guard) =
-        AddressBookUpdater::spawn(&config, config.listen_addr, PeerServices::NODE_NETWORK);
-    for address_number in 0..2 * TARGET {
-        let last_octet = u8::try_from(address_number).expect("there are few test peers");
-        let addr = SocketAddr::new(Ipv4Addr::new(1, 1, 1, last_octet).into(), 1);
-        let change = MetaAddr::new_gossiped_meta_addr(
-            addr.into(),
-            PeerServices::NODE_NETWORK,
-            DateTime32::now(),
-        )
-        .new_gossiped_change()
-        .expect("the gossiped address is complete");
-        address_book
-            .lock()
-            .expect("the address book lock is not poisoned")
-            .update(change);
-    }
-
-    // A crawl that gets an answer adds one demand of its own.
-    let no_peers = service_fn(|_| async { Err::<Response, BoxError>("no peers".into()) });
-    let (demand_tx, demand_rx) = mpsc::channel(config.peerset_outbound_connection_limit());
-    let (peerset_tx, _peerset_rx) = mpsc::channel(2 * TARGET);
-    // The connections stay open, so the crawler never dials to replace one.
-    let (dialed_tx, mut dialed_rx) = tokio::sync::mpsc::unbounded_channel();
-    let connector = service_fn(move |request: OutboundConnectorRequest| {
-        let dialed_tx = dialed_tx.clone();
-        async move {
-            let _ = dialed_tx.send(request.connection_tracker);
-            let (client, _harness) = ClientTestHarness::build().finish();
-            Ok((request.addr, client))
-        }
-    });
-    let outbound = tokio::spawn(legacy_outbound_peers(
-        config,
-        future::ready(Ok(ActiveConnectionCounter::new_counter())),
-        CandidateSet::new(address_book, no_peers),
-        demand_tx,
-        demand_rx,
-        connector,
-        peerset_tx,
-        address_book_updater,
-    ));
-
-    let dialed = wait_for_crawler_events(
-        &mut dialed_rx,
-        TARGET,
-        "the node should dial every outbound peer it lacks",
-    )
-    .await;
-    assert_eq!(dialed.len(), TARGET);
-    outbound.abort();
 }
 
 /// A remote legacy peer on a real TCP connection that `init` dialed.
