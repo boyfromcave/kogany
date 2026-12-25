@@ -1841,3 +1841,76 @@ async fn tx_getdata_skips_request_source_that_is_missing_it() {
     );
     assert_eq!(source.written_now().await, None);
 }
+
+/// kogany (ZS-9): a transaction that a busy peer announces on the wire arrives from that peer,
+/// although another peer is idle and the peer set has not seen the announcement.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_transaction_announced_by_a_busy_peer_arrives_from_it() {
+    let _init_guard = zakura_test::init();
+    let mut busy = TestPeer::spawn(1);
+    let mut idle = TestPeer::spawn(2);
+    let tx = test_transaction();
+    let earlier = [0x51, 0x52].map(|byte| UnminedTxId::Legacy(transaction::Hash([byte; 32])));
+
+    let (peer_set, _guard) =
+        peer_set_with_peers(&mut [&mut busy, &mut idle], crate::Config::default());
+    let (peers, _adverts) =
+        crate::peer_set::driver::spawn(peer_set, zakura_rt::sync::CancellationToken::new());
+    let request = |id, source| Request::TransactionsByIdFrom {
+        ids: iter::once(id).collect(),
+        source,
+    };
+    let source = crate::PeerSource::LegacySocket(busy.addr);
+    let _first = tokio::spawn(peers.clone().oneshot(request(earlier[0], source.clone())));
+    assert_eq!(
+        StoragePeers::next_message(&mut busy).await,
+        Message::GetData(vec![earlier[0].into()])
+    );
+    let _second = tokio::spawn(peers.clone().oneshot(request(earlier[1], source)));
+
+    busy.peer_inbound
+        .send(Ok(Message::Inv(vec![tx.id().into()])))
+        .await
+        .expect("connection is open");
+    let advert = busy
+        .inbound_service
+        .expect_request_that(|request| matches!(request, Request::AdvertiseTransactionIds(..)))
+        .await;
+    let Request::AdvertiseTransactionIds(_, Some(source)) = advert.request().clone() else {
+        panic!("the announcement names its sender");
+    };
+    advert.respond(Response::Nil);
+    let response = tokio::spawn(peers.clone().oneshot(request(tx.id(), source)));
+    assert_eq!(
+        idle.written_now().await,
+        None,
+        "the idle peer is not asked for a transaction it never announced"
+    );
+
+    for (answered, next) in [(earlier[0], earlier[1]), (earlier[1], tx.id())] {
+        busy.peer_inbound
+            .send(Ok(Message::NotFound(vec![answered.into()])))
+            .await
+            .expect("connection is open");
+        assert_eq!(
+            StoragePeers::next_message(&mut busy).await,
+            Message::GetData(vec![next.into()])
+        );
+    }
+    busy.peer_inbound
+        .send(Ok(Message::Tx(tx.clone())))
+        .await
+        .expect("connection is open");
+    let response = response.await.expect("the request task finishes");
+    assert!(
+        matches!(
+            &response,
+            Ok(Response::Transactions(txs)) if matches!(
+                &txs[..],
+                [crate::InventoryResponse::Available((body, Some(addr)))]
+                    if body.id() == tx.id() && *addr == busy.addr
+            )
+        ),
+        "{response:?}"
+    );
+}

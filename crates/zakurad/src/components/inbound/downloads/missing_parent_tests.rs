@@ -30,6 +30,9 @@ type TestState = BoxCloneService<zs::Request, zs::Response, BoxError>;
 /// Time is paused in these tests, so this only bounds a hang.
 const EXPECTED_WAIT: Duration = Duration::from_secs(5);
 
+/// How long [`Harness::slow_verifier`] takes for each block.
+const VERIFY_TIME: Duration = Duration::from_secs(2);
+
 /// How long the harness waits to show that something does not happen.
 ///
 /// Time is paused, so the runtime skips straight to this deadline once every task is idle.
@@ -311,6 +314,18 @@ impl Harness {
         requests
     }
 
+    /// Makes the verifier take [`VERIFY_TIME`] for each block.
+    fn slow_verifier(&mut self) {
+        let verifier = self.downloads.spawner.verifier.clone();
+        self.downloads.spawner.verifier = BoxCloneService::new(service_fn(move |request| {
+            let verifier = verifier.clone();
+            async move {
+                tokio::time::sleep(VERIFY_TIME).await;
+                verifier.oneshot(request).await
+            }
+        }));
+    }
+
     fn parent_recoveries(&self) -> usize {
         self.downloads.spawner.admission().parent_recoveries.len()
     }
@@ -413,6 +428,58 @@ async fn child_before_slow_parent_attaches_to_the_parent_download() {
 
     assert_eq!(harness.next_commit().await, parent.hash());
     assert_eq!(harness.next_commit().await, child.hash());
+}
+
+/// kogany (ZS-9): a peer announces a second block while its first is still being verified. Both
+/// commit from its two announcements; no syncer runs here.
+#[tokio::test(start_paused = true)]
+async fn kogany_two_blocks_announced_by_one_peer_are_both_fetched() {
+    let [first, second] = [block_1(), block_2()];
+    let mut harness = Harness::new([first.clone(), second.clone()]);
+    harness.slow_verifier();
+
+    harness
+        .downloads
+        .download_and_verify(first.hash(), Some(legacy(1)));
+    assert_eq!(
+        harness.next_request().await,
+        request_from(first.hash(), legacy(1))
+    );
+    tokio::time::sleep(VERIFY_TIME / 2).await;
+    harness
+        .downloads
+        .download_and_verify(second.hash(), Some(legacy(1)));
+
+    assert_eq!(
+        harness.drain_requests().await,
+        [request_from(second.hash(), legacy(1))],
+        "the second block is requested from its announcer once the first is verified"
+    );
+    assert_eq!(harness.next_commit().await, first.hash());
+    assert_eq!(harness.next_commit().await, second.hash());
+}
+
+/// kogany (ZS-9): of the blocks a busy peer announces, only the newest waits for its slot.
+#[tokio::test(start_paused = true)]
+async fn kogany_a_busy_peers_newest_announcement_replaces_the_one_before() {
+    let [first, newest] = [block_1(), block_2()];
+    let mut harness = Harness::new([first.clone(), newest.clone()]);
+    harness.slow_verifier();
+
+    for hash in [first.hash(), unavailable(9), newest.hash()] {
+        harness.downloads.download_and_verify(hash, Some(legacy(1)));
+    }
+
+    assert_eq!(
+        harness.drain_requests().await,
+        [
+            request_from(first.hash(), legacy(1)),
+            request_from(newest.hash(), legacy(1)),
+        ]
+    );
+    let admission = harness.downloads.spawner.admission();
+    assert!(admission.deferred.is_empty());
+    assert_eq!(admission.queue_len(), 0);
 }
 
 /// Two children of the same missing parent share one parent download.
