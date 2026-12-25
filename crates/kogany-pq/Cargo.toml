@@ -2,7 +2,7 @@
 name = "kogany-pq"
 version = "0.1.0"
 authors = ["The Ycash developers"]
-description = "Post-quantum signature verification for OP_CHECKPQSIG (SLH-DSA-SHA2-128s, Falcon-512 padded): the Ycash C++ lines' verify-only C, vendored"
+description = "Post-quantum signature verification for OP_CHECKPQSIG: SLH-DSA-SHA2-128s and Falcon-512 padded (the Ycash C++ lines' verify-only C, vendored), Bonsai (the zpq-blake2-160 crate)"
 license = "MIT"
 repository = "https://github.com/boyfromcave/kogany"
 edition.workspace = true

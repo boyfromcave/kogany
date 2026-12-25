@@ -38,6 +38,10 @@ pub fn verify(pk: &[u8], msg: &[u8; MSG_SIZE], sig: &[u8]) -> bool {
 
 /// [`verify`] over a message of any length under the caller's context, for the library's known
 /// answers (ycash6 `test_only_bonsai_verify`). Consensus code uses [`verify`].
+///
+/// A panic of the library is not caught. ycash6 catches one (`src/rust/src/bonsai.rs`, `guard`)
+/// only in builds that unwind; its release build aborts. A caught panic would here be the
+/// verdict "invalid", which no ycash6 node gives.
 pub fn verify_with_context(pk: &[u8], msg: &[u8], context: &[u8], sig: &[u8]) -> bool {
     if pk.len() != PUBKEY_SIZE || sig.len() != SIG_SIZE {
         return false;
@@ -60,11 +64,48 @@ mod tests {
             );
             assert_eq!(crate::is_known_scheme(scheme), matches!(scheme, 1 | 2));
         }
+        assert_eq!(CONTEXT, [0x59, 0x63, 0x61, 0x73, 0x68, 0x54]);
+    }
+
+    /// Today's answer, owed a change when Bonsai is switched on: the registry's size functions
+    /// give 0 for scheme 3, where ycash6 `pq::PubKeySize` and `pq::SigSize`
+    /// (`src/crypto/pq/scheme.cpp`) give 40 and 7,812. Consensus does not read them for scheme
+    /// 3; the relay shapes of `zakura-consensus` (`ycash_standard.rs`) do.
+    #[test]
+    fn the_registry_has_no_size_for_scheme_3_yet() {
         assert_eq!(
             (crate::pubkey_size(SCHEME), crate::sig_size(SCHEME)),
             (0, 0)
         );
-        assert_eq!(CONTEXT, [0x59, 0x63, 0x61, 0x73, 0x68, 0x54]);
+        assert_eq!((PUBKEY_SIZE, SIG_SIZE), (40, 7812));
+    }
+
+    /// No length of key, signature, message or context panics: the node does not catch a
+    /// panic of the verifier, so there must be none. Each good length is among them.
+    #[test]
+    fn no_length_panics() {
+        let lengths = |good: usize| {
+            [0, 1, 19, 20, 21, 39, 40, 41, 80, 7811, 7812, 7813, 15_624]
+                .into_iter()
+                .chain([good - 1, good, good + 1])
+        };
+        for pk in lengths(PUBKEY_SIZE) {
+            for sig in lengths(SIG_SIZE) {
+                for fill in [0x00, 0xff] {
+                    let (pk, sig) = (vec![fill; pk], vec![fill; sig]);
+                    assert!(!verify(&pk, &[fill; MSG_SIZE], &sig));
+                    assert!(!crate::verify_plain(SCHEME, &pk, &[fill; MSG_SIZE], &sig));
+                    for (msg, context) in [(0, 0), (1, 255), (32, 256), (4096, 70_000)] {
+                        assert!(!verify_with_context(
+                            &pk,
+                            &vec![fill; msg],
+                            &vec![fill; context],
+                            &sig
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     #[test]
