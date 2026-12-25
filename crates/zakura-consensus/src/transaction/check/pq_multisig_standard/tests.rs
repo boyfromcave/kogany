@@ -6,11 +6,17 @@
 //! (`testdata/yellowback/pq_multisig_static.json` and `pq_multisig_spends.json`, checked against
 //! `PIN` first), and the edges of each rule.
 //!
+//! Of the static file this replays `sigops`, `dust`, of `policies` the fields `standard` and
+//! `sigops`, and of `constants` `maxstandardscriptsig`, `maxstandardk`, `hashtype` and
+//! `branchids`. The forms, keys and addresses are replayed in `zakura-chain`
+//! `transparent/pq_multisig/tests.rs`, whose header lists what no test of kogany replays (the
+//! wallet and container rows) and why.
+//!
 //! The spend rows are replayed twice: [`spend_rows_static_replay`] decides what needs no
 //! interpreter, and [`spend_rows_interpreter_replay`] runs every row through the script
 //! verifier. The second is ignored until the forked interpreter evaluates `0xc3`;
 //! [`spend_rows_decided_without_the_opcode`] runs its harness today on the rows that never
-//! evaluate it.
+//! evaluate it, and [`no_multisig_spend_verifies_while_not_built`] holds the one-commit rule.
 
 use std::sync::Arc;
 
@@ -170,19 +176,24 @@ fn with_script_sig(mut tx: Transaction, n_in: usize, script_sig: &[u8]) -> Trans
     tx
 }
 
-/// The one-input and the two-input transaction of the spend vectors.
+/// The one-input and the two-input transaction of the spend vectors. The file is read, hashed
+/// and parsed once for the whole test binary.
 fn vector_txs() -> (Transaction, Transaction) {
-    let spends = load_spends();
-    let parse = |name: &str| -> Transaction {
-        let row = spends
-            .iter()
-            .find(|row| row["name"] == name)
-            .unwrap_or_else(|| panic!("the row {name}"));
-        hex_field(row, "tx")
-            .zcash_deserialize_into()
-            .expect("the vector transaction parses")
-    };
-    (parse("2-of-3, signers 1 2"), parse("two inputs, input 1"))
+    static TXS: std::sync::OnceLock<(Transaction, Transaction)> = std::sync::OnceLock::new();
+    TXS.get_or_init(|| {
+        let spends = load_spends();
+        let parse = |name: &str| -> Transaction {
+            let row = spends
+                .iter()
+                .find(|row| row["name"] == name)
+                .unwrap_or_else(|| panic!("the row {name}"));
+            hex_field(row, "tx")
+                .zcash_deserialize_into()
+                .expect("the vector transaction parses")
+        };
+        (parse("2-of-3, signers 1 2"), parse("two inputs, input 1"))
+    })
+    .clone()
 }
 
 /// A coinbase transaction whose input carries `data`, with a coin of `script` beside it that no
@@ -215,6 +226,40 @@ fn count(script_sig: &[u8], script: &[u8]) -> u32 {
 }
 
 // ---- pq_multisig_static.json ----------------------------------------------------------------
+
+/// `SIGHASH_ALL`, the one hash type of a multisig signature.
+const SIGHASH_ALL: u8 = 0x01;
+
+/// The relay constants of the file, and the branch IDs its spend rows are signed for.
+#[test]
+fn constants_are_the_files() {
+    let vectors = load_static();
+    let constants = &vectors["constants"];
+    assert_eq!(
+        int_field(constants, "maxstandardscriptsig"),
+        u64::try_from(MAX_STANDARD_PQ_SCRIPTSIG).expect("small")
+    );
+    assert_eq!(
+        int_field(constants, "maxstandardk"),
+        u64::try_from(MAX_STANDARD_PQ_MULTISIG_K).expect("small")
+    );
+    assert_eq!(int_field(constants, "hashtype"), u64::from(SIGHASH_ALL));
+    let network = replay_network();
+    let branch_ids: Vec<String> = [NetworkUpgrade::PqReady, NetworkUpgrade::Vault]
+        .into_iter()
+        .map(|nu| {
+            let id = nu.branch_id_on(&network).expect("a branch ID");
+            format!("{:08x}", u32::from(id))
+        })
+        .collect();
+    let file: Vec<&str> = rows(constants, "branchids")
+        .iter()
+        .map(|id| id.as_str().expect("a branch ID"))
+        .collect();
+    // The third is Yugen's: no spend row is signed for it.
+    assert_eq!(file.len(), 3);
+    assert_eq!(file[..2], branch_ids[..]);
+}
 
 /// Every `sigops` row gives the file's count.
 #[test]
@@ -582,12 +627,14 @@ fn sig_op_count_is_todays_without_0xc3() {
 
 // ---- the first-use form test ----------------------------------------------------------------
 
-fn built(_: PqFeature) -> bool {
-    true
+/// Falcon multisig built and nothing else: the gate must ask for this feature.
+fn built(feature: PqFeature) -> bool {
+    feature == PqFeature::Multisig
 }
 
-fn not_built(_: PqFeature) -> bool {
-    false
+/// Everything built but Falcon multisig.
+fn not_built(feature: PqFeature) -> bool {
+    feature != PqFeature::Multisig
 }
 
 fn has_input(script_sig: &[u8], script: &[u8]) -> bool {
@@ -646,6 +693,20 @@ fn multisig_input_form() {
         has_input(&[], &[0xc3, 0x05, 0x00]),
         "before the failing opcode, as an opcode"
     );
+    // a scriptSig that does not parse has no redeem script: its last good push is not one
+    assert!(!has_input(&[0x01, 0xc3, 0x05, 0x00], &p2sh_of(&[0xc3])));
+    assert!(has_input(&[0x01, 0xc3], &p2sh_of(&[0xc3])), "it parses");
+
+    // P2SH is exactly 23 bytes: a9 14 <20 bytes> 87. A byte less or more is another script
+    let redeem = [0x51, 0xc3];
+    for hash_len in [19, 21] {
+        let near = [&[0xa9, 0x14][..], &vec![0; hash_len], &[0x87]].concat();
+        assert!(!has_input(&push(&redeem), &near), "{hash_len}");
+        assert_eq!(count(&push(&redeem), &near), 0, "{hash_len}");
+    }
+    let exact = [&[0xa9, 0x14][..], &[0; 20], &[0x87]].concat();
+    assert!(has_input(&push(&redeem), &exact));
+    assert_eq!(count(&push(&redeem), &exact), 320);
 
     // an input without its coin is not looked at; any input with one is
     let (_, two) = vector_txs();
@@ -785,7 +846,7 @@ fn decided_before_keys(spend: &Spend) -> Option<&'static str> {
         .iter()
         .skip(1)
         .step_by(4)
-        .any(|sig_end| sig_end.data.last() != Some(&0x01))
+        .any(|sig_end| sig_end.data.last() != Some(&SIGHASH_ALL))
     {
         return Some("SIG_HASHTYPE");
     }
