@@ -18,7 +18,8 @@ use zakura_chain::{
 
 use super::{
     any_input_opcode, has_pq_bonsai_input_if, mempool_pq_feature_check,
-    mempool_pq_feature_check_if, pq_feature_relay_refusal, pq_feature_relay_refusal_if,
+    mempool_pq_feature_check_if, mempool_standard_checks, pq_feature_relay_refusal,
+    pq_feature_relay_refusal_if,
 };
 use crate::transaction::check::pq_multisig_standard::has_pq_multisig_input_if;
 
@@ -28,6 +29,12 @@ const USE: u32 = 30;
 
 const MULTISIG_NOT_YET: Option<&str> = Some("pq-multisig-not-yet");
 const BONSAI_NOT_YET: Option<&str> = Some("pq-bonsai-not-yet");
+
+thread_local! {
+    /// A stand-in for `PqFeature::is_built` in `mempool_pq_feature_check`, on this thread.
+    pub(super) static FORCED_BUILT: std::cell::Cell<Option<fn(PqFeature) -> bool>> =
+        const { std::cell::Cell::new(None) };
+}
 
 fn all(_: PqFeature) -> bool {
     true
@@ -291,4 +298,29 @@ fn the_verifiers_error_carries_the_reason_and_no_score() {
         assert_eq!(check(&coin, USE), Ok(()));
     }
     assert_eq!(check(&pqpkh(1), USE - 1), Ok(()));
+}
+
+/// The verifier's standardness pre-check asks the first use before `AreInputsStandard`: a coin
+/// with a script that is not standard is refused for the feature first, as on ycashd.
+#[test]
+fn the_standardness_precheck_asks_the_first_use_before_the_inputs() {
+    use crate::error::TransactionError;
+
+    let network = network(Some(USE));
+    let check = |next: u32| {
+        mempool_standard_checks(&tx(&[&[]]), &[output(&multisig())], &network, Height(next))
+    };
+    // This build: no feature, so the input rules answer.
+    if !PqFeature::Multisig.is_built() {
+        assert_eq!(check(USE - 1), Err(TransactionError::NonStandardInputs));
+    }
+    FORCED_BUILT.with(|forced| forced.set(Some(all)));
+    assert_eq!(
+        check(USE - 1),
+        Err(TransactionError::NonStandardTransaction {
+            reason: "pq-multisig-not-yet".into()
+        })
+    );
+    assert_eq!(check(USE), Err(TransactionError::NonStandardInputs));
+    FORCED_BUILT.with(|forced| forced.set(None));
 }

@@ -318,6 +318,7 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standar
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::every_script_an_input_runs_is_read
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::nothing_is_refused_while_no_feature_is_built
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_reasons_are_asked_in_ycashds_order
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_standardness_precheck_asks_the_first_use_before_the_inputs
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_verifiers_error_carries_the_reason_and_no_score
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::without_a_first_use_height_a_feature_waits_for_its_own
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::act_op_return_size

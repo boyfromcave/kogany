@@ -1129,7 +1129,16 @@ pub fn mempool_pq_feature_check(
     network: &Network,
     height: Height,
 ) -> Result<(), crate::error::TransactionError> {
-    mempool_pq_feature_check_if(tx, spent_outputs, network, height, PqFeature::is_built)
+    mempool_pq_feature_check_if(tx, spent_outputs, network, height, pq_built())
+}
+
+/// [`PqFeature::is_built`], or a test's stand-in for it on this thread.
+fn pq_built() -> fn(PqFeature) -> bool {
+    #[cfg(test)]
+    if let Some(built) = pq_feature_tests::FORCED_BUILT.with(std::cell::Cell::get) {
+        return built;
+    }
+    PqFeature::is_built
 }
 
 /// [`mempool_pq_feature_check`] with `built` in place of [`PqFeature::is_built`], for tests.
