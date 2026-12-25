@@ -2503,3 +2503,77 @@ fn address_utxo_transaction_ids_ignore_a_stale_chain_at_finalized_heights() {
         .iter()
         .all(|transaction_id| *transaction_id == (location, finalized_hash)));
 }
+
+/// kogany: a UTXO that only the non-finalized chain has gets its transaction ID from that chain.
+#[test]
+fn kogany_address_utxo_transaction_ids_are_read_from_the_chain() {
+    use crate::{service::read::address_utxos, CheckpointVerifiedBlock};
+
+    let _init_guard = zakura_test::init();
+
+    let network = Mainnet;
+    let genesis: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES
+        .zcash_deserialize_into()
+        .expect("the genesis block vector deserializes");
+    // The non-finalized chain only accepts transaction versions from after the mandatory
+    // checkpoint, so the block at height 1 takes its coinbase from a later block.
+    let mut block: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_434873_BYTES
+        .zcash_deserialize_into()
+        .expect("the historical block vector deserializes");
+    let transactions = &mut Arc::make_mut(&mut block).transactions;
+    transactions.truncate(1);
+    match &mut Arc::make_mut(&mut transactions[0]).inputs_mut()[0] {
+        transparent::Input::Coinbase { height, .. } => *height = Height(1),
+        transparent::Input::PrevOut { .. } => panic!("the first transaction is a coinbase"),
+    }
+
+    let mut finalized_state = FinalizedState::new(&Config::ephemeral(), &network)
+        .expect("opening an ephemeral database should succeed");
+    finalized_state
+        .commit_finalized_direct(
+            CheckpointVerifiedBlock::from(genesis).into(),
+            None,
+            None,
+            "chain UTXO test",
+        )
+        .expect("the genesis block is a valid chain");
+    let chain = Chain::new(
+        &network,
+        Height(0),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        ValueBalance::fake_populated_pool(),
+    )
+    .push(block.clone().prepare().test_with_zero_spent_utxos())
+    .expect("the fake block is a valid chain update");
+
+    let coinbase = &block.transactions[0];
+    let addresses: HashSet<_> = coinbase
+        .outputs()
+        .iter()
+        .filter_map(|output| output.address(&network))
+        .collect();
+    assert!(!addresses.is_empty());
+
+    let utxos = address_utxos(
+        &network,
+        Some(Arc::new(chain)),
+        &finalized_state.db,
+        addresses,
+    )
+    .expect("the transparent indexes are available");
+    let transaction_ids: Vec<_> = utxos
+        .utxos()
+        .map(|(_address, hash, output_location, _output)| {
+            (output_location.transaction_location(), *hash)
+        })
+        .collect();
+    let location = TransactionLocation::from_usize(Height(1), 0);
+    assert!(!transaction_ids.is_empty());
+    assert!(transaction_ids
+        .iter()
+        .all(|transaction_id| *transaction_id == (location, coinbase.hash())));
+}
