@@ -185,6 +185,22 @@ fn vector_txs() -> (Transaction, Transaction) {
     (parse("2-of-3, signers 1 2"), parse("two inputs, input 1"))
 }
 
+/// A coinbase transaction whose input carries `data`, with a coin of `script` beside it that no
+/// coinbase has.
+fn coinbase_with(data: &[u8], script: &[u8]) -> (Transaction, Vec<transparent::Output>) {
+    let mut tx = vector_txs().0;
+    let Transaction::V4 { inputs, .. } = &mut tx else {
+        panic!("the vector transactions are version 4");
+    };
+    inputs[0] = transparent::Input::Coinbase {
+        height: Height(1),
+        data: data.to_vec(),
+        sequence: u32::MAX,
+    };
+    assert!(tx.is_coinbase());
+    (tx, vec![output(1, script)])
+}
+
 /// A transaction with one input that has `script_sig` and spends `script`, and its coin.
 fn spend_of(script_sig: &[u8], script: &[u8]) -> (Transaction, Vec<transparent::Output>) {
     (
@@ -466,6 +482,9 @@ fn sig_op_count_of_inputs() {
     assert_eq!(pq_sig_op_count(&two, &coins), 40 + 20 + 320);
     assert_eq!(pq_sig_op_count(&two, &coins[..1]), 40 + 20);
     assert_eq!(pq_sig_op_count(&two, &[]), 20);
+    let (coinbase, coin) = coinbase_with(&[0xc3, 0xc2], &script);
+    assert_eq!(pq_sig_op_count(&coinbase, &coin), 0);
+    assert_eq!(ycash_standard::pq_sig_op_count(&coinbase, &coin), 0);
 }
 
 /// A small generator of script bytes, fixed so that the test is the same on every run.
@@ -611,6 +630,9 @@ fn multisig_input_form() {
     assert!(!has_pq_multisig_input_if(&two, &[], built));
     let first = with_script_sig(vector_txs().1, 0, &[0xc3]);
     assert!(has_pq_multisig_input_if(&first, &coins[..1], built));
+    // a coinbase input is not a spend
+    let (coinbase, coin) = coinbase_with(&[0xc3], &script);
+    assert!(!has_pq_multisig_input_if(&coinbase, &coin, built));
 }
 
 /// While Falcon multisig is not built no transaction has a multisig input, and it is not built.

@@ -205,12 +205,9 @@ fn spent_script_sig_op_count(script_sig: &[u8], prev: &[u8]) -> u32 {
 /// `GetPQSigOpCount(tx, view)` with the multisig rule: for each input the count of its
 /// scriptSig, and of the script it spends ([`pq_sig_op_count_script`], or `20k` for a multisig
 /// output whose scriptSig names its policy). `spent_outputs` is in input order; an input without
-/// its spent output counts its scriptSig only. Equal to
+/// its spent output counts its scriptSig only, and a coinbase input counts nothing. Equal to
 /// [`super::ycash_standard::pq_sig_op_count`] where no script holds `0xc3`.
 pub fn pq_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) -> u32 {
-    if tx.is_coinbase() {
-        return 0;
-    }
     input_scripts(tx, spent_outputs).fold(0u32, |n, (script_sig, prev)| {
         n.saturating_add(pq_sig_op_count_script(script_sig))
             .saturating_add(prev.map_or(0, |prev| spent_script_sig_op_count(script_sig, prev)))

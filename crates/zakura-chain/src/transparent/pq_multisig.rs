@@ -172,7 +172,7 @@ pub fn pq_multisig_spend_pushes(k: u8) -> usize {
         .saturating_add(1)
 }
 
-/// The bytes of a push of `len` data bytes above 16: the opcode, its length field and the data.
+/// The bytes of a push of `len` data bytes: the opcode, its length field and the data.
 fn push_size(len: usize) -> usize {
     let header = match len {
         0..=0x4b => 1,
