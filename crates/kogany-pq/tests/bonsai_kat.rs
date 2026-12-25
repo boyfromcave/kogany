@@ -334,3 +334,45 @@ fn the_mode_is_part_of_the_key() {
     assert!(bonsai::verify(&pk, &digest, &sig));
     assert_eq!(pk, custody.0);
 }
+
+/// The library is one exact version, without its signer, and the lock file holds those bytes:
+/// key and signature lengths do not tell revisions apart, so a range would let another verifier
+/// in with a lock file update.
+#[test]
+fn the_library_is_pinned_exactly() {
+    let root = common::testdata().join("../..");
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|line| line.starts_with("zpq-blake2-160"))
+            .map(str::to_owned)
+            .collect()
+    };
+
+    assert_eq!(
+        lines(&read("Cargo.toml")),
+        [r#"zpq-blake2-160 = { version = "=0.4.0", default-features = false }"#]
+    );
+    assert_eq!(
+        lines(&read("crates/kogany-pq/Cargo.toml")),
+        ["zpq-blake2-160 = { workspace = true }"]
+    );
+
+    // One package of that name in the lock file, from crates.io, with the checksum ycash6 locks.
+    let lock = read("Cargo.lock");
+    let packages: Vec<&str> = lock
+        .split("[[package]]")
+        .filter(|package| package.contains("name = \"zpq-blake2-160\"\n"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        packages,
+        [concat!(
+            "name = \"zpq-blake2-160\"\n",
+            "version = \"0.4.0\"\n",
+            "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+            "checksum = \"07ca987b8fa532bd7443a30e8fd5043617cf4ccbb2111ecf0e9137f13d100308\"\n",
+            "dependencies = [\n \"blake2\",\n]",
+        )]
+    );
+}
