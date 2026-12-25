@@ -1463,3 +1463,65 @@ fn a_pq_coinbase_carries_the_record_run() {
         Ok(())
     );
 }
+
+/// X-20: a candidate that uses a beta7 post-quantum feature is left out of a template below the
+/// first-use height and kept from it. A template is built at tip + 1, so the heights below are
+/// the tips `USE - 2`, `USE - 1` and `USE`.
+#[test]
+fn a_template_skips_a_post_quantum_feature_below_its_first_use_height() {
+    use zakura_chain::parameters::{
+        testnet::{self, ConfiguredActivationHeights, RegtestParameters},
+        PqFeature,
+    };
+
+    const USE: u32 = 30;
+    fn all(_: PqFeature) -> bool {
+        true
+    }
+    let network = Network::new_configured_testnet(
+        testnet::Parameters::new_regtest(RegtestParameters {
+            activation_heights: ConfiguredActivationHeights {
+                overwinter: Some(1),
+                sapling: Some(1),
+                blossom: Some(1),
+                heartwood: Some(1),
+                canopy: Some(1),
+                pqready: Some(8),
+                pq_falcon: Some(0),
+                pq_bonsai: Some(12),
+                pq_features_use: Some(USE),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .expect("a valid schedule"),
+    );
+    let pqpkh = |scheme: u8| {
+        let mut script = vec![0x20];
+        script.extend([0x11; 32]);
+        script.extend([0x50 + scheme, OP_CHECKPQSIG]);
+        script
+    };
+    let kept = |coin: Vec<u8>, height: u32, built: fn(PqFeature) -> bool| {
+        TemplateFilter::new(Height(height), None, None)
+            .with_pq_features(&network, built)
+            .keep(&spend(vec![], coin))
+    };
+
+    // Bonsai (scheme 3) and a script with OP_CHECKPQMULTISIG.
+    for coin in [pqpkh(3), vec![0x51, 0xc3]] {
+        assert!(!kept(coin.clone(), USE - 1, all));
+        assert!(kept(coin.clone(), USE, all));
+        assert!(kept(coin.clone(), USE + 1, all));
+        // This build: no feature is built, nothing is skipped.
+        if !PqFeature::Multisig.is_built() && !PqFeature::Bonsai.is_built() {
+            assert!(kept(coin.clone(), USE - 1, PqFeature::is_built));
+        }
+        // A filter that is not given the network asks nothing.
+        assert!(TemplateFilter::new(Height(USE - 1), None, None).keep(&spend(vec![], coin)));
+    }
+    // The schemes of PQREADY are no feature.
+    for scheme in [1, 2] {
+        assert!(kept(pqpkh(scheme), USE - 1, all));
+    }
+}

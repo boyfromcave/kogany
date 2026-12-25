@@ -46,6 +46,9 @@ pub(super) struct Policy {
     network: Option<Network>,
     /// The data carrier limit and the other relay knobs.
     relay: RelayPolicy,
+    /// A test's stand-in for `PqFeature::is_built`: every feature is built.
+    #[cfg(test)]
+    pq_all_built: bool,
 }
 
 impl Policy {
@@ -75,6 +78,8 @@ impl Policy {
             tx_unpaid_action_limit: config.tx_unpaid_action_limit,
             network: network.cloned(),
             relay,
+            #[cfg(test)]
+            pq_all_built: false,
         }
     }
 
@@ -103,6 +108,30 @@ impl Policy {
         if let Some(next_height) = next_height {
             if ycash_relay::is_expiring_soon(transaction, next_height) {
                 return Err(NonStandardTransactionError::ExpiringSoon);
+            }
+        }
+
+        // The first use of the post-quantum features, also where standardness is not required
+        // (ycash6 `AcceptToMemoryPool`, `PQFeatureRelayRefusal`).
+        if let Some(network) = self.network.as_ref() {
+            let built: fn(zakura_chain::parameters::PqFeature) -> bool = {
+                #[cfg(test)]
+                if self.pq_all_built {
+                    |_| true
+                } else {
+                    zakura_chain::parameters::PqFeature::is_built
+                }
+                #[cfg(not(test))]
+                zakura_chain::parameters::PqFeature::is_built
+            };
+            if let Some(reason) = ycash_standard::pq_feature_relay_refusal_if(
+                transaction,
+                &tx.spent_outputs,
+                network,
+                rules_height,
+                built,
+            ) {
+                return Err(NonStandardTransactionError::PqFeatureNotYet(reason.into()));
             }
         }
 
@@ -162,5 +191,123 @@ fn non_standard_error(reason: NonStandardReason) -> NonStandardTransactionError 
         NonStandardReason::BareMultisig => NonStandardTransactionError::BareMultiSig,
         NonStandardReason::Dust => NonStandardTransactionError::IsDust,
         NonStandardReason::MultiOpReturn => NonStandardTransactionError::MultiOpReturn,
+    }
+}
+
+#[cfg(test)]
+mod pq_feature_tests {
+    //! X-20: the storage's insert check asks the first use of the beta7 post-quantum features at
+    //! tip + 1, also where standardness is not required.
+
+    use std::sync::Arc;
+
+    use zakura_chain::{
+        amount::Amount,
+        parameters::{
+            testnet::{self, ConfiguredActivationHeights, RegtestParameters},
+            PqFeature,
+        },
+        transaction::{self, LockTime, Transaction, UnminedTx},
+        transparent,
+    };
+
+    use super::*;
+
+    const USE: u32 = 30;
+
+    fn spend(coin: &[u8]) -> VerifiedUnminedTx {
+        let tx = Transaction::V4 {
+            inputs: vec![transparent::Input::PrevOut {
+                outpoint: transparent::OutPoint {
+                    hash: transaction::Hash([7; 32]),
+                    index: 0,
+                },
+                unlock_script: transparent::Script::new(&[]),
+                sequence: u32::MAX,
+            }],
+            // A standard output above dust: P2PKH.
+            outputs: vec![transparent::Output::new(
+                Amount::try_from(100_000).expect("valid"),
+                transparent::Script::new(
+                    &[&[0x76, 0xa9, 0x14][..], &[0x22; 20], &[0x88, 0xac]].concat(),
+                ),
+            )],
+            lock_time: LockTime::unlocked(),
+            expiry_height: Height(1_000),
+            joinsplit_data: None,
+            sapling_shielded_data: None,
+            yugen: None,
+        };
+        let spent = vec![transparent::Output::new(
+            Amount::try_from(1).expect("valid"),
+            transparent::Script::new(coin),
+        )];
+        VerifiedUnminedTx::new(
+            UnminedTx::from(tx),
+            Amount::try_from(100_000).expect("valid"),
+            0,
+            0,
+            Arc::new(spent),
+        )
+        .expect("the test transaction pays the relay fee")
+    }
+
+    #[test]
+    fn the_insert_check_refuses_a_feature_until_tip_plus_one_is_the_first_use_height() {
+        let network = Network::new_configured_testnet(
+            testnet::Parameters::new_regtest(RegtestParameters {
+                activation_heights: ConfiguredActivationHeights {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    pqready: Some(8),
+                    pq_falcon: Some(0),
+                    pq_bonsai: Some(12),
+                    pq_features_use: Some(USE),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .expect("a valid schedule"),
+        );
+        let mut bonsai = vec![0x20];
+        bonsai.extend([0x11; 32]);
+        bonsai.extend([0x53, 0xc2]);
+        let cases = [
+            (bonsai, "pq-bonsai-not-yet"),
+            (vec![0x51, 0xc3], "pq-multisig-not-yet"),
+        ];
+        // With and without the standardness rules.
+        for accept_non_standard in [true, false] {
+            let policy = |built| Policy {
+                accept_non_standard,
+                network: Some(network.clone()),
+                pq_all_built: built,
+                ..Policy::default()
+            };
+            for (coin, reason) in &cases {
+                let tx = spend(coin);
+                let at = |tip: u32, built| policy(built).check(&tx, Some(Height(tip)));
+                let not_yet = Err(NonStandardTransactionError::PqFeatureNotYet(
+                    (*reason).into(),
+                ));
+                assert_eq!(at(USE - 3, true), not_yet);
+                assert_eq!(at(USE - 2, true), not_yet);
+                assert_ne!(at(USE - 1, true), not_yet);
+                assert_ne!(at(USE, true), not_yet);
+                // This build: no feature is built, nothing is refused for it.
+                if !PqFeature::Multisig.is_built() && !PqFeature::Bonsai.is_built() {
+                    assert_ne!(at(USE - 2, false), not_yet);
+                }
+            }
+        }
+
+        // The storage's text carries ycashd's reason, which the reject table reads.
+        for (_, reason) in &cases {
+            let text = NonStandardTransactionError::PqFeatureNotYet((*reason).into()).to_string();
+            assert!(text.ends_with(reason), "{text}");
+        }
     }
 }

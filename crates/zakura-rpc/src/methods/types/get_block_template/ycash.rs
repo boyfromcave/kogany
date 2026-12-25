@@ -48,12 +48,13 @@ use kogany_yellowback::codecs::{
 use zakura_chain::{
     amount::NegativeOrZero,
     block::{self, Height},
-    parameters::Network,
+    parameters::{Network, PqFeature},
     transaction::{self, Transaction, VerifiedUnminedTx},
     transparent,
 };
 use zakura_consensus::{
-    error::TransactionError, transaction::check::ycash_standard::pq_sig_op_count,
+    error::TransactionError,
+    transaction::check::ycash_standard::{pq_feature_relay_refusal_if, pq_sig_op_count},
 };
 use zcash_transparent::coinbase::MAX_COINBASE_SCRIPT_LEN;
 
@@ -653,6 +654,9 @@ pub fn pq_sigops(tx: &VerifiedUnminedTx) -> u32 {
 /// block limits): the vault half, then the YED half.
 pub struct TemplateFilter {
     height: Height,
+    /// The network and its "built" test, for the first use of the beta7 post-quantum features
+    /// (`None`: not asked).
+    pq_features: Option<(Network, fn(PqFeature) -> bool)>,
     vault: VaultFilter,
     yed: Option<Box<dyn YedTemplateFilter>>,
     /// kogany (Yugen M5, Y10): the Yugen half, asked first (`None`: Yugen inactive).
@@ -992,6 +996,7 @@ impl TemplateFilter {
         };
         Self {
             height,
+            pq_features: Some((network.clone(), PqFeature::is_built)),
             vault,
             yed: hooks.yed_template_filter(height, parent).await,
             #[cfg(feature = "yugen")]
@@ -1026,6 +1031,7 @@ impl TemplateFilter {
     ) -> Self {
         Self {
             height,
+            pq_features: None,
             vault: match vault {
                 Some((state, rules)) => VaultFilter::Running {
                     state: Box::new(state),
@@ -1045,11 +1051,20 @@ impl TemplateFilter {
     pub fn unavailable(height: Height) -> Self {
         Self {
             height,
+            pq_features: None,
             vault: VaultFilter::Unavailable,
             yed: None,
             #[cfg(feature = "yugen")]
             yugen: None,
         }
+    }
+
+    /// This filter asking the first use of the post-quantum features on `network`, with `built`
+    /// in place of [`PqFeature::is_built`].
+    #[cfg(test)]
+    pub fn with_pq_features(mut self, network: &Network, built: fn(PqFeature) -> bool) -> Self {
+        self.pq_features = Some((network.clone(), built));
+        self
     }
 
     /// The running set state, `None` unless the vault half runs.
@@ -1065,6 +1080,24 @@ impl TemplateFilter {
     /// the vault commit (`src/miner.cpp:555-609`): keep `tx` and apply its effect, or skip it and
     /// change nothing.
     pub fn keep(&mut self, tx: &VerifiedUnminedTx) -> bool {
+        // ycash6 `src/miner.cpp`, `PQFeatureRelayRefusal`: a transaction the pool held from before
+        // a reorganisation is not mined below the first-use height.
+        if let Some((network, built)) = &self.pq_features {
+            if let Some(reason) = pq_feature_relay_refusal_if(
+                tx.transaction.transaction(),
+                &tx.spent_outputs,
+                network,
+                self.height,
+                *built,
+            ) {
+                tracing::debug!(
+                    txid = ?tx.transaction.id().mined_id(),
+                    reason,
+                    "template filter: skipping a candidate"
+                );
+                return false;
+            }
+        }
         #[cfg(feature = "yugen")]
         let yugen = match &self.yugen {
             Some(filter) => match filter.check(tx) {

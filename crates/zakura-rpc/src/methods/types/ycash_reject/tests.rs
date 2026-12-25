@@ -929,3 +929,26 @@ fn already_queued_is_waited_for() {
     let other: Box<dyn std::error::Error> = "transaction already exists in mempool".into();
     assert!(!is_already_queued(other.as_ref()));
 }
+
+/// The first use of the beta7 post-quantum features (ycash6 `PQFeatureRelayRefusal`,
+/// `main.cpp:2300`): reject code 64 with ycashd's reason, from the verifier's error and from the
+/// storage's text.
+#[test]
+fn a_post_quantum_feature_before_its_first_use_is_reject_nonstandard() {
+    for reason in [
+        "pq-shared-signature-not-yet",
+        "pq-multisig-not-yet",
+        "pq-bonsai-not-yet",
+    ] {
+        let expected = CxxReject::reject(REJECT_NONSTANDARD, reason);
+        let error = TransactionError::NonStandardTransaction {
+            reason: reason.into(),
+        };
+        assert_eq!(transaction_reject(&error, Context::Mempool), expected);
+        assert_eq!(tx_message(expected.clone()), format!("64: {reason}"));
+        // zakurad `NonStandardTransactionError::PqFeatureNotYet`.
+        let text =
+            format!("transaction uses a post-quantum feature that is not in use yet: {reason}");
+        assert_eq!(storage_text_reject(&text), Some(expected));
+    }
+}

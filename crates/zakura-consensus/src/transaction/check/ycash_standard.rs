@@ -55,11 +55,13 @@ use kogany_vault::{
 use kogany_yellowback::codecs::script::{match_pq_channel, PqChannelParams};
 use zakura_chain::{
     block::Height,
-    parameters::{Network, NetworkUpgrade},
+    parameters::{Network, NetworkUpgrade, PqFeature},
     transaction::Transaction,
     transparent::{self, PqKeyId},
 };
 use zakura_script::Sigops;
+
+use super::{pq_multisig_standard, pq_shared_standard};
 use zcash_script::{
     interpreter,
     script::{self, Evaluable as _},
@@ -819,7 +821,8 @@ pub fn are_inputs_standard(
 
 /// The transaction verifier's standardness pre-check for a mempool transaction, where
 /// [`require_standard`] holds: ycashd's input rules (`IsStandardTx`'s scriptSig rules at the
-/// next block's `height`, then `AreInputsStandard`), before script verification as in
+/// next block's `height`, the first use of the post-quantum features, then `AreInputsStandard`),
+/// before script verification as in
 /// `AcceptToMemoryPool`. The output rules of `IsStandardTx` run in the mempool storage, as
 /// Zakura's do, so a transaction with a non-standard output *and* a failing script is
 /// reject-consensus here and reject-policy on ycashd (finding W6-a/F-3).
@@ -852,6 +855,8 @@ pub fn mempool_standard_checks(
             _ => TransactionError::NonStandardScriptSigNotPushOnly { input_index },
         });
     }
+    // ycashd asks the first use of the post-quantum features here, before `AreInputsStandard`.
+    mempool_pq_feature_check(tx, spent_outputs, network, height)?;
     if !are_inputs_standard(tx, spent_outputs, None) {
         return Err(TransactionError::NonStandardInputs);
     }
@@ -1005,5 +1010,145 @@ pub fn vault_template_fails_on_set_state(
     true
 }
 
+// ---- the beta7 post-quantum features: relay refusal below the first-use height ---------------
+
+/// One script of [`any_input_opcode`]: does `hit(opcode, previous opcode)` answer for an opcode
+/// of `script`? An unparsable rest counts if it holds the byte of `OP_CHECKPQSIG` or
+/// `OP_CHECKPQMULTISIG`. Also returns the data of the script's last opcode (empty for a
+/// non-push or an unparsable script), where a P2SH spend has its redeem script.
+fn any_opcode<'a>(script: &'a [u8], hit: impl Fn(u8, Option<u8>) -> bool) -> (bool, &'a [u8]) {
+    let (mut pos, mut prev, mut last) = (0, None, &script[..0]);
+    while pos < script.len() {
+        let Some((op, data, next)) = get_op(script, pos) else {
+            let rest = &script[pos..];
+            return (
+                rest.iter().any(|byte| {
+                    [OP_CHECKPQSIG, pq_multisig_standard::OP_CHECKPQMULTISIG].contains(byte)
+                }),
+                &script[..0],
+            );
+        };
+        if hit(op, prev) {
+            return (true, last);
+        }
+        (pos, prev, last) = (next, Some(op), data);
+    }
+    (false, last)
+}
+
+/// Does `hit(opcode, previous opcode)` answer for an opcode of a script an input of `tx` runs:
+/// its scriptSig, the spent scriptPubKey and, for P2SH, the redeem script (ycash6
+/// `AnyInputOpcode`, `src/policy/pqfeatures.cpp`)? Executed or not: the test is wide on
+/// purpose, it only delays a spend and never decides over a block. `spent` has the coin of each
+/// input, in input order; an input beyond it is not looked at.
+pub(super) fn any_input_opcode(
+    tx: &Transaction,
+    spent: &[transparent::Output],
+    hit: impl Fn(u8, Option<u8>) -> bool,
+) -> bool {
+    tx.inputs().iter().zip(spent).any(|(input, spent)| {
+        let script_sig = match input {
+            transparent::Input::PrevOut { unlock_script, .. } => unlock_script.as_raw_bytes(),
+            transparent::Input::Coinbase { .. } => &[],
+        };
+        let prev = spent.lock_script.as_raw_bytes();
+        let (in_script_sig, redeem) = any_opcode(script_sig, &hit);
+        in_script_sig
+            || any_opcode(prev, &hit).0
+            || (is_pay_to_script_hash(prev) && any_opcode(redeem, &hit).0)
+    })
+}
+
+/// An input of `tx` runs a script with an `OP_CHECKPQSIG` that does not directly follow the
+/// push `OP_1` or `OP_2`: a Bonsai spend, or a script this test cannot tell from one (ycash6
+/// `HasPQBonsaiInput`). No height is asked. `false` while Bonsai is not built.
+pub fn has_pq_bonsai_input(tx: &Transaction, spent: &[transparent::Output]) -> bool {
+    has_pq_bonsai_input_if(tx, spent, PqFeature::is_built)
+}
+
+/// [`has_pq_bonsai_input`] with `built` in place of [`PqFeature::is_built`], for tests.
+fn has_pq_bonsai_input_if(
+    tx: &Transaction,
+    spent: &[transparent::Output],
+    built: fn(PqFeature) -> bool,
+) -> bool {
+    built(PqFeature::Bonsai)
+        && any_input_opcode(tx, spent, |op, prev| {
+            op == OP_CHECKPQSIG && !matches!(prev, Some(0x51 | 0x52))
+        })
+}
+
+/// Why relay, the mempool and a block template refuse `tx` for the block at `next_height`: it
+/// uses a beta7 post-quantum feature that is not usable there yet
+/// ([`Network::is_pq_feature_usable`]). `None` for every other transaction (ycash6
+/// `PQFeatureRelayRefusal`, `src/policy/pqfeatures.cpp`).
+///
+/// Policy, never consensus: reject code 64, no misbehaviour score, and also where the
+/// standardness rules are off. The reasons, tested in this order: `pq-shared-signature-not-yet`,
+/// `pq-multisig-not-yet`, `pq-bonsai-not-yet`. `spent` has the coin of each input, in input
+/// order.
+pub fn pq_feature_relay_refusal(
+    tx: &Transaction,
+    spent: &[transparent::Output],
+    network: &Network,
+    next_height: Height,
+) -> Option<&'static str> {
+    pq_feature_relay_refusal_if(tx, spent, network, next_height, PqFeature::is_built)
+}
+
+/// [`pq_feature_relay_refusal`] with `built` in place of [`PqFeature::is_built`], for tests.
+pub fn pq_feature_relay_refusal_if(
+    tx: &Transaction,
+    spent: &[transparent::Output],
+    network: &Network,
+    next_height: Height,
+    built: fn(PqFeature) -> bool,
+) -> Option<&'static str> {
+    let waits = |feature: PqFeature| {
+        built(feature) && !network.is_pq_feature_usable_if(feature, next_height, built)
+    };
+    if waits(PqFeature::Shared) && pq_shared_standard::has_pq_shared_group_if(tx, spent, built) {
+        return Some("pq-shared-signature-not-yet");
+    }
+    if waits(PqFeature::Multisig)
+        && pq_multisig_standard::has_pq_multisig_input_if(tx, spent, built)
+    {
+        return Some("pq-multisig-not-yet");
+    }
+    if waits(PqFeature::Bonsai) && has_pq_bonsai_input_if(tx, spent, built) {
+        return Some("pq-bonsai-not-yet");
+    }
+    None
+}
+
+/// [`pq_feature_relay_refusal`] as the transaction verifier's error: reject code 64 with the
+/// reason, no misbehaviour score.
+pub fn mempool_pq_feature_check(
+    tx: &Transaction,
+    spent_outputs: &[transparent::Output],
+    network: &Network,
+    height: Height,
+) -> Result<(), crate::error::TransactionError> {
+    mempool_pq_feature_check_if(tx, spent_outputs, network, height, PqFeature::is_built)
+}
+
+/// [`mempool_pq_feature_check`] with `built` in place of [`PqFeature::is_built`], for tests.
+fn mempool_pq_feature_check_if(
+    tx: &Transaction,
+    spent_outputs: &[transparent::Output],
+    network: &Network,
+    height: Height,
+    built: fn(PqFeature) -> bool,
+) -> Result<(), crate::error::TransactionError> {
+    match pq_feature_relay_refusal_if(tx, spent_outputs, network, height, built) {
+        Some(reason) => Err(crate::error::TransactionError::NonStandardTransaction {
+            reason: reason.into(),
+        }),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod pq_feature_tests;
 #[cfg(test)]
 mod tests;
