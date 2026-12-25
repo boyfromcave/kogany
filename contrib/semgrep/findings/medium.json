@@ -1,0 +1,2422 @@
+{
+ "bucket": "medium",
+ "sla_days": 90,
+ "findings": [
+  {
+   "fingerprint": "02fb4c9bbbd0d80e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-chain/src/block/header.rs",
+   "line": 124,
+   "first_seen": "2026-11-12",
+   "due": "2027-02-10"
+  },
+  {
+   "fingerprint": "0b1d77f362212434",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-rpc/src/methods/types/get_block_template/coinbase_for.rs",
+   "line": 584,
+   "first_seen": "2026-11-16",
+   "due": "2027-02-14"
+  },
+  {
+   "fingerprint": "269cf72996beb94b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-consensus/src/block/yugen.rs",
+   "line": 399,
+   "first_seen": "2026-12-21",
+   "due": "2027-03-21"
+  },
+  {
+   "fingerprint": "61db903db8cca714",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-consensus/src/transaction/yugen.rs",
+   "line": 138,
+   "first_seen": "2026-12-21",
+   "due": "2027-03-21"
+  },
+  {
+   "fingerprint": "a739fa7a5f748a78",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-consensus/src/transaction/yugen_mempool.rs",
+   "line": 491,
+   "first_seen": "2026-12-21",
+   "due": "2027-03-21"
+  },
+  {
+   "fingerprint": "94a8e57498ef25a0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/check/yugen.rs",
+   "line": 328,
+   "first_seen": "2026-12-21",
+   "due": "2027-03-21"
+  },
+  {
+   "fingerprint": "af5692dae9d6e56a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/finalized_state/zakura_db/chain.rs",
+   "line": 318,
+   "first_seen": "2026-12-21",
+   "due": "2027-03-21"
+  },
+  {
+   "fingerprint": "910bbbd11a244f94",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/ycash/sync_guard_tests.rs",
+   "line": 166,
+   "first_seen": "2026-12-23",
+   "due": "2027-03-23"
+  },
+  {
+   "fingerprint": "d54fe523fd5042c4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted.rs",
+   "line": 927,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d54fe523fd5042c4-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted.rs",
+   "line": 1099,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "756ff937774949fb",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 951,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4cf0e700656d321d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 966,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "038867937a49e82e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 974,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "36bc773fe6a1e261",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 980,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "fa097d1c9de63d2a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1069,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c487371d867806da",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1085,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cb50f41a1c66f4db",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1093,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "f0c1c88e0e7caf6b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1099,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "00d2bc7654a6182f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop.rs",
+   "line": 1123,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "71fd56e42ca3be42",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop/generate.rs",
+   "line": 1196,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "22921ca68565d391",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop/generate.rs",
+   "line": 1510,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5708db31f7243576",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop/generate.rs",
+   "line": 1527,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "9d0880722a798a39",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop/generate.rs",
+   "line": 1537,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d1f0dfa48cbd1f8b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/xtask/src/planted/mutation_loop/generate.rs",
+   "line": 1545,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d33bdc58d2c3492b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-chain/src/orchard/action.rs",
+   "line": 116,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b2c92c9230a9c20f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/config.rs",
+   "line": 994,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "9f0fbf1a3b4ee09b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/peer_cache_updater.rs",
+   "line": 67,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7bd56616f1bbae12",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/peer_set/initialize.rs",
+   "line": 628,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "8cf3405fbb6f2c76",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/peer_set/set.rs",
+   "line": 1943,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2aae4482d63f2154",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/block_sync/reactor.rs",
+   "line": 1833,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a118a83ea71e171b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/block_sync/sequencer_task.rs",
+   "line": 549,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "095e9f2d1587725e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/peer.rs",
+   "line": 286,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c5b6604f059d568b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/requester.rs",
+   "line": 516,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "fbacdf077d067e31",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/requester/model.rs",
+   "line": 393,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "04555d2b022062a0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1073,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d90502ce5748636a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1179,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ff467f08e6e60f8b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1181,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "72a4f4b50e5974c5",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1183,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "66de62f5f6a0c39f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1198,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "71d87a4522ab1466",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1236,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "07952de9ff20168c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1244,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d90502ce5748636a-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1277,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ff467f08e6e60f8b-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1279,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "72a4f4b50e5974c5-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1281,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e42f8b626370edc9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1296,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d90502ce5748636a-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1318,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ff467f08e6e60f8b-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1320,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "72a4f4b50e5974c5-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1322,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "05e21e24d580465b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1405,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cfb978483165b4b2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1469,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "84fc3c5af2cde3a3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1526,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e3b4512549c79d74",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1557,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a5d9a78f87d77862",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1567,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6028229e24978272",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1581,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5a28cc5c8372ab67",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1634,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c6112f87ff73afd7",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1847,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b8a8a4a398d71de4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1896,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "937cdc6fbc93bc7b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1901,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2eebfbfd2d1f8dea",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 1949,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2eebfbfd2d1f8dea-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2025,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "9a8ce31f38b077d8",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2132,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "9a8ce31f38b077d8-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2297,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "9a8ce31f38b077d8-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2314,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "91c3a5e7f589e7dc",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2418,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "82aa4986138e37c8",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2418,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d7271b4dba8575f8",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2806,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2a289517b803fe0a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2835,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d7271b4dba8575f8-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2882,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2a289517b803fe0a-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2909,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3850deb24835835d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2982,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3850deb24835835d-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2985,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3850deb24835835d-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 2993,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6bbf11c56a504ff6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3088,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "fa41ce1bdaa9067c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3104,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a7f578bde160bcec",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3112,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5ec4f1c4bba8217d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3225,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cf40846a0e189905",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3283,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "02eac7dcaf709463",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3350,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "86f98f548a9f3ef3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3356,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e46c0841c3c21eb7",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3356,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "07446a7f00c0b8f9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3402,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d7271b4dba8575f8-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3411,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5a28cc5c8372ab67-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3634,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "01d9dfc685ec7225",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3764,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "237f3951ea07aa77",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3781,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "bdbb458a6b960c31",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3858,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "00f0d4b816d40dd6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 3866,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dc6c82d7847cc5f9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 4007,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a3034bf82e7ad402",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 4046,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "8aaabedb80140818",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/discovery/service.rs",
+   "line": 4050,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b35e9f7f651574e9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 4008,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b81f6e7cb2594797",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 4044,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2eac0ac680e02658",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 6491,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dd3e9540b3ae6581",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 6496,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "80aa21132029a6b9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 8073,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9530,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9554,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9604,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "17aff3ef769aad82",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9609,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ab62549155154e82",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9616,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6cc400e12f900280",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9618,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9642,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2e967f66d16dc6a3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9650,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "03de5c51a7a77cf0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9666,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2690ae28327285c4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9666,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9684,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e0c6904a7b59068a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9717,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d3b5ed422c1ef3f9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9717,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-5",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9742,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0d0b235679533f29",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9755,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9782,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0f1596c3f331935d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9791,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a0536a4dd16c0fbb-7",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9814,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e0c75abfb06a21c6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9876,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "37a1d671c332eae5",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9949,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "696c443721eab840",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9959,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "451bfefb46cef322",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 9986,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "25fee6841528ea49",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10109,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c97350069dafbd27",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10117,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dcb602766295d3ac",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10186,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "330f69da9b77651e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10186,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "db97ea2a72a9794b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10212,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "fc1ff496f4793dc6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10320,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b38c29855c4eddb9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10449,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7b3c180ef6db9fc0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10491,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "317c00b0aa462f3c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10492,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "1d7d7044a19db4b3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10681,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c7d940e66496ec37",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10691,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ec305cbc957de309",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10722,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "8825e33402e3deff",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10725,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ffde93dfd5b77ceb",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10730,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b8308ac9d9183f82",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10732,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "f10ebe033ed7e3ea",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10750,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7e329befde61bfd0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10751,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0cb7ea5cbd4f5ba3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10752,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "04c5a5b2de95662a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10776,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "72123ee5a5e4ef0f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10783,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "bbd186e383147767",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10849,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5e9281e25905a311",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10855,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "faecf556d82c6315",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10855,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a97309fc4f2ce7a1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10861,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "1b9894a0ce4b4089",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10870,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "f9f049e3dad88f89",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10873,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7d5c94cc065c6030",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10873,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "250a27033806b562",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10884,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d1871e269ed9f764",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10941,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b6fb2b51ff696119",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10960,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4dc9d0d22a1f7c7a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10960,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6e2e5e480951ba41",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10967,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "9a4b5d861ac5f5a2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10967,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "a347b7f9a984d759",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10978,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b266332873914a51",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10981,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4360568c36651e4c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10984,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dc5889a864cb73ec",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 10984,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "bbd186e383147767-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11036,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "75f417c1e8cd3b0c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11056,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "1a1517324e10c5a2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11059,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "66678a46044aa02d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11063,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7b2a858d25ae03c1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11063,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c5ff767d095d7b3c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11068,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6a44f6f479edc57e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11071,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "794be2bea59dfae4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11075,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "f6ec93789da6f379",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11075,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "250a27033806b562-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11091,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4262d08875902b28",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11225,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "820c6ee4c5ec817f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11231,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "373b37c035f410ee",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11273,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "38f2b3cc8da7c6dc",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11306,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "063c99de708290b5",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11317,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e96c26b2a0641c32",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11318,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "afaef225dbe1a5e2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11321,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "12e5a4294b24a6f1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11330,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "45584b82c7c5e923",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11330,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "62cd50498f76d0ae",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11352,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "13b97814def1c9af",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11353,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6656ddbd99d1d682",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11356,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "95184b5d65384656",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11362,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7b0c8494442bef07",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11368,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5d9a19a8077f84f1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11368,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "09d3095eca0f9ab0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11372,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "429e24d40c45dcc3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11637,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c3f8455af0f84582",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11663,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d5ecaeb32d909f1c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11735,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0cb105c9b2c1099c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11738,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "f28662601f97704f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11760,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d5ecaeb32d909f1c-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11763,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0cb105c9b2c1099c-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11766,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "429e24d40c45dcc3-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11786,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "22c86d26d36060fb",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11819,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "68ae41ff9e11e769",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11827,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d5ecaeb32d909f1c-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11835,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3ca3700e2e3f4284",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11838,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "87a8356bc1af0690",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11852,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d5ecaeb32d909f1c-3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11868,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "177e698caa42346a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11922,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "429e24d40c45dcc3-2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 11960,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ed1144aa90af702d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12007,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d5ecaeb32d909f1c-4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12123,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "8c13821d3af9901b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12126,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d5ecaeb32d909f1c-5",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12172,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "bb9b537e79ee5d16",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12261,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5b3d338a664403c9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12271,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "61864e8c742a04fe",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12274,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5f8f0815099e334d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12281,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2432e514b174a372",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12281,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ff109d992ba2af0a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12305,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "50ec1c5eb105487c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12308,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "1fd4a160c1b7f48e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12315,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "049f91db7590506b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12315,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "87215f4828736521",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12340,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5c7cb22907efbf22",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12348,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c241e06213b4310f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12350,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "efdc3e2e55f7e72c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12353,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "41c7700dd0cd6edd",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12357,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dfb4c908efa91d66",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12357,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "c7f5aa5c81c975ed",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12361,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cd29e528b4dd6c06",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12406,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "518b025597d37d8a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12424,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "26d4111afe08ab39",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12427,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7103d06fdab5f0d6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12435,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "44cf29a3c53c4e87",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 12435,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dbe29cd67e85555c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 13540,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2acf102807acad7a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 13593,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "08484c00d9a01186",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 13595,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "97c45a65b972049a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 13723,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "fc1ff496f4793dc6-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 13880,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "13f11f0e434cc272",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 13915,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4dea9722e2618b39",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 14255,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "97179c4dcaaf7560",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler.rs",
+   "line": 14303,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4db88de06217b206",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler/service_session.rs",
+   "line": 149,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "1478e9fa4308d94a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/handler/service_session.rs",
+   "line": 157,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2c90eec3a26be9be",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/observe/ledger.rs",
+   "line": 1020,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e400603c570e79f8",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/v9/subscriber/state.rs",
+   "line": 332,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b1e9a1f7c7bf2c90",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/v9/subscriber/state.rs",
+   "line": 344,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "02a88f9e6554de8a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/v9/subscriber/state.rs",
+   "line": 401,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e0a181e70c9b514d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/v9/subscriber/state.rs",
+   "line": 429,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b806cc6bc8146559",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/v9/subscriber/state.rs",
+   "line": 491,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6864bb0cfd788ac2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/header_sync/v9/subscriber/state.rs",
+   "line": 523,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "eb7c784fee845687",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 1745,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "117ce72a5710a5b2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 1762,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "754598976bb5732c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 3949,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "5b68c189cb476ce2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 3971,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "be0351fbd96927ca",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 3990,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "8067836a30bb6628",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 3996,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e77bc02579a44780",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5356,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2f091832f8d068a9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5467,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "fa442eb26caa5725",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5533,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "df3d1be54be3f9d6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5600,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cb46e10f5daf99a8",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5977,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ab961e3d7996f28f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5980,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "09c03e62c85684f7",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5981,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "140e32ecd2b60ac4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 5991,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cd3e1d3683d44580",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6080,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e6fd75636de664de",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6082,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "45f7c4b8748c3723",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6085,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "d8f5e8d21202f39e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6091,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cd3e1d3683d44580-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6136,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "acb5b96c3eae46a6",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6137,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e7a3564418dd795b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6180,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "cfa79d3eb2e1f11f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6183,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0e75abe356aef27d",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6185,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "66eb36ab3de34e60",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6431,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3d899d59290eb15f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6432,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "1ac08071b86bd4f1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6450,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "796c6957c443772f",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6476,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "49ebdfed3fccd0d9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6485,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3593cd8ff696bd72",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6501,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "87935c16204ce4ca",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6507,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ac10765ca13935da",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6523,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2e1d85f96c81369a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6731,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b319e6843b69fdf3",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6781,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "714e45dbe3c62fc7",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6802,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "291c9e6c5c4b4f2b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 6826,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "f626b7c8e037af83",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 7151,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "8f6e0ba146ed8488",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 7478,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "92a078f2c6c165ba",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/legacy_gossip.rs",
+   "line": 8520,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "56e81aad2aa53bd2",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/testkit/blocksync_fuzz/mod.rs",
+   "line": 107,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "83dffd7771a608de",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-network/src/zakura/testkit/node.rs",
+   "line": 567,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "aad3046a62c45fd4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-rpc/src/methods/hex_data.rs",
+   "line": 71,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "56ff3a1836910931",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/request.rs",
+   "line": 155,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "25ba7b574aa8ed94",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service.rs",
+   "line": 462,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7a143ec845d9aa89",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/finalized_state/disk_format/upgrade/block_info_and_address_received.rs",
+   "line": 100,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "7110644cfee55424",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/finalized_state/disk_format/upgrade/block_info_and_address_received.rs",
+   "line": 113,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6d2bba15dbfb51fa",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/finalized_state/zakura_db/block.rs",
+   "line": 203,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "54d07064995f5c3e",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/finalized_state/zakura_db/block.rs",
+   "line": 664,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ca5070931570cf84",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/finalized_state/zakura_db/chain.rs",
+   "line": 387,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "034e67582816a9ce",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/non_finalized_state.rs",
+   "line": 1230,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "6d2ae87fff6de27a",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/non_finalized_state/chain.rs",
+   "line": 520,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "3603b6b33093f3d7",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/non_finalized_state/chain.rs",
+   "line": 561,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2bca087f1658034c",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/non_finalized_state/chain.rs",
+   "line": 575,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "97af8f138304777b",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/non_finalized_state/chain.rs",
+   "line": 2078,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "b72734b7d9403bc4",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/non_finalized_state/proposal_results.rs",
+   "line": 131,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "dd393a4a1573aebd",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/read/block.rs",
+   "line": 131,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e5021f6b0ead2e24",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/read/block.rs",
+   "line": 296,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "e5021f6b0ead2e24-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/read/block.rs",
+   "line": 338,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "4cc687a9dc162ef9",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-state/src/service/read/historical_tree.rs",
+   "line": 605,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "0c362022cafbb543-1",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-storage/src/header/controlled.rs",
+   "line": 982,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "080bcdb0644b7405",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakura-storage/src/header/controlled.rs",
+   "line": 1061,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "bae2b541d71b75b0",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakurad/src/components/mempool/gossip.rs",
+   "line": 244,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "2df5be9910ccceae",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakurad/src/components/tracing/raw_endpoint/server.rs",
+   "line": 199,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "ed61b9f771c7c1cb",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakurad/src/components/tracing/raw_endpoint/server.rs",
+   "line": 268,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  },
+  {
+   "fingerprint": "018c7c447185aef8",
+   "rule": "trailofbits.rs.panic-in-function-returning-result",
+   "path": "crates/zakurad/src/components/tracing/raw_endpoint/server.rs",
+   "line": 282,
+   "first_seen": "2026-12-25",
+   "due": "2027-03-25"
+  }
+ ]
+}
