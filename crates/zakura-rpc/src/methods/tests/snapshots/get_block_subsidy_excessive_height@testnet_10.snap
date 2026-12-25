@@ -1,8 +1,0 @@
----
-source: crates/zakura-rpc/src/methods/tests/snapshot.rs
-expression: error
----
-{
-  "code": -1,
-  "message": "the ZIP 234 subsidy needs the parent block, which is not in the best chain; heights can be at most one block above the best chain tip"
-}
