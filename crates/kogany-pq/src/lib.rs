@@ -15,6 +15,7 @@
 //! | `0x01` | SLH-DSA-SHA2-128s (FIPS 205, pure, empty context) | 32 | 7,856 |
 //! | `0x02` | FN-DSA-512 / Falcon-512, PQClean padded | 897 | 666 |
 
+pub mod bonsai;
 mod ffi;
 
 use sha2::{Digest, Sha256};
@@ -161,6 +162,22 @@ pub fn key_hash(scheme: u8, pk: &[u8]) -> KeyHash {
 /// for a public key or signature of any length but the scheme's.
 pub fn verify(scheme: u8, pk: &[u8], msg: &[u8; MSG_SIZE], sig: &[u8]) -> bool {
     Scheme::from_byte(scheme).is_some_and(|s| s.verify(pk, msg, sig))
+}
+
+/// True for a scheme a plain coin may use: [`is_known_scheme`] and Bonsai (ycash6
+/// `pq::IsPlainScheme`). A constant at every height; activation is the caller's script flag.
+/// Vault owners, YED owners, price tags and channels ask [`is_known_scheme`], never this.
+pub const fn is_plain_scheme(scheme: u8) -> bool {
+    is_known_scheme(scheme) || scheme == bonsai::SCHEME
+}
+
+/// [`verify`] for a plain coin's `OP_CHECKPQSIG`: also scheme 0x03 ([`bonsai::verify`]). Only
+/// the script checker of a transparent input calls it.
+pub fn verify_plain(scheme: u8, pk: &[u8], msg: &[u8; MSG_SIZE], sig: &[u8]) -> bool {
+    if scheme == bonsai::SCHEME {
+        return bonsai::verify(pk, msg, sig);
+    }
+    verify(scheme, pk, msg, sig)
 }
 
 /// The two verifiers over arbitrary messages, below the registry: the C entry points the C++

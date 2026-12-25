@@ -64,6 +64,8 @@ fn interpreter_error_text(op: Option<&PossiblyBad>, error: &InterpreterError) ->
         InterpreterError::BadOpcode => "Opcode missing or not understood",
         InterpreterError::InvalidStackOperation(_) => match opcode {
             Some(op::FROMALTSTACK) => "Operation not valid with the current altstack size",
+            // ycashd: `OP_IF` on an empty stack is SCRIPT_ERR_UNBALANCED_CONDITIONAL.
+            Some(op::IF | op::NOTIF) => "Invalid OP_IF construction",
             _ => "Operation not valid with the current stack size",
         },
         InterpreterError::UnbalancedConditional => "Invalid OP_IF construction",
@@ -88,6 +90,12 @@ fn interpreter_error_text(op: Option<&PossiblyBad>, error: &InterpreterError) ->
         InterpreterError::PqChunk => "OP_CHECKPQSIG key or signature chunking not canonical",
         InterpreterError::PqSize => "OP_CHECKPQSIG key, key hash or signature of the wrong size",
         InterpreterError::PqCount => "More than one OP_CHECKPQSIG in a script evaluation",
+        InterpreterError::PqMultisigPolicy => "OP_CHECKPQMULTISIG policy malformed",
+        InterpreterError::PqMultisigHash => "OP_CHECKPQMULTISIG policy does not match the output",
+        InterpreterError::PqMultisigKey => {
+            "OP_CHECKPQMULTISIG key not in the policy or out of order"
+        }
+        InterpreterError::PqMultisigSig => "OP_CHECKPQMULTISIG signature invalid",
         InterpreterError::Num(_) => "unknown error",
     }
 }
@@ -115,5 +123,53 @@ mod tests {
             "Script failed an OP_EQUALVERIFY operation"
         );
         assert_eq!(script_error_string(&Error::ScriptInvalid), EVAL_FALSE);
+    }
+
+    /// The texts of ycash6 `ScriptErrorString` for `SCRIPT_ERR_PQ_MULTISIG_*`, and for `OP_IF`
+    /// and `OP_NOTIF` on an empty stack (`SCRIPT_ERR_UNBALANCED_CONDITIONAL`).
+    #[test]
+    fn multisig_and_empty_if_are_ycashds_texts() {
+        let text = |opcode, error| {
+            script_error_string(&Error::Interpreter {
+                component: ComponentType::PubKey,
+                error: ScriptError::Interpreter(opcode, error),
+            })
+        };
+        for (error, expected) in [
+            (
+                InterpreterError::PqMultisigPolicy,
+                "OP_CHECKPQMULTISIG policy malformed",
+            ),
+            (
+                InterpreterError::PqMultisigHash,
+                "OP_CHECKPQMULTISIG policy does not match the output",
+            ),
+            (
+                InterpreterError::PqMultisigKey,
+                "OP_CHECKPQMULTISIG key not in the policy or out of order",
+            ),
+            (
+                InterpreterError::PqMultisigSig,
+                "OP_CHECKPQMULTISIG signature invalid",
+            ),
+        ] {
+            assert_eq!(text(None, error), expected);
+        }
+        for opcode in [op::IF, op::NOTIF] {
+            assert_eq!(
+                text(
+                    Some(PossiblyBad::Good(opcode)),
+                    InterpreterError::InvalidStackOperation(None)
+                ),
+                "Invalid OP_IF construction"
+            );
+        }
+        assert_eq!(
+            text(
+                Some(PossiblyBad::Good(op::DUP)),
+                InterpreterError::InvalidStackOperation(None)
+            ),
+            "Operation not valid with the current stack size"
+        );
     }
 }

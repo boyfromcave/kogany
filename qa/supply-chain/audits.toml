@@ -243,6 +243,21 @@ criteria = "safe-to-deploy"
 version = "1.1.1"
 notes = "Reviewed the manifest, the module-level documentation, and the unsafe surface, which is large because the crate encodes a bit index and an element pointer into a single reference-shaped value. The design states its invariants explicitly: a BitPtr carries a bit index that is always less than the element width, region descriptors are constructed only through checked constructors that reject a length past the addressable maximum, and the aliasing rules for split borrows are expressed in the type system through the Alias and Unalias markers rather than by convention. There is no build script and no ambient capability. All 444 tests passed with all features."
 
+[[audits.blake2]]
+who = "The Ycash developers"
+criteria = "safe-to-deploy"
+version = "0.10.6"
+notes = """
+RustCrypto BLAKE2b and BLAKE2s, needed by zpq-blake2-160 (Bonsai). crates.io 0.10.6, SHA-256
+46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe. MIT OR Apache-2.0. No build script.
+The Ycash developers' review, recorded in full in the C++ node's supply-chain file (boyfromcave/ycash6,
+qa/supply-chain/audits.toml, the entry of the same version). In short: read in full except the binary test data; not
+compared with the upstream repository. No file, network, environment, process, thread or clock access, no allocation; no
+branch or index depends on message or key bytes. Without the `simd` features, which are off here, the only unsafe code is
+the byte view in as_bytes.rs, which is sound. Do not use the MAC types with lengths from outside. zpq-blake2-160 uses the
+plain hashes only, with fixed parameters.
+"""
+
 [[audits.blake2b_simd]]
 who = "Claude Opus 5 <noreply@anthropic.com>"
 criteria = "safe-to-deploy"
@@ -4841,6 +4856,23 @@ who = "OpenAI Codex <noreply@openai.com>"
 criteria = "safe-to-deploy"
 version = "1.0.21"
 notes = "Reviewed all packaged source, manifest, build script, and tests. The sealed f32 and f64 formatter writes bounded ASCII components into an internal fixed-size buffer, with table indices derived from bounded float fields; its build script only queries Cargo's configured rustc version. All default-feature unit, comparison, integration, and documentation tests passed. The optional no-panic feature's link-time doctest rejects panic symbols on this rustc, but the production formatting tests pass."
+
+[[audits.zpq-blake2-160]]
+who = "The Ycash developers"
+criteria = "safe-to-deploy"
+version = "0.4.0"
+notes = """
+Bonsai (ZPQ-B2SB-160), post-quantum scheme 0x03. crates.io 0.4.0, SHA-256
+07ca987b8fa532bd7443a30e8fd5043617cf4ccbb2111ecf0e9137f13d100308, built from valargroup/bonsai commit
+59e93709de8ea62b3c11ec6251fa40c044c924e6 (.cargo_vcs_info.json). Apache-2.0; parts adapted from RustCrypto slh-dsa.
+The Ycash developers' review, recorded in full in the C++ node's supply-chain file (boyfromcave/ycash6,
+qa/supply-chain/audits.toml, the entry of the same version). Used here with default features off: the signer (sign.rs,
+the `sign` and `std` features, zeroize) is not built, only verification. In short: `#![forbid(unsafe_code)]`; `verify` and
+`is_canonical` allocate nothing, reject every other key, signature and context length first and then read fixed-size
+fields only; no file, environment, clock, socket or process access in the verifier.
+This is not a review of the scheme's cryptography or of the code against its specification: no external audit of either
+is published. Its dependency blake2 0.10.6 has its own entry.
+"""
 
 [[trusted.clap]]
 criteria = "safe-to-deploy"
