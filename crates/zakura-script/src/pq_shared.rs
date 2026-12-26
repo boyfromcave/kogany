@@ -191,6 +191,10 @@ pub(crate) fn precheck(
 #[path = "pq_shared_tests.rs"]
 mod rule_tests;
 
+#[cfg(all(test, feature = "ycash"))]
+#[path = "pq_combined_tests.rs"]
+mod combined_tests;
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
