@@ -6,6 +6,8 @@ mod destination;
 mod keys;
 mod opcodes;
 pub mod pq_coinbase;
+#[cfg(feature = "ycash")]
+pub mod pq_multisig;
 mod script;
 mod serialize;
 mod utxo;
