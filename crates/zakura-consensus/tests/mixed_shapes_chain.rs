@@ -17,7 +17,11 @@
 //! Copyright (c) 2026 The Ycash developers. Distributed under the MIT software license.
 #![cfg(feature = "ycash")]
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::Path,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use tower::{Service, ServiceExt};
 use zakura_chain::{
@@ -59,16 +63,27 @@ fn network(doc: &serde_json::Value) -> Network {
     }))
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn mixed_shape_chain_commits_through_the_pipeline() {
+/// One runtime for both tests. The batch verifiers are process-wide statics whose worker tasks
+/// run on the runtime that first used them; with a runtime per test, the first test to finish
+/// drops its runtime, cancels those workers, and the other test's next verification fails with
+/// `JoinError::Cancelled`.
+static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("the test runtime starts")
+});
+
+#[test]
+fn mixed_shape_chain_commits_through_the_pipeline() {
     let _init_guard = zakura_test::init();
-    commits_through_the_pipeline("chain.json", 6).await;
+    RUNTIME.block_on(commits_through_the_pipeline("chain.json", 6));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn mixed_shape_chain2_commits_through_the_pipeline() {
+#[test]
+fn mixed_shape_chain2_commits_through_the_pipeline() {
     let _init_guard = zakura_test::init();
-    commits_through_the_pipeline("chain2.json", 8).await;
+    RUNTIME.block_on(commits_through_the_pipeline("chain2.json", 8));
 }
 
 async fn commits_through_the_pipeline(file: &str, expected_shapes: usize) {
