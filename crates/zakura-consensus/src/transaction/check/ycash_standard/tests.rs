@@ -728,6 +728,54 @@ fn template_scriptsig_shapes() {
     assert!(!ais(script_of(&[&sig, &sig]), &p_v, Some(snap)));
 }
 
+/// Today's answer for scheme 3 (Bonsai, not built), owed a change when it is switched on: the
+/// relay shapes read `kogany_pq::pubkey_size` and `sig_size`, which give 0 for scheme 3, where
+/// ycash6 `pq::PubKeySize` and `pq::SigSize` give 40 and 7,812 (`PQStackPushes(3)` is 19 there,
+/// and a 19-push spend of a scheme 3 coin passes `AreInputsStandard`). No verdict differs while
+/// the scheme is not active: the script refuses such a spend on both lines.
+#[test]
+fn scheme_3_has_no_relay_shape_yet() {
+    const BONSAI: u8 = kogany_pq::bonsai::SCHEME;
+    assert_eq!(
+        (kogany_pq::pubkey_size(BONSAI), kogany_pq::sig_size(BONSAI)),
+        (0, 0)
+    );
+    assert_eq!(pq_stack_pushes(BONSAI), 0);
+    assert_eq!(pq_spend_input_size(BONSAI), 0);
+
+    // The scriptSig ycash6 takes as standard: 16 chunks of the 7,813 bytes, OP_16, the key, OP_1.
+    let signed = vec![0x5a; kogany_pq::bonsai::SIG_SIZE + 1];
+    let mut script_sig = Vec::new();
+    for chunk in signed.chunks(kogany_pq::MAX_CHUNK) {
+        push(&mut script_sig, chunk);
+    }
+    script_sig.push(op_n(16));
+    push(&mut script_sig, &[0x6b; kogany_pq::bonsai::PUBKEY_SIZE]);
+    script_sig.push(op_n(1));
+    assert_eq!(
+        push_only_stack(&script_sig).map(|stack| stack.len()),
+        Some(19)
+    );
+    let coin = output(100_000, &pqpkh(BONSAI, u256(0x03)));
+    let spend = tx(vec![(u256(0x61), script_sig)], vec![(1000, p2pkh(4))]);
+    assert!(!are_inputs_standard(
+        &spend,
+        std::slice::from_ref(&coin),
+        None
+    ));
+    // The same shape is standard for a scheme with sizes.
+    let slh = output(100_000, &pqpkh(PQ_SCHEME_SLH_DSA_SHA2_128S, u256(0x01)));
+    let spend = tx(
+        vec![(u256(0x61), pq_args(PQ_SCHEME_SLH_DSA_SHA2_128S, None, 0))],
+        vec![(1000, p2pkh(4))],
+    );
+    assert!(are_inputs_standard(
+        &spend,
+        std::slice::from_ref(&slh),
+        None
+    ));
+}
+
 #[test]
 fn pqpkh_dust_uses_the_real_spend_size() {
     // Review A F8: a TX_PQPKH output's dust threshold prices the input that spends it (SLH-DSA
