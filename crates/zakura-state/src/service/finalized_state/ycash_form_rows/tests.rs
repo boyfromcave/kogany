@@ -13,7 +13,9 @@ use zakura_chain::{
 
 use crate::{
     config::Config,
-    service::finalized_state::{disk_format::RawBytes, FinalizedState, ZakuraDb, PRUNING_METADATA},
+    service::finalized_state::{
+        disk_db::WriteDisk, disk_format::RawBytes, FinalizedState, ZakuraDb, PRUNING_METADATA,
+    },
     tests::FakeChainHelper,
 };
 
@@ -239,4 +241,146 @@ fn a_marker_above_the_tip_is_not_trusted() {
     let state = open(&config);
     assert_eq!(digest(&state.db), want);
     force_pq_forms_built(None);
+}
+
+/// The next block after `blocks`' tip, whose second transaction spends output 0 of the coinbase
+/// of each block in `spends` to an ordinary script.
+fn spending_block(state: &FinalizedState, blocks: &[Arc<Block>], spends: &[usize]) -> Arc<Block> {
+    let mut child = blocks.last().unwrap().make_fake_child();
+    let commitment = state
+        .db
+        .history_tree()
+        .hash()
+        .map_or([0; 32], <[u8; 32]>::from);
+    let b = Arc::make_mut(&mut child);
+    Arc::make_mut(&mut b.header).commitment_bytes = commitment.into();
+    let ordinary = blocks[0].transactions[0].outputs()[0].lock_script.clone();
+    let mut spend = (*blocks[1].transactions[0]).clone();
+    *spend.inputs_mut() = spends
+        .iter()
+        .map(|&i| transparent::Input::PrevOut {
+            outpoint: transparent::OutPoint {
+                hash: blocks[i].transactions[0].hash(),
+                index: 0,
+            },
+            unlock_script: transparent::Script::new(&[]),
+            sequence: u32::MAX,
+        })
+        .collect();
+    *spend.outputs_mut() = spends
+        .iter()
+        .map(|&i| transparent::Output {
+            value: blocks[i].transactions[0].outputs()[0].value(),
+            lock_script: ordinary.clone(),
+        })
+        .collect();
+    b.transactions.push(Arc::new(spend));
+    child
+}
+
+/// Step 4 alone (the pass did not run: the state was opened without the forms): blocks spending a
+/// coin of each form without a row commit, the addresses are not debited, the coins leave the
+/// coin set, and the node does not stop.
+#[test]
+fn spending_a_coin_without_a_row_does_not_stop_the_node() {
+    let _init_guard = zakura_test::init();
+    let net = network();
+    let dir = TempDir::new().unwrap();
+    let mut state = open(&config_at(dir.path()));
+    let mut blocks = Vec::new();
+    commit(&mut state, &mut blocks, 0..TIP + 1);
+
+    force_pq_forms_built(Some(ALL));
+    let block = spending_block(&state, &blocks, &[2, 3]);
+    state
+        .commit_finalized_direct(block.into(), None, None, "form rows test")
+        .expect("a spend of a coin without a row commits");
+    for (i, script) in [(2, bonsai()), (3, multisig())] {
+        let address = transparent::Output {
+            value: blocks[i].transactions[0].outputs()[0].value(),
+            lock_script: script,
+        }
+        .address(&net)
+        .expect("indexed where built");
+        assert_eq!(state.db.address_balance_location(&address), None);
+        let outpoint = transparent::OutPoint {
+            hash: blocks[i].transactions[0].hash(),
+            index: 0,
+        };
+        assert_eq!(state.db.utxo(&outpoint).map(|u| u.utxo.output), None);
+    }
+    force_pq_forms_built(None);
+}
+
+/// Counts the warnings logged on this thread.
+struct Warnings(Arc<std::sync::atomic::AtomicUsize>);
+
+impl tracing::Subscriber for Warnings {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        if *event.metadata().level() == tracing::Level::WARN {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// Step 2 on a pruned node: the blocks of the outputs are gone, so the amounts move in the tip's
+/// pool row only, the lower rows stay, and a warning is logged.
+#[test]
+fn a_pruned_node_moves_the_pools_of_the_tip_only() {
+    let _init_guard = zakura_test::init();
+    let dir = TempDir::new().unwrap();
+    let mut state = open(&config_at(dir.path()));
+    let mut blocks = Vec::new();
+    commit(&mut state, &mut blocks, 0..TIP + 1);
+    let mut batch = crate::service::finalized_state::DiskWriteBatch::new();
+    let pruning_metadata = state.db.db.cf_handle(PRUNING_METADATA).unwrap();
+    batch.zs_insert(&pruning_metadata, (), Height(5));
+    state.db.write_batch(batch).unwrap();
+    let below: Vec<_> = (0..TIP as u32)
+        .map(|h| {
+            state
+                .db
+                .transparent_pools_at(Height(h))
+                .map(|r| r.to_bytes())
+        })
+        .collect();
+    let tip_before = state.db.transparent_pools_at(Height(TIP as u32)).unwrap();
+
+    force_pq_forms_built(Some(ALL));
+    let warnings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pass = tracing::subscriber::with_default(Warnings(warnings.clone()), || {
+        state.db.add_pre_update_form_rows()
+    })
+    .expect("the pass runs");
+    force_pq_forms_built(None);
+
+    let value = |i: usize| i64::from(blocks[i].transactions[0].outputs()[0].value());
+    assert!(pass.pools_at_tip_only);
+    assert_eq!(pass.outputs, 4);
+    assert!(
+        warnings.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+        "a warning is logged"
+    );
+    let tip = state.db.transparent_pools_at(Height(TIP as u32)).unwrap();
+    assert_eq!(tip.pq3, tip_before.pq3 + value(2) + value(6));
+    assert_eq!(tip.multisig, tip_before.multisig + value(3) + value(7));
+    let below_after: Vec<_> = (0..TIP as u32)
+        .map(|h| {
+            state
+                .db
+                .transparent_pools_at(Height(h))
+                .map(|r| r.to_bytes())
+        })
+        .collect();
+    assert_eq!(below_after, below, "the rows below the tip stay");
 }

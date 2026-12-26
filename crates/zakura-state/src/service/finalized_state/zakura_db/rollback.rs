@@ -937,10 +937,18 @@ fn reverse_transparent_block(
         for spent_outpoint in transaction.inputs().iter().filter_map(Input::outpoint) {
             let (spent_output_location, spent_utxo) = finalized_output(db, &spent_outpoint)?;
 
+            // beta7 IN-11 step 4: a spend the forward write left out (no row) is not undone.
+            #[cfg(feature = "ycash")]
+            let unindexed = |address: &transparent::Address| {
+                super::super::ycash_form_rows::rollback_spend_unindexed(db, address, tx_location)
+            };
+            #[cfg(not(feature = "ycash"))]
+            let unindexed = |_: &transparent::Address| false;
             if let Some(address) = spent_utxo
                 .output
                 .address(network)
                 .filter(|_| !skip_transparent_indexes)
+                .filter(|address| !unindexed(address))
             {
                 let address_location =
                     cached_address_balance(db, address_balances, &address)?.address_location();

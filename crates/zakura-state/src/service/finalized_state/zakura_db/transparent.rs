@@ -545,9 +545,19 @@ impl ZakuraDb {
 /// its applied deposits spend, and its record outputs with their locations.
 type BundleBalanceMoves = (
     usize,
-    Vec<transparent::Output>,
+    Vec<(transparent::OutPoint, transparent::Output)>,
     Vec<(OutputLocation, transparent::Output)>,
 );
+
+/// beta7 IN-11 step 4: the spent coins of the new post-quantum forms that have no address row
+/// (a binary without the forms wrote them). No debit, no row delete, no spend entry for them.
+#[derive(Clone, Debug, Default)]
+pub struct UnindexedSpends {
+    /// By outpoint.
+    pub outpoints: HashSet<transparent::OutPoint>,
+    /// By output location.
+    pub locations: HashSet<OutputLocation>,
+}
 
 impl DiskWriteBatch {
     /// Prepare a database batch containing `finalized.block`'s transparent transaction indexes,
@@ -606,7 +616,7 @@ impl DiskWriteBatch {
                     bundle
                         .spent
                         .iter()
-                        .map(|(_, utxo, _)| utxo.utxo.output.clone())
+                        .map(|(outpoint, utxo, _)| (*outpoint, utxo.utxo.output.clone()))
                         .collect(),
                     bundle
                         .created
@@ -624,12 +634,42 @@ impl DiskWriteBatch {
         #[cfg(not(feature = "yugen"))]
         let bundle_coins: Vec<BundleBalanceMoves> = Vec::new();
 
+        // beta7 IN-11 step 4: no code path takes an address row of a new form for granted.
+        #[cfg(feature = "ycash")]
+        let unindexed = {
+            let address_location = |address: &transparent::Address| match &address_balances {
+                AddressBalanceLocationUpdates::Merge(changes) => {
+                    changes.get(address).map(|change| change.address_location())
+                }
+                AddressBalanceLocationUpdates::Insert(balances) => balances
+                    .get(address)
+                    .map(|balance| balance.address_location()),
+            };
+            super::super::ycash_form_rows::unindexed_form_spends(
+                zakura_db,
+                network,
+                *height,
+                spent_utxos_by_outpoint
+                    .iter()
+                    .map(|(outpoint, utxo)| (outpoint, &utxo.output))
+                    .chain(
+                        bundle_coins
+                            .iter()
+                            .flat_map(|(_, spent, _)| spent.iter().map(|(o, out)| (o, out))),
+                    ),
+                address_location,
+            )
+        };
+        #[cfg(not(feature = "ycash"))]
+        let unindexed = UnindexedSpends::default();
+
         Self::prepare_transparent_address_balance_updates(
             network,
             *height,
             block.view().transactions(),
             spent_utxos_by_outpoint,
             &bundle_coins,
+            &unindexed,
             &mut address_balances,
         );
 
@@ -645,6 +685,7 @@ impl DiskWriteBatch {
             db,
             network,
             spent_utxos_by_out_loc,
+            &unindexed,
             &address_balances,
         );
 
@@ -660,6 +701,7 @@ impl DiskWriteBatch {
                 spent_utxos_by_outpoint,
                 #[cfg(feature = "indexer")]
                 out_loc_by_outpoint,
+                &unindexed,
                 &address_balances,
             );
         }
@@ -723,6 +765,7 @@ impl DiskWriteBatch {
         transactions: impl IntoIterator<Item = impl AsRef<Transaction>>,
         spent_utxos_by_outpoint: &HashMap<transparent::OutPoint, transparent::Utxo>,
         bundle_coins: &[BundleBalanceMoves],
+        unindexed: &UnindexedSpends,
         address_balances: &mut AddressBalanceLocationUpdates,
     ) {
         fn update_per_tx<
@@ -736,6 +779,7 @@ impl DiskWriteBatch {
             transactions: impl IntoIterator<Item = impl AsRef<Transaction>>,
             spent_utxos_by_outpoint: &HashMap<transparent::OutPoint, transparent::Utxo>,
             bundle_coins: &[BundleBalanceMoves],
+            unindexed: &UnindexedSpends,
         ) {
             for (tx_index, transaction) in transactions.into_iter().enumerate() {
                 let transaction = transaction.as_ref();
@@ -745,6 +789,9 @@ impl DiskWriteBatch {
                     let spent_utxo = spent_utxos_by_outpoint
                         .get(&spent_outpoint)
                         .expect("spent outpoint must already be resolved");
+                    if unindexed.outpoints.contains(&spent_outpoint) {
+                        continue;
+                    }
                     if let Some(sending_address) = spent_utxo.output.address(network) {
                         let addr_loc = addr_locs
                             .get_mut(&sending_address)
@@ -774,7 +821,10 @@ impl DiskWriteBatch {
 
                 // Then the bundle's deposit spends and record outputs, if it is one.
                 for (_, spent, created) in bundle_coins.iter().filter(|(i, ..)| *i == tx_index) {
-                    for output in spent {
+                    for (outpoint, output) in spent {
+                        if unindexed.outpoints.contains(outpoint) {
+                            continue;
+                        }
                         if let Some(sending_address) = output.address(network) {
                             addr_locs
                                 .get_mut(&sending_address)
@@ -806,6 +856,7 @@ impl DiskWriteBatch {
                 transactions,
                 spent_utxos_by_outpoint,
                 bundle_coins,
+                unindexed,
             ),
             AddressBalanceLocationUpdates::Insert(balances) => update_per_tx(
                 balances,
@@ -814,6 +865,7 @@ impl DiskWriteBatch {
                 transactions,
                 spent_utxos_by_outpoint,
                 bundle_coins,
+                unindexed,
             ),
         }
     }
@@ -913,6 +965,7 @@ impl DiskWriteBatch {
         db: &DiskDb,
         network: &Network,
         spent_utxos_by_out_loc: &BTreeMap<OutputLocation, transparent::Utxo>,
+        unindexed: &UnindexedSpends,
         address_balances: &AddressBalanceLocationUpdates,
     ) {
         let utxo_by_out_loc = db.cf_handle("utxo_by_out_loc").unwrap();
@@ -924,7 +977,9 @@ impl DiskWriteBatch {
         // Coinbase inputs represent new coins, so there are no UTXOs to mark as spent.
         for (spent_output_location, utxo) in spent_utxos_by_out_loc {
             let spent_output = &utxo.output;
-            let sending_address = spent_output.address(network);
+            let sending_address = spent_output
+                .address(network)
+                .filter(|_| !unindexed.locations.contains(spent_output_location));
 
             // Fetch the link from the address to the AddressLocation, from memory.
             if let Some(sending_address) = sending_address {
@@ -974,6 +1029,7 @@ impl DiskWriteBatch {
             transparent::OutPoint,
             OutputLocation,
         >,
+        unindexed: &UnindexedSpends,
         address_balances: &AddressBalanceLocationUpdates,
     ) {
         let db = &zakura_db.db;
@@ -987,7 +1043,10 @@ impl DiskWriteBatch {
             let spent_utxo = spent_utxos_by_outpoint
                 .get(&spent_outpoint)
                 .expect("unexpected missing spent output");
-            let sending_address = spent_utxo.output.address(network);
+            let sending_address = spent_utxo
+                .output
+                .address(network)
+                .filter(|_| !unindexed.outpoints.contains(&spent_outpoint));
 
             // Fetch the balance, and the link from the address to the AddressLocation, from memory.
             if let Some(sending_address) = sending_address {

@@ -32,7 +32,7 @@ use std::collections::HashMap;
 
 use zakura_chain::{
     block::Height,
-    parameters::PqFeature,
+    parameters::{Network, PqFeature},
     transparent::{self, pq_multisig::pq_forms_built},
 };
 
@@ -41,12 +41,13 @@ use crate::{
         disk_db::{DiskWriteBatch, ReadDisk, WriteDisk},
         disk_format::{
             transparent::{
-                AddressBalanceLocation, AddressTransaction, AddressUnspentOutput, OutputLocation,
+                AddressBalanceLocation, AddressLocation, AddressTransaction, AddressUnspentOutput,
+                OutputLocation,
             },
             upgrade::{add_transparent_pools::fill_transparent_pools, cancel_channel},
             TransactionLocation,
         },
-        zakura_db::ZakuraDb,
+        zakura_db::{transparent::UnindexedSpends, ZakuraDb},
         PRUNING_METADATA,
     },
     transparent_pools::compiled_seed,
@@ -309,6 +310,75 @@ impl ZakuraDb {
         }
         Ok(pass)
     }
+}
+
+/// Step 4, the safety net: the coins of the new forms that `height`'s block spends and that have
+/// no row in `utxo_loc_by_transparent_addr_loc` (nor are the block's own new outputs). The block
+/// writer neither debits them, nor deletes a row, nor writes a spend entry for them; each is
+/// logged once.
+pub(crate) fn unindexed_form_spends<'a>(
+    db: &ZakuraDb,
+    network: &Network,
+    height: Height,
+    spent: impl IntoIterator<Item = (&'a transparent::OutPoint, &'a transparent::Output)>,
+    address_location: impl Fn(&transparent::Address) -> Option<AddressLocation>,
+) -> UnindexedSpends {
+    let mut unindexed = UnindexedSpends::default();
+    let utxo_loc_by_addr = db.db.cf_handle("utxo_loc_by_transparent_addr_loc").unwrap();
+    for (outpoint, output) in spent {
+        let Some(address) = output.address(network).filter(is_new_form) else {
+            continue;
+        };
+        // A coin whose transaction is not yet in the database is one of this block's outputs.
+        let Some(location) = db
+            .output_location(outpoint)
+            .filter(|location| location.height() != height)
+        else {
+            continue;
+        };
+        let has_row = address_location(&address).is_some_and(|address_location| {
+            db.db.zs_contains(
+                &utxo_loc_by_addr,
+                &AddressUnspentOutput::new(address_location, location),
+            )
+        });
+        if !has_row {
+            warn!(
+                ?outpoint,
+                ?height,
+                "a spent post-quantum coin has no index row: its address is not debited"
+            );
+            unindexed.outpoints.insert(*outpoint);
+            unindexed.locations.insert(location);
+        }
+    }
+    unindexed
+}
+
+/// Step 4 for an offline rollback: the forward write left out the spend of this new-form coin
+/// (no balance for the address, or no spend entry at `tx_location`), so nothing is undone.
+pub(crate) fn rollback_spend_unindexed(
+    db: &ZakuraDb,
+    address: &transparent::Address,
+    tx_location: TransactionLocation,
+) -> bool {
+    if !is_new_form(address) {
+        return false;
+    }
+    let tx_loc_by_addr = db.db.cf_handle("tx_loc_by_transparent_addr_loc").unwrap();
+    let unindexed = db.address_balance_location(address).is_none_or(|balance| {
+        !db.db.zs_contains(
+            &tx_loc_by_addr,
+            &AddressTransaction::new(balance.address_location(), tx_location),
+        )
+    });
+    if unindexed {
+        warn!(
+            ?tx_location,
+            "a rolled-back spend of a post-quantum coin had no index row: nothing to restore"
+        );
+    }
+    unindexed
 }
 
 #[cfg(test)]
