@@ -617,7 +617,7 @@ fn prepare_rollback(
         removed_blocks_have_sprout_commitments,
     )?;
 
-    write_address_balances(db, &mut batch, address_balances);
+    write_address_balances(db, &mut batch, address_balances, options.target_height);
     reset_tip_trees(db, &mut batch, &target_treestate);
     reset_value_pool(db, &mut batch, &target_value_pool);
     prune_tree_indexes(
@@ -1069,16 +1069,25 @@ fn sub_address_received(
     *balance.received_mut() = balance.received().saturating_sub(value);
 }
 
+/// Writes the rolled-back `address_balances` to the transparent address balance column family.
+///
+/// A block commit writes a balance row for every address that receives an output, a zero-value
+/// output included, and never deletes it. The row's location is the first output to the
+/// address. `prepare_rollback` reverses every block above `target_height` in one `batch`, so a
+/// row must go exactly when its first output lies in a reversed block. A zero balance with
+/// nothing received doesn't free the row: an unspent zero-value output still needs it.
 fn write_address_balances(
     db: &ZakuraDb,
     batch: &mut DiskWriteBatch,
     address_balances: HashMap<transparent::Address, Option<AddressBalanceLocation>>,
+    target_height: Height,
 ) {
     let balance_cf = db.db.cf_handle(BALANCE_BY_TRANSPARENT_ADDR).unwrap();
 
     for (address, balance) in address_balances {
         match balance {
-            Some(balance) if balance.balance().is_zero() && balance.received() == 0 => {
+            // The first output to the address lies in a reversed block, so none remains.
+            Some(balance) if balance.address_location().height() > target_height => {
                 batch.zs_delete(&balance_cf, address);
             }
             Some(balance) => batch.zs_insert(&balance_cf, address, balance),

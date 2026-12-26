@@ -1540,3 +1540,146 @@ fn legacy_block_info_replay_preserves_slow_start_deferred_funding_and_nsm_seed()
         );
     }
 }
+
+/// The transparent column families that a finalized rollback rewrites: the UTXO set, the
+/// balance index, the location indexes and the spender index.
+const ROLLBACK_TRANSPARENT_COLUMN_FAMILIES: [&str; 5] = [
+    "utxo_by_out_loc",
+    "balance_by_transparent_addr",
+    "tx_loc_by_transparent_addr_loc",
+    "utxo_loc_by_transparent_addr_loc",
+    "tx_loc_by_spent_out_loc",
+];
+
+fn commit_checkpoint(state: &mut FinalizedState, blocks: &[Arc<Block>]) {
+    for block in blocks {
+        state
+            .commit_finalized_direct(
+                CheckpointVerifiedBlock::from(block.clone()).into(),
+                None,
+                None,
+                "rollback test",
+            )
+            .expect("committing a test block succeeds");
+    }
+}
+
+/// Asserts that `db` holds the same transparent rows as a new database that commits `blocks`.
+fn assert_transparent_rows_match_a_fresh_sync(db: &ZakuraDb, blocks: &[Arc<Block>], step: &str) {
+    let mut fresh = FinalizedState::new(&Config::ephemeral(), &Network::Mainnet)
+        .expect("test state database opens");
+    commit_checkpoint(&mut fresh, blocks);
+
+    for cf in ROLLBACK_TRANSPARENT_COLUMN_FAMILIES {
+        assert_eq!(
+            db.raw_column_family_entries_for_test(cf),
+            fresh.db.raw_column_family_entries_for_test(cf),
+            "{step}: {cf} matches a fresh sync",
+        );
+    }
+}
+
+fn roll_back_to(config: &Config, target: u32) {
+    rollback_finalized_state(
+        config.clone(),
+        &Network::Mainnet,
+        RollbackFinalizedStateOptions {
+            target_height: Height(target),
+            keep_rolled_back_blocks: false,
+            max_checkpoint_height: None,
+        },
+    )
+    .unwrap_or_else(|error| panic!("rolling back to height {target} succeeds: {error:?}"));
+}
+
+fn zatoshis(value: i64) -> Amount<NonNegative> {
+    Amount::try_from(value).expect("test amounts are valid")
+}
+
+/// A finalized rollback keeps the balance row of an address that still holds a zero-value
+/// coin, so the coin stays spendable and a deeper rollback can reverse it.
+///
+/// Upstream zakura-core/zakura 338b0e3ba (#2927), the transparent address half.
+#[test]
+fn rollback_keeps_the_address_row_of_a_zero_value_coin() {
+    let _init_guard = zakura_test::init();
+    let network = Network::Mainnet;
+    let miner = Address::from_script_hash(NetworkKind::Mainnet, [0x42; 20]);
+    let receiver = Address::from_script_hash(NetworkKind::Mainnet, [0x43; 20]);
+
+    let genesis: Arc<Block> = zakura_test::vectors::BLOCK_MAINNET_GENESIS_BYTES
+        .zcash_deserialize_into()
+        .expect("mainnet genesis test vector deserializes");
+    let block1 = child_block(
+        &genesis,
+        vec![coinbase_tx(Height(1), zatoshis(50_000), &miner)],
+    );
+
+    // Consensus allows a zero-value output.
+    let zero_coinbase = coinbase_tx(Height(2), zatoshis(0), &receiver);
+    let coin = OutPoint {
+        hash: zero_coinbase.hash(),
+        index: 0,
+    };
+    let block2 = child_block(&block1, vec![zero_coinbase]);
+    let block3 = child_block(
+        &block2,
+        vec![coinbase_tx(Height(3), zatoshis(1_000), &receiver)],
+    );
+    let spend = child_block(
+        &block2,
+        vec![
+            coinbase_tx(Height(3), zatoshis(1_000), &miner),
+            spend_tx(coin, zatoshis(0), &miner),
+        ],
+    );
+    let repay = child_block(
+        &spend,
+        vec![coinbase_tx(Height(4), zatoshis(1_000), &receiver)],
+    );
+    let blocks = [genesis, block1, block2, block3];
+    let balance = |db: &ZakuraDb| db.address_balance(&receiver);
+
+    let dir = TempDir::new().expect("temp dir");
+    let config = config_at(dir.path());
+    {
+        let mut state = FinalizedState::new(&config, &network).expect("test state opens");
+        commit_checkpoint(&mut state, &blocks);
+    }
+
+    // Height 2 keeps the zero-value coin unspent, so its balance row must stay.
+    roll_back_to(&config, 2);
+    let mut rolled = FinalizedState::new(&config, &network).expect("rolled-back state opens");
+    assert!(
+        rolled.db.utxo(&coin).is_some(),
+        "the zero-value coin is unspent"
+    );
+    assert_eq!(balance(&rolled.db), Ok(Some((zatoshis(0), 0))));
+    assert_transparent_rows_match_a_fresh_sync(&rolled.db, &blocks[..=2], "rollback to height 2");
+
+    // Spending the coin debits its balance row.
+    commit_checkpoint(&mut rolled, std::slice::from_ref(&spend));
+    assert!(
+        rolled.db.utxo(&coin).is_none(),
+        "the spend removes the coin"
+    );
+    assert_eq!(balance(&rolled.db), Ok(Some((zatoshis(0), 0))));
+    let spent_chain: Vec<_> = blocks[..=2].iter().cloned().chain([spend]).collect();
+    assert_transparent_rows_match_a_fresh_sync(&rolled.db, &spent_chain, "spend after rollback");
+
+    // The spent coin was the first output to the address, so the row stays when a rollback
+    // reverses a later payment, even with no coin left and nothing received.
+    commit_checkpoint(&mut rolled, std::slice::from_ref(&repay));
+    drop(rolled);
+    roll_back_to(&config, 3);
+    let rolled = FinalizedState::new(&config, &network).expect("rolled-back state opens");
+    assert_eq!(balance(&rolled.db), Ok(Some((zatoshis(0), 0))));
+    assert_transparent_rows_match_a_fresh_sync(&rolled.db, &spent_chain, "rollback to height 3");
+    drop(rolled);
+
+    // Rolling back below the coin reverses the spend and the coin, and removes the row.
+    roll_back_to(&config, 1);
+    let rolled = FinalizedState::new(&config, &network).expect("rolled-back state opens");
+    assert_eq!(balance(&rolled.db), Ok(None));
+    assert_transparent_rows_match_a_fresh_sync(&rolled.db, &blocks[..=1], "rollback to height 1");
+}
