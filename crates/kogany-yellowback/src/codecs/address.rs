@@ -153,3 +153,33 @@ pub fn decode_any_address(s: &str, p: &Params) -> Option<Holder> {
         .map(Holder::KeyId)
         .or_else(|| decode_pq_address(s, p).map(Holder::Pq))
 }
+
+#[cfg(test)]
+mod pq_new_form_version_tests {
+    use super::*;
+
+    /// The Bonsai and multisig versions match ycash6 `PQBonsaiAddressVersion` /
+    /// `PQMultisigAddressVersion` (`src/key_io.cpp`), in the order main, test, regtest.
+    #[test]
+    fn bonsai_and_multisig_versions_match_ycash6() {
+        assert_eq!(
+            PQ_BONSAI_VERSIONS,
+            [[0x4D, 0xDC, 0x8C], [0x4F, 0x64, 0xA1], [0x4C, 0x54, 0x77]]
+        );
+        assert_eq!(
+            PQ_MULTISIG_VERSIONS,
+            [[0x4D, 0xDD, 0x99], [0x4F, 0x65, 0xAE], [0x4C, 0x55, 0x84]]
+        );
+        for (versions, prefixes) in [
+            (PQ_BONSAI_VERSIONS, ["sqb", "tqb", "rqb"]),
+            (PQ_MULTISIG_VERSIONS, ["sqk", "tqk", "rqk"]),
+        ] {
+            for (version, prefix) in versions.iter().zip(prefixes) {
+                for hash in [[0x00; 32], [0x7F; 32], [0xFF; 32]] {
+                    let encoded = encode_versioned_hash(version, &hash);
+                    assert!(encoded.starts_with(prefix), "{encoded} is not {prefix}…");
+                }
+            }
+        }
+    }
+}

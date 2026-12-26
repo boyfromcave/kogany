@@ -886,3 +886,43 @@ impl FromDisk for AddressTransaction {
         AddressTransaction::new(address_location, transaction_location)
     }
 }
+
+#[cfg(all(test, feature = "ycash"))]
+mod pq_address_variant_tests {
+    use super::*;
+
+    /// The address index's type byte: 6/7 for a post-quantum key (SLH-DSA, FN-DSA and Bonsai),
+    /// 8/9 for a Falcon multisig policy, mainnet then testnet/regtest.
+    #[test]
+    fn pq_address_variants_are_pinned() {
+        for (network_kind, key_variant, multisig_variant) in [
+            (NetworkKind::Mainnet, 6, 8),
+            (NetworkKind::Testnet, 7, 9),
+            (NetworkKind::Regtest, 7, 9),
+        ] {
+            for scheme in [1u8, 2, 3] {
+                let address = PayToPqKeyHash {
+                    network_kind,
+                    scheme,
+                    key_hash: [0x11; 32],
+                };
+                assert_eq!(
+                    address_variant(&address),
+                    key_variant,
+                    "{network_kind:?} scheme {scheme}"
+                );
+                assert_eq!(address.as_bytes()[0], key_variant);
+            }
+            let multisig = PayToPqMultisig {
+                network_kind,
+                policy_hash: [0x22; 32],
+            };
+            assert_eq!(
+                address_variant(&multisig),
+                multisig_variant,
+                "{network_kind:?} multisig"
+            );
+            assert_eq!(multisig.as_bytes()[0], multisig_variant);
+        }
+    }
+}
