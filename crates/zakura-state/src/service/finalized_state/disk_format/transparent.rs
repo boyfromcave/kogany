@@ -603,11 +603,23 @@ fn address_variant(address: &transparent::Address) -> u8 {
         (Mainnet, Tex { .. }) => 4,
         (Testnet | Regtest, Tex { .. }) => 5,
         // kogany W7-b: the Ycash post-quantum key (`transparent::Address::PayToPqKeyHash`,
-        // only in a `ycash` build of zakura-chain), keyed by its Hash160 (ycash6 `P2PQPKH`).
+        // only in a `ycash` build of zakura-chain), keyed by its Hash160 (ycash6 `P2PQPKH`);
+        // a Bonsai key (scheme 3) too, under the same variant.
+        #[cfg(feature = "ycash")]
+        (Mainnet, PayToPqKeyHash { .. }) => 6,
+        #[cfg(feature = "ycash")]
+        (Testnet | Regtest, PayToPqKeyHash { .. }) => 7,
+        // beta7: a Falcon multisig policy, keyed by Hash160(2 ‖ policyHash) (ycash6
+        // `P2PQMULTISIG`), a type of its own.
+        #[cfg(feature = "ycash")]
+        (Mainnet, PayToPqMultisig { .. }) => 8,
+        #[cfg(feature = "ycash")]
+        (Testnet | Regtest, PayToPqMultisig { .. }) => 9,
+        // A build of zakura-state without `ycash` whose zakura-chain has it (feature
+        // unification) stores no post-quantum row: its block writer is not a Ycash one.
+        #[cfg(not(feature = "ycash"))]
         #[allow(unreachable_patterns)]
-        (Mainnet, _) => 6,
-        #[allow(unreachable_patterns)]
-        (Testnet | Regtest, _) => 7,
+        (_, _) => unreachable!("only a ycash build of zakura-state indexes post-quantum addresses"),
     }
 }
 

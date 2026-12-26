@@ -19,11 +19,22 @@
 //!
 //! Forms and sizes only. The forked interpreter evaluates the opcode; nothing here verifies a
 //! signature or asks a height.
+//!
+//! The beta7 output forms outside consensus, as ycash6 names them (`src/script/standard.cpp`
+//! `MatchPayToPQKeyHash`, `MatchPQMultisig`, `GetScriptForPQKey`, `GetScriptForPQMultisig`;
+//! `src/key_io.cpp` the address versions), are here too: Bonsai, a TX_PQPKH of scheme 0x03
+//! (`0x20 <keyHash:32> OP_3 OP_CHECKPQSIG`), and the multisig output above. The `_if` matchers
+//! and [`Script::pq_multisig_id_if_built`] match a form only where this build has the feature
+//! ([`PqFeature::is_built`]), so a build without it reads both as ordinary scripts, as
+//! 6.25.0-beta6 did; [`Script::pq_multisig_id`] is the plain form match the relay policy uses.
+//! No match depends on the height: the index key of a script is the same in every block.
 
 use kogany_vault::script::tokenize;
 use sha2::{Digest, Sha256};
 
-use super::Script;
+use crate::parameters::{NetworkKind, PqFeature};
+
+use super::{PqKeyId, Script};
 
 /// `OP_CHECKPQMULTISIG`.
 pub const OP_CHECKPQMULTISIG: u8 = 0xc3;
@@ -213,5 +224,221 @@ pub fn pq_multisig_spend_input_size(k: usize, n: usize) -> usize {
     40usize.saturating_add(compact).saturating_add(script_sig)
 }
 
+/// Scheme number 3, Bonsai (ycash6 `pq::SCHEME_BONSAI`).
+pub const SCHEME_BONSAI: u8 = 3;
+/// The scheme byte of a multisig policy's keys, FN-DSA-512 (ycash6 `pq::SCHEME_FN_DSA_512`).
+pub const MULTISIG_SCHEME: u8 = PQ_MULTISIG_SCHEME;
+/// `OP_CHECKPQSIG`.
+pub const OP_CHECKPQSIG: u8 = 0xc2;
+/// `OP_RESERVED`: `OP_n` minus `n`.
+const OP_RESERVED: u8 = 0x50;
+
+#[cfg(any(test, feature = "proptest-impl"))]
+thread_local! {
+    static FORCED_BUILT: std::cell::Cell<Option<fn(PqFeature) -> bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// [`PqFeature::is_built`], or the stand-in a test set on this thread
+/// ([`force_pq_forms_built`]). Every reader of the two forms outside consensus asks this.
+pub fn pq_forms_built() -> fn(PqFeature) -> bool {
+    #[cfg(any(test, feature = "proptest-impl"))]
+    if let Some(built) = FORCED_BUILT.with(std::cell::Cell::get) {
+        return built;
+    }
+    PqFeature::is_built
+}
+
+/// Test builds only: replace [`PqFeature::is_built`] for [`pq_forms_built`] on this thread
+/// (`None` restores it).
+#[cfg(any(test, feature = "proptest-impl"))]
+pub fn force_pq_forms_built(built: Option<fn(PqFeature) -> bool>) {
+    FORCED_BUILT.with(|cell| cell.set(built));
+}
+
+/// May a TX_PQPKH name `scheme`: the registry's schemes always, Bonsai where `built` has it.
+pub fn is_pq_key_scheme_if(scheme: u8, built: fn(PqFeature) -> bool) -> bool {
+    kogany_vault::template::is_known_pq_scheme(scheme)
+        || (scheme == SCHEME_BONSAI && built(PqFeature::Bonsai))
+}
+
+/// ycash6 `MatchPayToPQKeyHash`: exactly `0x20 <keyHash:32> OP_n OP_CHECKPQSIG`, 35 bytes, with
+/// a scheme [`is_pq_key_scheme_if`] accepts.
+pub fn match_pq_key_hash_if(bytes: &[u8], built: fn(PqFeature) -> bool) -> Option<PqKeyId> {
+    let [32, hash @ .., n, OP_CHECKPQSIG] = bytes else {
+        return None;
+    };
+    let key_hash = <[u8; 32]>::try_from(hash).ok()?;
+    let scheme = n.checked_sub(OP_RESERVED)?;
+    is_pq_key_scheme_if(scheme, built).then_some(PqKeyId { scheme, key_hash })
+}
+
+/// ycash6 `MatchPQMultisig`: exactly `0x20 <policyHash:32> OP_2 OP_CHECKPQMULTISIG`, 35 bytes,
+/// and only where `built` has multisig.
+pub fn match_pq_multisig_if(bytes: &[u8], built: fn(PqFeature) -> bool) -> Option<PqMultisigId> {
+    if !built(PqFeature::Multisig) {
+        return None;
+    }
+    let [32, hash @ .., OP_2, OP_CHECKPQMULTISIG] = bytes else {
+        return None;
+    };
+    let policy_hash = <[u8; 32]>::try_from(hash).ok()?;
+    Some(PqMultisigId {
+        scheme: PQ_MULTISIG_SCHEME,
+        policy_hash,
+    })
+}
+
+/// ycash6 `GetScriptForPQKey`: the 35-byte TX_PQPKH, or `None` for a scheme
+/// [`is_pq_key_scheme_if`] refuses.
+pub fn pq_key_script_if(id: &PqKeyId, built: fn(PqFeature) -> bool) -> Option<Script> {
+    if !is_pq_key_scheme_if(id.scheme, built) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(35);
+    bytes.push(32);
+    bytes.extend_from_slice(&id.key_hash);
+    bytes.push(OP_RESERVED + id.scheme);
+    bytes.push(OP_CHECKPQSIG);
+    Some(Script::new(&bytes))
+}
+
+/// ycash6 `GetScriptForPQMultisig`: the 35-byte TX_PQMULTISIG. Like ycash6 it does not ask
+/// whether multisig is built.
+pub fn pq_multisig_script(id: &PqMultisigId) -> Script {
+    id.script()
+}
+
+/// The address-index key of a post-quantum form (ycash6 `CScript::AddressHash`):
+/// `Hash160(n || hash)`, `n` being the script's `OP_n` minus `OP_RESERVED` (the scheme of a
+/// TX_PQPKH, 2 for a multisig).
+pub fn pq_index_hash(n: u8, hash: &[u8; 32]) -> [u8; 20] {
+    let mut id = [0u8; 33];
+    id[0] = n;
+    id[1..].copy_from_slice(hash);
+    kogany_vault::template::hash160(&id)
+}
+
+/// The position of a network kind in the version tables of `codecs::address`.
+fn version_index(network_kind: NetworkKind) -> usize {
+    match network_kind {
+        NetworkKind::Mainnet => 0,
+        NetworkKind::Testnet => 1,
+        NetworkKind::Regtest => 2,
+    }
+}
+
+/// The Bonsai address version of `network_kind` (`sqb…`, `tqb…`, `rqb…`).
+pub fn bonsai_address_version(network_kind: NetworkKind) -> &'static [u8; 3] {
+    &kogany_yellowback::codecs::address::PQ_BONSAI_VERSIONS[version_index(network_kind)]
+}
+
+/// The multisig address version of `network_kind` (`sqk…`, `tqk…`, `rqk…`).
+pub fn multisig_address_version(network_kind: NetworkKind) -> &'static [u8; 3] {
+    &kogany_yellowback::codecs::address::PQ_MULTISIG_VERSIONS[version_index(network_kind)]
+}
+
+impl Script {
+    /// The TX_PQMULTISIG policy id where this build has multisig ([`match_pq_multisig_if`] with
+    /// [`pq_forms_built`]).
+    pub fn pq_multisig_id_if_built(&self) -> Option<PqMultisigId> {
+        match_pq_multisig_if(self.as_raw_bytes(), pq_forms_built())
+    }
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod form_tests {
+    use super::*;
+
+    const ALL: fn(PqFeature) -> bool = |_| true;
+    const NONE: fn(PqFeature) -> bool = |_| false;
+
+    fn form(n: u8, op: u8) -> Vec<u8> {
+        let mut s = vec![32];
+        s.extend_from_slice(&[0xab; 32]);
+        s.extend_from_slice(&[n, op]);
+        s
+    }
+
+    /// The forms are matched only where built, and their scripts round-trip.
+    #[test]
+    fn forms_match_only_where_built() {
+        let bonsai = form(0x53, OP_CHECKPQSIG);
+        let multisig = form(0x52, OP_CHECKPQMULTISIG);
+        assert_eq!(match_pq_key_hash_if(&bonsai, NONE), None);
+        assert_eq!(match_pq_multisig_if(&multisig, NONE), None);
+        let id = match_pq_key_hash_if(&bonsai, ALL).expect("Bonsai");
+        assert_eq!(id.scheme, SCHEME_BONSAI);
+        assert_eq!(
+            pq_key_script_if(&id, ALL).unwrap().as_raw_bytes(),
+            &bonsai[..]
+        );
+        assert_eq!(pq_key_script_if(&id, NONE), None);
+        let ms = match_pq_multisig_if(&multisig, ALL).expect("multisig");
+        assert_eq!(pq_multisig_script(&ms).as_raw_bytes(), &multisig[..]);
+        // Neighbours: OP_1/OP_3 multisig, OP_4 key hash, wrong length.
+        for bad in [
+            form(0x51, OP_CHECKPQMULTISIG),
+            form(0x53, OP_CHECKPQMULTISIG),
+        ] {
+            assert_eq!(match_pq_multisig_if(&bad, ALL), None);
+        }
+        assert_eq!(match_pq_key_hash_if(&form(0x54, OP_CHECKPQSIG), ALL), None);
+        assert_eq!(match_pq_key_hash_if(&bonsai[1..], ALL), None);
+    }
+
+    /// The index key is ycash6's `Hash160(n || hash)`.
+    #[test]
+    fn index_hash_is_hash160_of_n_and_hash() {
+        let mut pre = vec![3u8];
+        pre.extend_from_slice(&[0xab; 32]);
+        assert_eq!(
+            pq_index_hash(3, &[0xab; 32]),
+            kogany_vault::template::hash160(&pre)
+        );
+    }
+
+    /// Step 1 of IN-7b: with Bonsai forced on, an `OP_3` script is a key and no YED holder; for
+    /// every other 35-byte script of every vector file the key id is the one kogany-yellowback's
+    /// holder rule gave before (`holder_key` + `pq_key_script`), built or not.
+    #[test]
+    fn the_key_matcher_agrees_with_the_holder_rule_on_every_vector_file() {
+        use kogany_yellowback::codecs::script::{holder_key, pq_key_script, Holder};
+        let today = |bytes: &[u8]| {
+            let Some(Holder::Pq(owner)) = holder_key(bytes) else {
+                return None;
+            };
+            (pq_key_script(&owner).as_deref() == Some(bytes)).then_some(PqKeyId {
+                scheme: owner.scheme,
+                key_hash: owner.hash.0,
+            })
+        };
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/yellowback");
+        let mut seen = 0;
+        let mut bonsai = 0;
+        for entry in std::fs::read_dir(dir).expect("vector dir") {
+            let text = std::fs::read_to_string(entry.expect("entry").path()).unwrap_or_default();
+            for word in text.split(|c: char| !c.is_ascii_hexdigit()) {
+                if word.len() != 70 {
+                    continue;
+                }
+                let bytes = hex::decode(word).expect("hex");
+                seen += 1;
+                if bytes[33] == 0x53 && bytes[34] == OP_CHECKPQSIG && bytes[0] == 32 {
+                    bonsai += 1;
+                    assert!(match_pq_key_hash_if(&bytes, ALL).is_some());
+                    assert_eq!(match_pq_key_hash_if(&bytes, NONE), None);
+                    assert!(!matches!(holder_key(&bytes), Some(Holder::Pq(_))));
+                    continue;
+                }
+                assert_eq!(match_pq_key_hash_if(&bytes, ALL), today(&bytes), "{word}");
+                assert_eq!(match_pq_key_hash_if(&bytes, NONE), today(&bytes), "{word}");
+            }
+        }
+        assert!(seen > 0 && bonsai > 0, "{seen} {bonsai}");
+    }
+}

@@ -254,7 +254,9 @@ pub fn decode_pq_address(network: &Network, encoded: &str) -> Option<PqAddress> 
     };
 
     let versions = pq_address_versions(network);
-    let owner = decode_pq(encoded, versions)?;
+    let Some(owner) = decode_pq(encoded, versions) else {
+        return decode_bonsai_address(network, encoded);
+    };
     // `pq_key_script` refuses an unregistered scheme (`pq::IsKnownScheme`).
     let script = pq_key_script(&owner)?;
     Some(PqAddress {
@@ -263,6 +265,132 @@ pub fn decode_pq_address(network: &Network, encoded: &str) -> Option<PqAddress> 
         scheme: owner.scheme,
         scheme_name: pq_scheme_name(owner.scheme),
         key_hash: hex::encode(owner.hash.0),
+    })
+}
+
+/// Does `network` have Bonsai addresses: this build has Bonsai and the network a Bonsai height
+/// (ycash6 `BonsaiVersionIfBuilt`, `src/key_io.cpp`).
+fn has_bonsai_addresses(network: &Network) -> bool {
+    use zakura_chain::{parameters::PqFeature, transparent::pq_multisig::pq_forms_built};
+    pq_forms_built()(PqFeature::Bonsai) && network.pq_bonsai_height().is_some()
+}
+
+/// A Bonsai address (`sqb…`, `tqb…`, `rqb…`) of `network` where it has them; scheme 3.
+fn decode_bonsai_address(network: &Network, encoded: &str) -> Option<PqAddress> {
+    use kogany_yellowback::codecs::{address::decode_versioned_hash, base58::decode_base58_check};
+    use zakura_chain::transparent::pq_multisig::{
+        bonsai_address_version, pq_forms_built, pq_key_script_if, SCHEME_BONSAI,
+    };
+    if !has_bonsai_addresses(network) {
+        return None;
+    }
+    let data = decode_base58_check(encoded)?;
+    let key_hash = decode_versioned_hash(&data, bonsai_address_version(network.kind()))?;
+    let id = transparent::PqKeyId {
+        scheme: SCHEME_BONSAI,
+        key_hash,
+    };
+    let script = pq_key_script_if(&id, pq_forms_built())?;
+    Some(PqAddress {
+        address: encode_pq_key_address(network, &id)?,
+        script_pub_key: hex::encode(script.as_raw_bytes()),
+        scheme: SCHEME_BONSAI,
+        scheme_name: pq_scheme_name(SCHEME_BONSAI),
+        key_hash: hex::encode(key_hash),
+    })
+}
+
+/// ycash6 `EncodeDestination(CPQKeyID)` on `network`: the scheme-visible plain-YEC address, a
+/// Bonsai one where the network has them; `None` where ycashd encodes `""`.
+pub fn encode_pq_key_address(network: &Network, id: &transparent::PqKeyId) -> Option<String> {
+    use kogany_yellowback::codecs::address::{encode_pq, encode_versioned_hash};
+    use zakura_chain::transparent::pq_multisig::{bonsai_address_version, SCHEME_BONSAI};
+    if id.scheme == SCHEME_BONSAI {
+        return has_bonsai_addresses(network)
+            .then(|| encode_versioned_hash(bonsai_address_version(network.kind()), &id.key_hash));
+    }
+    encode_pq(
+        &kogany_vault::PqOwner {
+            scheme: id.scheme,
+            hash: kogany_vault::Hash32(id.key_hash),
+        },
+        pq_address_versions(network),
+    )
+}
+
+/// ycash6 `EncodeDestination(CPQMultisigID)` on `network`: `sqk…`/`tqk…`/`rqk…`, `None` where
+/// multisig is not built.
+pub fn encode_pq_multisig_address(
+    network: &Network,
+    id: &transparent::PqMultisigId,
+) -> Option<String> {
+    use kogany_yellowback::codecs::address::encode_versioned_hash;
+    use zakura_chain::{
+        parameters::PqFeature,
+        transparent::pq_multisig::{multisig_address_version, pq_forms_built},
+    };
+    pq_forms_built()(PqFeature::Multisig)
+        .then(|| encode_versioned_hash(multisig_address_version(network.kind()), &id.policy_hash))
+}
+
+/// A Falcon multisig address as `validateaddress` describes it (ycash6 `DescribeAddressVisitor`
+/// of a `CPQMultisigID`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PqMultisigAddress {
+    /// The address, re-encoded.
+    pub address: String,
+    /// The hex TX_PQMULTISIG script, `<policyHash:32> OP_2 OP_CHECKPQMULTISIG`.
+    pub script_pub_key: String,
+    /// The policy id.
+    pub id: transparent::PqMultisigId,
+}
+
+/// The `pqmultisig` object of `validateaddress` and `z_validateaddress` (ycash6
+/// doc/yellowback-rpc.md): the policy hash, and `k` and `n` null, since an address shows only the
+/// hash (a wallet that holds the policy fills them; kogany has none).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PqMultisigInfo {
+    /// The policy hash, hex.
+    #[serde(rename = "policyhash")]
+    pub policy_hash: String,
+    /// The threshold: null here.
+    pub k: Option<u8>,
+    /// The number of keys: null here.
+    pub n: Option<u8>,
+}
+
+impl PqMultisigAddress {
+    /// The `pqmultisig` object.
+    pub fn info(&self) -> PqMultisigInfo {
+        PqMultisigInfo {
+            policy_hash: hex::encode(self.id.policy_hash),
+            k: None,
+            n: None,
+        }
+    }
+}
+
+/// Decodes a Falcon multisig address of `network` (ycash6 `DecodeDestination`), only where
+/// multisig is built.
+pub fn decode_pq_multisig_address(network: &Network, encoded: &str) -> Option<PqMultisigAddress> {
+    use kogany_yellowback::codecs::{address::decode_versioned_hash, base58::decode_base58_check};
+    use zakura_chain::{
+        parameters::PqFeature,
+        transparent::pq_multisig::{multisig_address_version, pq_forms_built, pq_multisig_script},
+    };
+    if !pq_forms_built()(PqFeature::Multisig) {
+        return None;
+    }
+    let data = decode_base58_check(encoded)?;
+    let policy_hash = decode_versioned_hash(&data, multisig_address_version(network.kind()))?;
+    let id = transparent::PqMultisigId {
+        scheme: transparent::pq_multisig::PQ_MULTISIG_SCHEME,
+        policy_hash,
+    };
+    Some(PqMultisigAddress {
+        address: encode_pq_multisig_address(network, &id)?,
+        script_pub_key: hex::encode(pq_multisig_script(&id).as_raw_bytes()),
+        id,
     })
 }
 
@@ -458,12 +586,25 @@ pub fn insight_address(text: &str) -> Option<transparent::Address> {
 pub fn insight_address_on(network: &Network, text: &str) -> Option<transparent::Address> {
     use kogany_yellowback::codecs::{address::decode_any_address, script::Holder};
     if let Ok(address) = text.parse::<transparent::Address>() {
-        let expected = if matches!(address, transparent::Address::PayToPqKeyHash { .. }) {
+        let expected = if matches!(
+            address,
+            transparent::Address::PayToPqKeyHash { .. }
+                | transparent::Address::PayToPqMultisig { .. }
+        ) {
             network.kind()
         } else {
             network.t_addr_kind()
         };
-        return (address.network_kind() == expected).then_some(address);
+        // A Bonsai address only on a network with a Bonsai height (ycash6 `BonsaiVersionIfBuilt`).
+        let bonsai = matches!(
+            address,
+            transparent::Address::PayToPqKeyHash {
+                scheme: transparent::pq_multisig::SCHEME_BONSAI,
+                ..
+            }
+        );
+        return (address.network_kind() == expected && (!bonsai || has_bonsai_addresses(network)))
+            .then_some(address);
     }
     let params = kogany_yellowback::params::params_for_network(&chain_name(network))?;
     Some(match decode_any_address(text, &params)? {
@@ -567,6 +708,9 @@ pub fn order_address_utxos_as_ycashd(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod pq_forms_tests;
 
 /// The chain transaction count and the transparent pools by type after the block `hash` (beta3
 /// items 2 and 11), or `None` when the state does not have the block or cannot answer: the

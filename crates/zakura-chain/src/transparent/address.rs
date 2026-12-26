@@ -69,6 +69,84 @@ pub enum Address {
         /// `SHA256(scheme ‖ pk)`.
         key_hash: [u8; 32],
     },
+
+    /// Ycash (beta7): a Falcon multisig policy (ycash6 `CPQMultisigID`), `Base58Check(version ‖
+    /// policyHash)` (`sqk…`, `tqk…`, `rqk…`), only where multisig is built. The address index keys
+    /// it by `Hash160(2 ‖ policyHash)` under a type of its own (ycash6 `P2PQMULTISIG`).
+    #[cfg(feature = "ycash")]
+    PayToPqMultisig {
+        /// Production, test, or other network
+        network_kind: NetworkKind,
+        /// The policy hash, as pushed in the script.
+        policy_hash: [u8; 32],
+    },
+}
+
+/// Ycash (beta7): the address version of a Bonsai key or a multisig policy, `None` where this
+/// build does not have the form (ycash6 `BonsaiVersionIfBuilt`, `MultisigVersionIfBuilt`; the
+/// network's Bonsai height is asked by the RPC that knows the network).
+#[cfg(feature = "ycash")]
+fn new_form_version(address: &Address) -> Option<(&'static [u8; 3], &[u8; 32])> {
+    use super::pq_multisig::{
+        bonsai_address_version, multisig_address_version, pq_forms_built, SCHEME_BONSAI,
+    };
+    use crate::parameters::PqFeature;
+    let built = pq_forms_built();
+    match address {
+        Address::PayToPqKeyHash {
+            network_kind,
+            scheme: SCHEME_BONSAI,
+            key_hash,
+        } if built(PqFeature::Bonsai) => Some((bonsai_address_version(*network_kind), key_hash)),
+        Address::PayToPqMultisig {
+            network_kind,
+            policy_hash,
+        } if built(PqFeature::Multisig) => {
+            Some((multisig_address_version(*network_kind), policy_hash))
+        }
+        _ => None,
+    }
+}
+
+/// Ycash (beta7): a Bonsai or multisig address's Base58Check payload, where built.
+#[cfg(feature = "ycash")]
+fn decode_new_form(data: &[u8]) -> Option<Address> {
+    use super::pq_multisig::{
+        bonsai_address_version, multisig_address_version, pq_forms_built, SCHEME_BONSAI,
+    };
+    use crate::parameters::PqFeature;
+    use kogany_yellowback::codecs::address::decode_versioned_hash;
+    let built = pq_forms_built();
+    [
+        NetworkKind::Mainnet,
+        NetworkKind::Testnet,
+        NetworkKind::Regtest,
+    ]
+    .into_iter()
+    .find_map(|network_kind| {
+        if built(PqFeature::Bonsai) {
+            if let Some(key_hash) =
+                decode_versioned_hash(data, bonsai_address_version(network_kind))
+            {
+                return Some(Address::PayToPqKeyHash {
+                    network_kind,
+                    scheme: SCHEME_BONSAI,
+                    key_hash,
+                });
+            }
+        }
+        if built(PqFeature::Multisig) {
+            if let Some(policy_hash) =
+                decode_versioned_hash(data, multisig_address_version(network_kind))
+            {
+                return Some(Address::PayToPqMultisig {
+                    network_kind,
+                    policy_hash,
+                });
+            }
+        }
+        None
+    })
 }
 
 /// Ycash (kogany): `PlainPQAddressVersions` (ycash6 `src/key_io.cpp`, D-Q-20, D-9): one 3-byte
@@ -152,7 +230,8 @@ impl From<Address> for ZcashAddress {
             } => ZcashAddress::from_tex(network_kind.into(), validating_key_hash),
             // ZcashAddress has no post-quantum form; its index key is the closest name.
             #[cfg(feature = "ycash")]
-            Address::PayToPqKeyHash { network_kind, .. } => {
+            Address::PayToPqKeyHash { network_kind, .. }
+            | Address::PayToPqMultisig { network_kind, .. } => {
                 ZcashAddress::from_transparent_p2pkh(network_kind.into(), taddr.hash_bytes())
             }
         }
@@ -172,6 +251,10 @@ impl TryFrom<Address> for TransparentAddress {
             #[cfg(feature = "ycash")]
             Address::PayToPqKeyHash { .. } => {
                 Err("TransparentAddress can't be a post-quantum address")
+            }
+            #[cfg(feature = "ycash")]
+            Address::PayToPqMultisig { .. } => {
+                Err("TransparentAddress can't be a post-quantum multisig address")
             }
         }
     }
@@ -213,12 +296,31 @@ impl fmt::Debug for Address {
                 .field("scheme", scheme)
                 .field("key_hash", &hex::encode(key_hash))
                 .finish(),
+            #[cfg(feature = "ycash")]
+            Address::PayToPqMultisig {
+                network_kind,
+                policy_hash,
+            } => debug_struct
+                .field("network_kind", network_kind)
+                .field("policy_hash", &hex::encode(policy_hash))
+                .finish(),
         }
     }
 }
 
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        // Ycash (beta7): Bonsai and multisig, "" where not built (ycash6 `EncodeVersionedHash`).
+        #[cfg(feature = "ycash")]
+        if let Some((version, hash)) = new_form_version(self) {
+            return f.write_str(&kogany_yellowback::codecs::address::encode_versioned_hash(
+                version, hash,
+            ));
+        }
+        #[cfg(feature = "ycash")]
+        if matches!(self, Address::PayToPqMultisig { .. }) {
+            return Ok(());
+        }
         // Ycash (D-9): ycash6 `EncodePQAddress`, "" for a scheme without a version.
         #[cfg(feature = "ycash")]
         if let Address::PayToPqKeyHash {
@@ -255,7 +357,7 @@ impl std::str::FromStr for Address {
             // Ycash (kogany W7-b): a plain-YEC post-quantum address (D-Q-20).
             #[cfg(feature = "ycash")]
             {
-                if let Some(address) = decode_plain_pq(&data) {
+                if let Some(address) = decode_plain_pq(&data).or_else(|| decode_new_form(&data)) {
                     return Ok(address);
                 }
                 if data.len() != TRANSPARENT_PAYLOAD_LEN {
@@ -324,11 +426,23 @@ impl ZcashSerialize for Address {
                 writer.write_all(validating_key_hash)?
             }
             #[cfg(feature = "ycash")]
+            Address::PayToPqMultisig { policy_hash, .. } => {
+                if let Some((version, _)) = new_form_version(self) {
+                    writer.write_all(version)?;
+                }
+                writer.write_all(policy_hash)?
+            }
+            #[cfg(feature = "ycash")]
             Address::PayToPqKeyHash {
                 network_kind,
                 scheme,
                 key_hash,
             } => {
+                if let Some((version, _)) = new_form_version(self) {
+                    writer.write_all(version)?;
+                    writer.write_all(key_hash)?;
+                    return Ok(());
+                }
                 // D-9: the version names the scheme; an unregistered scheme has none (ycash6
                 // encodes "" for it) and writes the bare key hash, which decodes as nothing.
                 if let Some((_, version)) = plain_pq_address_versions(*network_kind)
@@ -410,6 +524,8 @@ impl Address {
             Address::Tex { network_kind, .. } => *network_kind,
             #[cfg(feature = "ycash")]
             Address::PayToPqKeyHash { network_kind, .. } => *network_kind,
+            #[cfg(feature = "ycash")]
+            Address::PayToPqMultisig { network_kind, .. } => *network_kind,
         }
     }
 
@@ -435,12 +551,11 @@ impl Address {
             #[cfg(feature = "ycash")]
             Address::PayToPqKeyHash {
                 scheme, key_hash, ..
-            } => {
-                let mut id = [0u8; 33];
-                let (s, h) = id.split_at_mut(1);
-                s.copy_from_slice(&[scheme]);
-                h.copy_from_slice(&key_hash);
-                kogany_vault::template::hash160(&id)
+            } => super::pq_multisig::pq_index_hash(scheme, &key_hash),
+            // ... and of a TX_PQMULTISIG: Hash160(2 ‖ policyHash).
+            #[cfg(feature = "ycash")]
+            Address::PayToPqMultisig { policy_hash, .. } => {
+                super::pq_multisig::pq_index_hash(super::pq_multisig::MULTISIG_SCHEME, &policy_hash)
             }
         }
     }
@@ -473,12 +588,22 @@ impl Address {
             Address::PayToPqKeyHash {
                 scheme, key_hash, ..
             } => {
-                let owner = kogany_vault::PqOwner {
+                let id = super::PqKeyId {
                     scheme: *scheme,
-                    hash: kogany_vault::Hash32(*key_hash),
+                    key_hash: *key_hash,
                 };
-                script_bytes =
-                    kogany_yellowback::codecs::script::pq_key_script(&owner).unwrap_or_default();
+                return super::pq_multisig::pq_key_script_if(
+                    &id,
+                    super::pq_multisig::pq_forms_built(),
+                )
+                .unwrap_or_else(|| Script::new(&[]));
+            }
+            #[cfg(feature = "ycash")]
+            Address::PayToPqMultisig { policy_hash, .. } => {
+                return super::pq_multisig::pq_multisig_script(&super::PqMultisigId {
+                    scheme: super::pq_multisig::PQ_MULTISIG_SCHEME,
+                    policy_hash: *policy_hash,
+                });
             }
         };
 

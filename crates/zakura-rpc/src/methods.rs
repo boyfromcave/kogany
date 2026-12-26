@@ -2890,7 +2890,11 @@ where
             #[cfg(feature = "ycash")]
             transactions: block_index_info.and_then(|info| info.chain_tx_count),
             #[cfg(feature = "ycash")]
-            transparent_pools: Some(TransparentPoolsInfo::new(block_index_info.as_ref(), false)),
+            transparent_pools: Some(TransparentPoolsInfo::new_on(
+                block_index_info.as_ref(),
+                false,
+                self.network.pq_bonsai_height().is_some(),
+            )),
             #[cfg(feature = "ycash")]
             sapling_no_deposit: SaplingNoDepositInfo::of(network, tip_height),
             #[cfg(feature = "ycash")]
@@ -3220,11 +3224,12 @@ where
                             height,
                             block_commitments,
                         )),
-                        transparent_pools: Some(TransparentPoolsInfo::new(
+                        transparent_pools: Some(TransparentPoolsInfo::new_on(
                             types::ycash::block_index_info(self.read_state.clone(), hash)
                                 .await
                                 .as_ref(),
                             true,
+                            network.pq_bonsai_height().is_some(),
                         )),
                         previous_block_hash: Some(previous_block_hash),
                         next_block_hash: None,
@@ -3557,7 +3562,11 @@ where
                     block_commitments,
                 )),
                 #[cfg(feature = "ycash")]
-                transparent_pools: Some(TransparentPoolsInfo::new(block_index_info.as_ref(), true)),
+                transparent_pools: Some(TransparentPoolsInfo::new_on(
+                    block_index_info.as_ref(),
+                    true,
+                    self.network.pq_bonsai_height().is_some(),
+                )),
                 previous_block_hash: Some(previous_block_hash),
                 next_block_hash,
             })))
@@ -4401,10 +4410,12 @@ where
             // ycashd names a post-quantum key with the caller's form (`AddressNames`).
             for utxo in &mut response_utxos {
                 let name = match utxo.address() {
-                    pq @ Address::PayToPqKeyHash { .. } => named
-                        .iter()
-                        .find(|(a, _)| a == pq)
-                        .map_or_else(|| pq.to_string(), |(_, text)| (*text).clone()),
+                    pq @ (Address::PayToPqKeyHash { .. } | Address::PayToPqMultisig { .. }) => {
+                        named
+                            .iter()
+                            .find(|(a, _)| a == pq)
+                            .map_or_else(|| pq.to_string(), |(_, text)| (*text).clone())
+                    }
                     other => other.to_string(),
                 };
                 if name != utxo.address().to_string() {

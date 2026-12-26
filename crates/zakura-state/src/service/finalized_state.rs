@@ -86,6 +86,8 @@ pub mod treestate_artifact;
 pub mod treestate_export;
 mod vct;
 pub mod vct_treestate_audit;
+#[cfg(feature = "ycash")]
+mod ycash_form_rows;
 mod zakura_db;
 
 pub(crate) use zakura_db::shielded::{update_note_commitment_trees, MAINTAINS_SPROUT_TREE};

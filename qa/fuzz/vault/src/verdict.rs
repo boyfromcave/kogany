@@ -76,6 +76,7 @@ fn dest(d: Option<Destination>) -> String {
         Some(Destination::PubKeyHash(k)) => format!("key:{}", hex::encode(k)),
         Some(Destination::ScriptHash(s)) => format!("script:{}", hex::encode(s)),
         Some(Destination::PqKeyHash(q)) => format!("pq:{}:{}", q.scheme, hex::encode(q.key_hash)),
+        Some(Destination::PqMultisig(m)) => format!("pqmultisig:{}", hex::encode(m.policy_hash)),
     }
 }
 

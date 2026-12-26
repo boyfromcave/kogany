@@ -12,10 +12,11 @@
 //! `.maxstandardscriptsig` and `.branchids`) are replayed in `zakura-consensus`
 //! `transaction/check/pq_multisig_standard/tests.rs`.
 //!
-//! This tree has no multisig address type yet. The address rows are read with the decoder of
-//! this file, [`decode_multisig_address`] (Base58Check of `version:3 || policyHash:32`); when
-//! the type arrives it takes that function's place and [`policy_address_rows_replay`] says so
-//! by failing.
+//! The multisig address type ([`Address::PayToPqMultisig`]) is parsed only where this build has
+//! multisig ([`crate::parameters::PqFeature::is_built`]), and this build does not, so the address
+//! rows are read with the decoder of this file, [`decode_multisig_address`] (Base58Check of
+//! `version:3 || policyHash:32`); [`policy_address_rows_replay`] fails once the parser takes
+//! these texts, and the decoder then gives way to it.
 //!
 //! Not replayed, and why:
 //!
@@ -269,8 +270,8 @@ fn policy_address_rows_replay() {
                     "{text} on {other}"
                 );
             }
-            // The address type is not in this tree: when it is, it replaces
-            // `decode_multisig_address` in this file and this line goes.
+            // This build does not have multisig, so the parser refuses the text: when it has,
+            // the parser replaces `decode_multisig_address` in this file and this line goes.
             assert!(text.parse::<Address>().is_err(), "{text}");
             assert!(seen.insert(text.to_owned()), "an address twice");
         }

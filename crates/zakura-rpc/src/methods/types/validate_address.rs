@@ -77,6 +77,17 @@ pub struct ValidateAddressResponse {
     #[serde(rename = "pqkeyhash", skip_serializing_if = "Option::is_none", default)]
     #[new(default)]
     pub(crate) pq_key_hash: Option<String>,
+
+    /// Ycash (beta7): a Falcon multisig address's policy (`sqk…`/`tqk…`/`rqk…`), with
+    /// `pqscheme` 2 and no `pqschemename` or `pqkeyhash` (ycash6 `DescribeAddressVisitor`).
+    #[cfg(feature = "ycash")]
+    #[serde(
+        rename = "pqmultisig",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    #[new(default)]
+    pub(crate) pq_multisig: Option<super::ycash::PqMultisigInfo>,
 }
 
 impl ValidateAddressResponse {
@@ -105,6 +116,20 @@ pub fn validate_address(
                 pq_scheme: Some(pq.scheme),
                 pq_scheme_name: Some(pq.scheme_name.to_string()),
                 pq_key_hash: Some(pq.key_hash),
+                pq_multisig: None,
+            });
+        }
+        #[cfg(feature = "ycash")]
+        if let Some(ms) = super::ycash::decode_pq_multisig_address(&network, &raw_address) {
+            return Ok(ValidateAddressResponse {
+                is_valid: true,
+                pq_multisig: Some(ms.info()),
+                address: Some(ms.address),
+                script_pub_key: Some(ms.script_pub_key),
+                is_script: Some(false),
+                pq_scheme: Some(transparent_pq_multisig_scheme()),
+                pq_scheme_name: None,
+                pq_key_hash: None,
             });
         }
         return Ok(ValidateAddressResponse::invalid());
@@ -153,5 +178,13 @@ pub fn validate_address(
         pq_scheme_name: None,
         #[cfg(feature = "ycash")]
         pq_key_hash: None,
+        #[cfg(feature = "ycash")]
+        pq_multisig: None,
     })
+}
+
+/// The `pqscheme` of a multisig address: its keys' scheme, FN-DSA-512.
+#[cfg(feature = "ycash")]
+fn transparent_pq_multisig_scheme() -> u8 {
+    zakura_chain::transparent::pq_multisig::MULTISIG_SCHEME
 }

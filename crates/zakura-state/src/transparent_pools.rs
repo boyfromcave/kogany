@@ -23,8 +23,11 @@ use zakura_chain::{amount::MAX_MONEY, block, transparent};
 /// ycash6 `valuepools::PoolClass`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum PoolClass {
-    /// TX_PQPKH: exactly `0x20 <keyHash:32> OP_1|OP_2 OP_CHECKPQSIG`.
+    /// TX_PQPKH: exactly `0x20 <keyHash:32> OP_1|OP_2 OP_CHECKPQSIG`; `OP_3` too where Bonsai
+    /// is built.
     TransparentPq,
+    /// TX_PQMULTISIG: never where multisig is not built.
+    PqMultisig,
     /// TX_PQCHANNEL.
     PqChannel,
     /// TX_VAULT.
@@ -40,14 +43,14 @@ pub enum PoolClass {
 pub struct ScriptClass {
     /// The class.
     pub class: PoolClass,
-    /// [`PoolClass::TransparentPq`]: the scheme byte (1 or 2); 0 otherwise.
+    /// [`PoolClass::TransparentPq`]: the scheme byte (1, 2 or 3); 0 otherwise.
     pub pq_scheme: u8,
     /// [`PoolClass::Vault`] or [`PoolClass::VaultIntent`] whose template tag is the YED module's.
     pub yed: bool,
 }
 
-/// The class of `script`. Pure and byte-level: the same answer on every node, whatever its
-/// options (ycash6 `ClassifyTransparentScript`, with kogany's matchers in the same order).
+/// The class of `script`. Pure and byte-level: the same answer on every node that has built the
+/// same forms, whatever its options and at every height (ycash6 `ClassifyTransparentScript`, with kogany's matchers in the same order).
 pub fn classify_transparent_script(script: &transparent::Script) -> ScriptClass {
     use kogany_yellowback::codecs::script::{match_pq_channel, YED_TAG};
 
@@ -59,6 +62,9 @@ pub fn classify_transparent_script(script: &transparent::Script) -> ScriptClass 
 
     if let Some(id) = script.pq_key_id() {
         return class(PoolClass::TransparentPq, id.scheme, false);
+    }
+    if script.pq_multisig_id_if_built().is_some() {
+        return class(PoolClass::PqMultisig, 0, false);
     }
     let bytes = script.as_raw_bytes();
     if match_pq_channel(bytes).is_some() {
@@ -108,6 +114,10 @@ pub struct TransparentPools {
     pub pq1: i64,
     /// `transparent_pq`, scheme 2 (FN-DSA-512).
     pub pq2: i64,
+    /// `transparent_pq`, scheme 3 (Bonsai).
+    pub pq3: i64,
+    /// `pq_multisig`.
+    pub multisig: i64,
     /// `pq_channel`.
     pub channel: i64,
     /// `vault`.
@@ -122,7 +132,7 @@ pub struct TransparentPools {
 
 /// A signed running total: wide enough that no sum of 64-bit amounts can overflow it.
 #[derive(Copy, Clone, Default)]
-struct Wide([i128; 8]);
+struct Wide([i128; AMOUNTS]);
 
 impl Wide {
     fn add_output(&mut self, output: &transparent::Output, sign: i128) {
@@ -130,13 +140,12 @@ impl Wide {
         let class = classify_transparent_script(&output.lock_script);
         self.0[0] += value;
         match class.class {
-            PoolClass::TransparentPq => {
-                if class.pq_scheme == 1 {
-                    self.0[1] += value
-                } else {
-                    self.0[2] += value
-                }
-            }
+            PoolClass::TransparentPq => match class.pq_scheme {
+                1 => self.0[1] += value,
+                2 => self.0[2] += value,
+                _ => self.0[8] += value,
+            },
+            PoolClass::PqMultisig => self.0[9] += value,
             PoolClass::PqChannel => self.0[3] += value,
             PoolClass::Vault => {
                 self.0[4] += value;
@@ -155,13 +164,16 @@ impl Wide {
     }
 }
 
-impl TransparentPools {
-    /// The length of [`Self::to_bytes`].
-    pub const DISK_LEN: usize = 1 + 8 * 8;
-    /// The record version byte.
-    const DISK_VERSION: u8 = 1;
+/// The number of stored amounts.
+const AMOUNTS: usize = 10;
 
-    fn amounts(&self) -> [i64; 8] {
+impl TransparentPools {
+    /// The length of [`Self::to_bytes`] in version 1: the first eight amounts.
+    pub const DISK_LEN: usize = 1 + 8 * 8;
+    /// The length in version 2: also `pq3` and `multisig`.
+    pub const DISK_LEN_V2: usize = 1 + 8 * AMOUNTS;
+
+    fn amounts(&self) -> [i64; AMOUNTS] {
         [
             self.transparent,
             self.pq1,
@@ -171,15 +183,20 @@ impl TransparentPools {
             self.intent,
             self.vault_yed,
             self.intent_yed,
+            self.pq3,
+            self.multisig,
         ]
     }
 
-    fn from_amounts(v: [i64; 8]) -> Self {
-        let [transparent, pq1, pq2, channel, vault, intent, vault_yed, intent_yed] = v;
+    fn from_amounts(v: [i64; AMOUNTS]) -> Self {
+        let [transparent, pq1, pq2, channel, vault, intent, vault_yed, intent_yed, pq3, multisig] =
+            v;
         Self {
             transparent,
             pq1,
             pq2,
+            pq3,
+            multisig,
             channel,
             vault,
             intent,
@@ -188,17 +205,25 @@ impl TransparentPools {
         }
     }
 
-    /// `transparent_pq`: both schemes.
+    /// `transparent_pq`: every scheme.
     pub fn transparent_pq(&self) -> i64 {
-        self.pq1.saturating_add(self.pq2)
+        self.pq1.saturating_add(self.pq2).saturating_add(self.pq3)
     }
 
     /// `transparent_ecc`: the total minus every other class.
     pub fn transparent_ecc(&self) -> i64 {
-        let rest: i128 = [self.pq1, self.pq2, self.channel, self.vault, self.intent]
-            .into_iter()
-            .map(i128::from)
-            .sum();
+        let rest: i128 = [
+            self.pq1,
+            self.pq2,
+            self.pq3,
+            self.multisig,
+            self.channel,
+            self.vault,
+            self.intent,
+        ]
+        .into_iter()
+        .map(i128::from)
+        .sum();
         i64::try_from(i128::from(self.transparent) - rest).unwrap_or(i64::MIN)
     }
 
@@ -245,7 +270,7 @@ impl TransparentPools {
                 wide.add_output(output, 1);
             }
         }
-        let mut amounts = [0i64; 8];
+        let mut amounts = [0i64; AMOUNTS];
         for (amount, wide) in amounts.iter_mut().zip(wide.0) {
             *amount = i64::try_from(wide).map_err(|_| TransparentPoolsError::TotalOutOfRange)?;
         }
@@ -272,7 +297,7 @@ impl TransparentPools {
         for output in created {
             wide.add_output(output, 1);
         }
-        let mut amounts = [0i64; 8];
+        let mut amounts = [0i64; AMOUNTS];
         for (amount, wide) in amounts.iter_mut().zip(wide.0) {
             *amount = i64::try_from(wide).map_err(|_| TransparentPoolsError::TotalOutOfRange)?;
         }
@@ -282,28 +307,43 @@ impl TransparentPools {
         }
         Ok(record)
     }
-    /// The on-disk form: a version byte, then the eight amounts as little-endian `u64`.
+    /// The on-disk form: a version byte, then the amounts as little-endian `u64`. Version 1
+    /// (eight amounts) is written while `pq3` and `multisig` are 0, version 2 (all ten)
+    /// otherwise, so a directory stays readable by 6.25.0-beta6 until the first such output
+    /// (ycash6 `valuepools::Record`).
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(Self::DISK_LEN);
-        bytes.push(Self::DISK_VERSION);
-        for amount in self.amounts() {
+        let (version, n) = if self.pq3 == 0 && self.multisig == 0 {
+            (1u8, 8)
+        } else {
+            (2u8, AMOUNTS)
+        };
+        let mut bytes = Vec::with_capacity(1 + 8 * n);
+        bytes.push(version);
+        for amount in &self.amounts()[..n] {
             bytes.extend_from_slice(&amount.to_le_bytes());
         }
         bytes
     }
 
-    /// The record in `bytes`, or `None` for an unknown version, a wrong length or totals out of
-    /// range (a corrupt row): nothing is ever computed from such a row.
+    /// The record in `bytes` (version 1 or 2), or `None` for an unknown version, a wrong length
+    /// or totals out of range (a corrupt row): nothing is ever computed from such a row.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let (version, rest) = bytes.split_first()?;
         let (chunks, []) = rest.as_chunks::<8>() else {
             return None;
         };
-        if *version != Self::DISK_VERSION {
+        let n = match version {
+            1 => 8,
+            2 => AMOUNTS,
+            _ => return None,
+        };
+        if chunks.len() != n {
             return None;
         }
-        let amounts: [[u8; 8]; 8] = chunks.try_into().ok()?;
-        let amounts = amounts.map(i64::from_le_bytes);
+        let mut amounts = [0i64; AMOUNTS];
+        for (amount, chunk) in amounts.iter_mut().zip(chunks) {
+            *amount = i64::from_le_bytes(*chunk);
+        }
         let record = Self::from_amounts(amounts);
         record.is_sane().then_some(record)
     }

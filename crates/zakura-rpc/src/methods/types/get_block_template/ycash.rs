@@ -282,13 +282,15 @@ pub fn decode_pq_miner_address(network: &Network, encoded: &str) -> Option<trans
     transparent::Script::new(&script).pq_key_id()
 }
 
+/// Is `encoded` a Falcon multisig address of `network` (where built): a `mining.miner_address`
+/// that the start refuses, as ycashd refuses it for `-mineraddress`.
+pub fn is_pq_multisig_address(network: &Network, encoded: &str) -> bool {
+    crate::methods::types::ycash::decode_pq_multisig_address(network, encoded).is_some()
+}
+
 /// The coinbase output script of a post-quantum miner key: its TX_PQPKH.
 pub fn pq_miner_script(key: &transparent::PqKeyId) -> Option<transparent::Script> {
-    kogany_yellowback::codecs::script::pq_key_script(&kogany_vault::bytes::PqOwner {
-        scheme: key.scheme,
-        hash: kogany_vault::bytes::Hash32(key.key_hash),
-    })
-    .map(|script| transparent::Script::new(&script))
+    transparent::pq_multisig::pq_key_script_if(key, transparent::pq_multisig::pq_forms_built())
 }
 
 /// What a pool reads of the PQ coinbase rule (pqready plan PQ-D4, PQ-D5, PQ-D22; ycashd

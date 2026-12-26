@@ -105,7 +105,9 @@ fn sum_by_class(unspent: &HashMap<transparent::OutPoint, transparent::Output>) -
         r.transparent += value;
         match class.class {
             PoolClass::TransparentPq if class.pq_scheme == 1 => r.pq1 += value,
-            PoolClass::TransparentPq => r.pq2 += value,
+            PoolClass::TransparentPq if class.pq_scheme == 2 => r.pq2 += value,
+            PoolClass::TransparentPq => r.pq3 += value,
+            PoolClass::PqMultisig => r.multisig += value,
             PoolClass::PqChannel => r.channel += value,
             PoolClass::Vault => {
                 r.vault += value;

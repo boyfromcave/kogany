@@ -578,6 +578,10 @@ impl DiskWriteBatch {
         let db = &zakura_db.db;
         let FinalizedBlock { block, height, .. } = finalized;
 
+        // beta7 IN-11: the rows of the new forms are complete up to this block.
+        #[cfg(feature = "ycash")]
+        self.prepare_form_rows_marker_batch(zakura_db, *height);
+
         if skip_transparent_indexes {
             self.prepare_utxo_set_batch(db, new_outputs_by_out_loc, spent_utxos_by_out_loc);
             return;

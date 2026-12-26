@@ -340,12 +340,18 @@ impl StartCmd {
         config: &ZakuradConfig,
         tip_height: Option<block::Height>,
     ) -> Result<(), Report> {
-        use zakura_rpc::ycash_mining::decode_pq_miner_address;
+        use zakura_rpc::ycash_mining::{decode_pq_miner_address, is_pq_multisig_address};
         let network = &config.network.network;
         let Some(address) = config.mining.miner_address.as_ref() else {
             return Ok(());
         };
         if let Some(encoded) = address.pq() {
+            if is_pq_multisig_address(network, encoded) {
+                return Err(eyre!(
+                    "Invalid address for mining.miner_address: '{encoded}' (a multisig address \
+                     cannot receive a coinbase)"
+                ));
+            }
             let Some(key) = decode_pq_miner_address(network, encoded) else {
                 return Err(eyre!(
                     "Invalid address for mining.miner_address: Unable to parse '{encoded}' as a \

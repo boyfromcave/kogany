@@ -358,7 +358,33 @@ fn classifier_agrees_with_the_pinned_vault_vectors() {
 }
 
 fn record(v: [i64; 8]) -> TransparentPools {
-    TransparentPools::from_amounts(v)
+    let mut all = [0; 10];
+    all[..8].copy_from_slice(&v);
+    TransparentPools::from_amounts(all)
+}
+
+/// beta7: version 1 while `pq3` and `multisig` are 0 (6.25.0-beta6 reads it), version 2 with
+/// both amounts otherwise; both are read, and a version 2 row of version 1's length is no record.
+#[test]
+fn record_version_2_holds_the_new_amounts() {
+    let v1 = record([1_000, 100, 200, 30, 400, 50, 150, 20]);
+    assert_eq!(v1.to_bytes()[0], 1);
+    let mut v2 = v1;
+    v2.pq3 = 7;
+    v2.multisig = 11;
+    assert!(v2.is_sane());
+    assert_eq!(v2.transparent_pq(), 307);
+    assert_eq!(v2.transparent_ecc(), 220 - 18);
+    let bytes = v2.to_bytes();
+    assert_eq!(bytes.len(), TransparentPools::DISK_LEN_V2);
+    assert_eq!(bytes[0], 2);
+    assert_eq!(TransparentPools::from_bytes(&bytes), Some(v2));
+    let mut short = v1.to_bytes();
+    short[0] = 2;
+    assert_eq!(TransparentPools::from_bytes(&short), None);
+    let mut long = bytes.clone();
+    long[0] = 1;
+    assert_eq!(TransparentPools::from_bytes(&long), None);
 }
 
 #[test]

@@ -84,6 +84,12 @@ fn ycash_kind(bytes: &[u8]) -> Option<&'static str> {
     if transparent::Script::new(bytes).pq_key_id().is_some() {
         return Some("pqpubkeyhash");
     }
+    if transparent::Script::new(bytes)
+        .pq_multisig_id_if_built()
+        .is_some()
+    {
+        return Some("pqmultisig");
+    }
     if kogany_yellowback::codecs::script::match_pq_channel(bytes).is_some() {
         return Some("pqchannel");
     }
@@ -106,13 +112,8 @@ fn encode_destination(destination: Destination, network: &Network) -> Option<Str
         Destination::ScriptHash(hash) => {
             transparent::Address::from_script_hash(network.t_addr_kind(), hash).to_string()
         }
-        Destination::PqKeyHash(id) => kogany_yellowback::codecs::address::encode_pq(
-            &kogany_vault::PqOwner {
-                scheme: id.scheme,
-                hash: kogany_vault::Hash32(id.key_hash),
-            },
-            super::ycash::pq_address_versions(network),
-        )?,
+        Destination::PqKeyHash(id) => super::ycash::encode_pq_key_address(network, &id)?,
+        Destination::PqMultisig(id) => super::ycash::encode_pq_multisig_address(network, &id)?,
     })
 }
 

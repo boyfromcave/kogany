@@ -71,6 +71,30 @@ pub const PLAIN_PQ_VERSIONS_REGTEST: PqAddressVersions = [
     (PQ_SCHEME_SLH_DSA_SHA2_128S, [0x4C, 0x56, 0x55]),
 ];
 
+/// The Bonsai (scheme 0x03) address version per network (ycash6 `PQBonsaiAddressVersion`,
+/// `src/key_io.cpp`): mainnet `4ddc8c` `sqb…`, the testnets `4f64a1` `tqb…`, regtest `4c5477`
+/// `rqb…`. `Base58Check(version || keyHash:32)`, plain YEC only: there is no Bonsai YED address.
+pub const PQ_BONSAI_VERSIONS: [[u8; 3]; 3] =
+    [[0x4D, 0xDC, 0x8C], [0x4F, 0x64, 0xA1], [0x4C, 0x54, 0x77]];
+
+/// The Falcon multisig address version per network (ycash6 `PQMultisigAddressVersion`):
+/// mainnet `4ddd99` `sqk…`, the testnets `4f65ae` `tqk…`, regtest `4c5584` `rqk…`.
+/// `Base58Check(version || policyHash:32)`, plain YEC only.
+pub const PQ_MULTISIG_VERSIONS: [[u8; 3]; 3] =
+    [[0x4D, 0xDD, 0x99], [0x4F, 0x65, 0xAE], [0x4C, 0x55, 0x84]];
+
+/// `Base58Check(version || hash:32)`, the Bonsai and multisig forms.
+pub fn encode_versioned_hash(version: &[u8; 3], hash: &[u8; 32]) -> String {
+    let mut data = version.to_vec();
+    data.extend_from_slice(hash);
+    encode_base58_check(&data)
+}
+
+/// The 32-byte hash of a decoded Base58Check payload that is exactly `version || hash:32`.
+pub fn decode_versioned_hash(data: &[u8], version: &[u8; 3]) -> Option<[u8; 32]> {
+    <[u8; 32]>::try_from(data.strip_prefix(version.as_slice())?).ok()
+}
+
 /// `PlainPQAddressVersions` (ycash6 `src/key_io.cpp`): the plain-YEC post-quantum versions of a
 /// ycashd network ID (`"main"`, `"test"`, `"regtest"`); `None` for any other.
 pub fn plain_pq_address_versions(network: &str) -> Option<&'static PqAddressVersions> {
