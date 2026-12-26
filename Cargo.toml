@@ -212,6 +212,12 @@ dependent-version = "fix"
 # so patching only some of them would put two copies of the rest in the graph.
 # At the fork's -legacy base each patched crate packages file for file to the
 # crates.io tarball this lock pinned before (fork scripts/verify_crates_io.py).
+#
+# Falcon multisig: the fork has no flag for OP_CHECKPQMULTISIG (0xc3). A rev whose
+# zcash_script `pq_multisig::eval` evaluates it turns the opcode on in consensus
+# by itself. Move this pin to such a rev only in the commit that makes
+# `PqFeature::Multisig.is_built()` true ("Switching on" in zakura-consensus
+# src/transaction/check/pq_multisig_standard.rs).
 [patch.crates-io]
 zakura-address          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "8da60c95b79510bb75eec72ad60360c7d179ab85" }
 zakura-bellman          = { git = "https://github.com/boyfromcave/zakura-common-ycash", rev = "8da60c95b79510bb75eec72ad60360c7d179ab85" }
