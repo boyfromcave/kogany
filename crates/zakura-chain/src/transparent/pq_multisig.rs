@@ -6,8 +6,7 @@
 //! `docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository). The policy parser
 //! and the policy hash are also ycash6's `ParsePQMultisigPolicy` and `PQMultisigPolicyHash`
 //! (`src/script/pqmultisig.cpp`); the output form and the sizes have the specification as
-//! their authority (sections 3 and 3.4). ycash6's twin package (`b7/ms-policy`, not on
-//! `upgrade/pqready` yet) has the same rules in `src/policy/pqmultisigpolicy.cpp`:
+//! their authority (sections 3 and 3.4). ycash6 `upgrade/pqready` has the same rules in `src/policy/pqmultisigpolicy.cpp`:
 //! [`pq_multisig_spend_input_size`] answers as its `PQMultisigSpendInputSize` and
 //! [`PqMultisigSpend::parse`] reads a scriptSig as its `PQMultisigInputSigOps`.
 //!

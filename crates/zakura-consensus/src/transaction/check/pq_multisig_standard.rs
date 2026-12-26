@@ -6,10 +6,9 @@
 //!
 //! The authority for the input rule, dust, the sigops and the output kind is the multisig spec
 //! 3.6 (`docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository), with the rows
-//! of `testdata/yellowback/pq_multisig_static.json`. Only the form test has ycash6 code on
-//! `upgrade/pqready` to equal (`HasPQMultisigInput`, `src/policy/pqmultisigpolicy.cpp`, and
-//! `AnyInputOpcode`, `src/policy/pqfeatures.cpp`). ycash6's twin package (`b7/ms-policy`, not
-//! on `upgrade/pqready` yet) has the other four, and this module answers as it does with its
+//! of `testdata/yellowback/pq_multisig_static.json`. ycash6 `upgrade/pqready` has all five: the form test (`HasPQMultisigInput`,
+//! `src/policy/pqmultisigpolicy.cpp`, and `AnyInputOpcode`, `src/policy/pqfeatures.cpp`) and the
+//! other four, and this module answers as it does with its
 //! forms switch set: `IsStandardPQMultisigInput` on the stack of `EvalScript`
 //! (`AreInputsStandard`, `src/policy/policy.cpp`), `PQMultisigDustInputSize`,
 //! `PQMultisigOpcodeSigOps` and `PQMultisigInputSigOps` (`src/policy/pqmultisigpolicy.cpp`).
@@ -57,9 +56,8 @@
 //!    own `pq_sig_op_count_script`, which gives `0xc3` nothing. It takes
 //!    [`pq_sig_op_count_script`] of this module. (Its opcode walk, `is_pay_to_script_hash`
 //!    and `last_push_if_push_only` are shared with this module already.);
-//! 7. the twin ycash6 package is replayed against the same `sigops`, `dust` and
-//!    `policies.standard` rows before the switch is set, and the comments of this module and
-//!    of `zakura_chain::transparent::pq_multisig` cite its functions as merged;
+//! 7. ycash6's policy (on `upgrade/pqready`) is replayed against the same `sigops`, `dust`
+//!    and `policies.standard` rows before the switch is set;
 //! 8. a member of a shared signature group. ycash6's twin package skips an input whose role
 //!    is `PQShareRole::MEMBER` (`PQSharedPolicyRoles`) in `AreInputsStandard` and in
 //!    `GetPQSigOpCount(tx, view)`: its leader's scriptSig is checked and counted. This module
