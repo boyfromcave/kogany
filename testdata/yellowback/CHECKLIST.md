@@ -481,3 +481,39 @@ Pinned with the hooks, before their rules exist here: no Rust test reads them ye
 | `pq_bonsai_kat.json` | `src/test/pq_bonsai_tests.cpp` | BZ-5 (Bonsai) |
 | `pq_bonsai_vectors.json` | `src/test/pq_bonsai_tests.cpp` | BZ-5 |
 | `pq_combined_vectors.json` | `src/test/pq_combined_tests.cpp` | the last of SS-10, MS-9 and BZ-5 to merge |
+
+## pq_shared_vectors.json
+
+Consumer: `crates/zakura-chain` (the shared message) and `crates/zakura-script` (roles and verdicts), beta7
+SS-10. C++: ycash6 `src/test/pq_shared_tests.cpp` (`digest_vectors`, `case_vectors`). Both test modules load
+the file after checking its SHA-256 against `PIN`. The cases run with shared signatures built on the test's
+thread; `PqFeature::Shared.is_built()` is not asked.
+
+| key | Rust test (`crates/zakura-chain/src/transaction/sighash/pq_shared.rs` `tests`, `crates/zakura-script/src/pq_shared_tests.rs`) |
+|---|---|
+| `format` | `digest_vectors`, `case_vectors` (equals `ycash-pq-shared-vectors-1`) |
+| `comment` | not consumed (prose) |
+| `digests[]` (count 15) | `digest_vectors` (all 15 with `yugen`; a build that cannot parse the Yugen version group may leave out the rows named "Yugen", never another) |
+| `digests[].name` | `digest_vectors` (failure message; names the Yugen rows) |
+| `digests[].branchId` | `digest_vectors` (the personalization of the message) |
+| `digests[].tx`, `.spent[].value`, `.spent[].script` | `digest_vectors` (parsed; the input of the message) |
+| `digests[].groupScript` | `digest_vectors` (the last 36 bytes of the message: `0x23` and the script) |
+| `digests[].hashSpentCoins` | `digest_vectors` (bytes 40 to 72 of the message, and BLAKE2b `YcashPQSpentCoin` over the coins) |
+| `digests[].preimage` | `digest_vectors` (equal byte for byte; 288 bytes, 320 for the Yugen version group; its hash is `digest`) |
+| `digests[].digest` | `digest_vectors` |
+| `cases[]` (count 207) | `case_vectors` |
+| `cases[].name` | `case_vectors` (failure message) |
+| `cases[].branchId` | `case_vectors` (the upgrade whose branch id the cache is made with) |
+| `cases[].flags` | `case_vectors` (a network and height whose consensus flags are exactly these; `STRICTENC` as the one policy flag) |
+| `cases[].tx`, `.spent[].value`, `.spent[].script` | `case_vectors` |
+| `cases[].roles` | `case_vectors` (`CachedFfiTransaction`'s roles) |
+| `cases[].inputs` | `case_vectors` (`script_error_string` of `is_valid_in` for each input, empty for success) |
+| `cases[].valid` | `case_vectors` (every input succeeds) |
+| `cases[].standardInputs`, `cases[].pqSigOps` | not consumed here: policy, beta7 SS-11 |
+
+Also from the same C++ file, not a schema key: `role_table` (`roles`, `p2sh_coin_has_no_role`),
+`precheck_table` (`precheck`), `random_transactions` and `without_an_empty_pq_input_nothing_changes`
+(`random_transactions`), `work_is_linear` (`work_is_linear`), `case_vectors` without a context
+(`checkers_without_coins`). Not ported: `one_verification_per_group` (counts calls through ycash6's signature
+cache; kogany has none), `signing_one_by_one` and `recheck_needs_every_coin` (wallet signing and
+`vault::RecheckPQScripts`, which kogany does not have).
