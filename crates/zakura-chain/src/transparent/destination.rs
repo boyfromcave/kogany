@@ -61,8 +61,7 @@ impl Script {
 
     /// The TX_PQPKH key id as ycash6 `Solver` reads it for relay (its `MatchPayToPQKeyHash`):
     /// [`Script::pq_key_id`], and also the scheme `OP_3` (Bonsai) while Bonsai is built. Only
-    /// the relay rules ask this. The address index, the value pools and the RPC display still
-    /// read [`Script::pq_key_id`], so they treat a Bonsai output as beta6 did.
+    /// the relay rules and [`Script::destination`] (ycash6 `ExtractDestination`) ask this.
     pub fn pq_plain_key_id(&self) -> Option<PqKeyId> {
         self.pq_plain_key_id_if(crate::parameters::PqFeature::is_built)
     }
@@ -105,7 +104,7 @@ impl Script {
                 )));
             }
         }
-        self.pq_key_id()
+        self.pq_plain_key_id()
             .map(Destination::PqKeyHash)
             .or_else(|| self.pq_multisig_id_if_built().map(Destination::PqMultisig))
     }

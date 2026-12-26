@@ -7,7 +7,7 @@ live cross-language fuzzing).
 
 | Path | What |
 |---|---|
-| `verdicts/<Corpus>.tsv` | `name ‖ sha256(input) ‖ hex(input) ‖ verdict`, recorded from ycash6 `65cb4ae0f`. Never edit. |
+| `verdicts/<Corpus>.tsv` | `name ‖ sha256(input) ‖ hex(input) ‖ verdict`, recorded from ycash6 `4ce2031f4`. Never edit. |
 | `recorder/record_verdicts.cpp` | the ycash6 side: each input through the C++ parsers, one verdict string per input |
 | `record_verdicts.py` | builds the recorder against a ycash6 build tree and writes `verdicts/` |
 | `src/verdict.rs` | the kogany side: the same verdict string from kogany's parsers |

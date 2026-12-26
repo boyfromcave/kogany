@@ -13,8 +13,7 @@ use sha2::{Digest as _, Sha256};
 
 use kogany_vault::act::{act_fields_valid, body_fields_valid, decode_act, decode_payload};
 use kogany_vault::template::{
-    match_intent, match_vault, parse_bond_redeem, parse_intent, parse_selector,
-    parse_template_spend, parse_vault, Shape,
+    match_intent, match_vault, parse_bond_redeem, parse_selector, parse_template_spend, Shape,
 };
 use kogany_yellowback::codecs::payload::{
     decode_payload as decode_yed_payload, extract_op_return_data, find_payload, payload_script,
@@ -25,7 +24,7 @@ use kogany_yellowback::codecs::script::{
 };
 use kogany_yellowback::codecs::tag::{find_tag, CoinbaseTag};
 use zakura_chain::transparent::{Destination, Script};
-use zakura_consensus::transaction::check::ycash_standard_script_kind;
+use zakura_consensus::transaction::check::ycash_standard::solver;
 
 /// The recorder's verdict formats (its first argument), by corpus.
 pub const CORPORA: &[(&str, &str)] = &[
@@ -80,21 +79,10 @@ fn dest(d: Option<Destination>) -> String {
     }
 }
 
-/// ycash6 `Solver`'s type name, from kogany's classifiers: the standard kinds (the
-/// `zcash_script` solver plus TX_PQPKH), then TX_PQCHANNEL, V and I as Solver orders them.
+/// ycash6 `Solver`'s type name: kogany's relay solver (`ycash_standard::solver`), which also
+/// gives TX_PQMULTISIG while its forms are built and scheme-3 TX_PQPKH while Bonsai is.
 pub fn script_kind(s: &[u8]) -> &'static str {
-    if let Some(kind) = ycash_standard_script_kind(&Script::new(s)) {
-        return kind.as_str();
-    }
-    if match_pq_channel(s).is_some() {
-        "pqchannel"
-    } else if parse_vault(s).is_some() {
-        "vault"
-    } else if parse_intent(s).is_some() {
-        "vaultintent"
-    } else {
-        "nonstandard"
-    }
+    solver(&Script::new(s)).map_or("nonstandard", |kind| kind.as_str())
 }
 
 /// The recorder's `ScriptFields`: `kind=<Solver type>;dest=<ExtractDestination>`.
