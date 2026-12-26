@@ -137,7 +137,10 @@ fn interpreter_error(result: Result<(), Error>) -> Option<interpreter::Error> {
     }
 }
 
-/// With the stubs no transaction has a group, and the spend verifies as before.
+/// A spend without an empty scriptSig has no group and verifies as before the hooks. With shared
+/// signatures built, an empty scriptSig on a post-quantum coin that no leader signs for is the
+/// shared-signature error (ycash6 `PQSharedPrecheck`, `SCRIPT_ERR_PQ_SHARED`), not the stack
+/// error of the node before the rule.
 #[test]
 fn the_stubs_change_no_verdict() {
     let network = network();
@@ -146,12 +149,13 @@ fn the_stubs_change_no_verdict() {
     assert_eq!(cached.is_valid_in(0, &context(&network)), Ok(()));
     assert_eq!(cached.sighasher().pq_shared_sighash(&[0x51]), None);
 
-    // An empty scriptSig on a post-quantum coin: refused as before the hook.
+    // An empty scriptSig on a post-quantum coin, alone: no group.
     let empty = spend(&network, Vec::clear);
     assert_eq!(empty.pq_share_roles, None);
+    assert!(zakura_chain::parameters::PqFeature::Shared.is_built());
     assert!(matches!(
-        interpreter_error(empty.is_valid_in(0, &context(&network))),
-        Some(interpreter::Error::InvalidStackOperation(_))
+        empty.is_valid_in(0, &context(&network)),
+        Err(Error::PqShared)
     ));
     // Without a context there is no post-quantum opcode at all.
     assert_eq!(

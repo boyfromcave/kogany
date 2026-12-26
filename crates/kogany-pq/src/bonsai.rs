@@ -73,17 +73,18 @@ mod tests {
         assert_eq!(CONTEXT, [0x59, 0x63, 0x61, 0x73, 0x68, 0x54]);
     }
 
-    /// Today's answer, owed a change when Bonsai is switched on: the registry's size functions
-    /// give 0 for scheme 3, where ycash6 `pq::PubKeySize` and `pq::SigSize`
-    /// (`src/crypto/pq/scheme.cpp`) give 40 and 7,812. Consensus does not read them for scheme
-    /// 3; the relay shapes of `zakura-consensus` (`ycash_standard.rs`) do.
+    /// The registry's sizes for scheme 3 are ycash6 `pq::PubKeySize` and `pq::SigSize`
+    /// (`src/crypto/pq/scheme.cpp`): 40 and 7,812. Scheme 3 stays no known scheme: no vault
+    /// owner, tag or channel takes it.
     #[test]
-    fn the_registry_has_no_size_for_scheme_3_yet() {
+    fn the_registry_has_the_bonsai_sizes() {
         assert_eq!(
             (crate::pubkey_size(SCHEME), crate::sig_size(SCHEME)),
-            (0, 0)
+            (40, 7812)
         );
         assert_eq!((PUBKEY_SIZE, SIG_SIZE), (40, 7812));
+        assert!(!crate::is_known_scheme(SCHEME));
+        assert!(crate::is_plain_scheme(SCHEME));
     }
 
     /// No length of key, signature, message or context panics: the node does not catch a

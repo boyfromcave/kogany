@@ -135,18 +135,23 @@ pub const fn is_known_scheme(scheme: u8) -> bool {
     Scheme::from_byte(scheme).is_some()
 }
 
-/// Public key size for a scheme byte, 0 for an unknown one (`pq::PubKeySize`).
+/// Public key size for a scheme byte: 32, 897 and, for Bonsai, [`bonsai::PUBKEY_SIZE`] (40);
+/// 0 for an unknown one (`pq::PubKeySize`). A size is no activation: callers ask
+/// [`is_known_scheme`] or [`is_plain_scheme`] and the script flag as ycash6 does.
 pub const fn pubkey_size(scheme: u8) -> usize {
     match Scheme::from_byte(scheme) {
         Some(s) => s.pubkey_size(),
+        None if scheme == bonsai::SCHEME => bonsai::PUBKEY_SIZE,
         None => 0,
     }
 }
 
-/// Signature size (without hashtype) for a scheme byte, 0 for an unknown one (`pq::SigSize`).
+/// Signature size (without hashtype) for a scheme byte: 7,856, 666 and, for Bonsai,
+/// [`bonsai::SIG_SIZE`] (7,812); 0 for an unknown one (`pq::SigSize`).
 pub const fn sig_size(scheme: u8) -> usize {
     match Scheme::from_byte(scheme) {
         Some(s) => s.sig_size(),
+        None if scheme == bonsai::SCHEME => bonsai::SIG_SIZE,
         None => 0,
     }
 }

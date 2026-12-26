@@ -728,20 +728,29 @@ fn template_scriptsig_shapes() {
     assert!(!ais(script_of(&[&sig, &sig]), &p_v, Some(snap)));
 }
 
-/// Today's answer for scheme 3 (Bonsai, not built), owed a change when it is switched on: the
-/// relay shapes read `kogany_pq::pubkey_size` and `sig_size`, which give 0 for scheme 3, where
-/// ycash6 `pq::PubKeySize` and `pq::SigSize` give 40 and 7,812 (`PQStackPushes(3)` is 19 there,
-/// and a 19-push spend of a scheme 3 coin passes `AreInputsStandard`). No verdict differs while
-/// the scheme is not active: the script refuses such a spend on both lines.
+/// `f` with Bonsai built, on this thread.
+fn with_bonsai<T>(f: impl FnOnce() -> T) -> T {
+    fn bonsai(feature: PqFeature) -> bool {
+        feature == PqFeature::Bonsai
+    }
+    super::pq_feature_tests::FORCED_BUILT.with(|forced| forced.set(Some(bonsai)));
+    let out = f();
+    super::pq_feature_tests::FORCED_BUILT.with(|forced| forced.set(None));
+    out
+}
+
+/// Scheme 3 (Bonsai) has ycash6's relay shape: `pq::PubKeySize` and `pq::SigSize` give 40 and
+/// 7,812, `PQStackPushes(3)` is 19. While Bonsai is not built (ycash6 `upgrade/pqready`) a
+/// scheme 3 coin is an unknown script, so no spend of it is standard; built, a 19-push spend
+/// passes `AreInputsStandard` and one push more does not.
 #[test]
-fn scheme_3_has_no_relay_shape_yet() {
+fn scheme_3_has_the_relay_shape_of_ycash6() {
     const BONSAI: u8 = kogany_pq::bonsai::SCHEME;
     assert_eq!(
         (kogany_pq::pubkey_size(BONSAI), kogany_pq::sig_size(BONSAI)),
-        (0, 0)
+        (40, 7812)
     );
-    assert_eq!(pq_stack_pushes(BONSAI), 0);
-    assert_eq!(pq_spend_input_size(BONSAI), 0);
+    assert_eq!(pq_stack_pushes(BONSAI), 19);
 
     // The scriptSig ycash6 takes as standard: 16 chunks of the 7,813 bytes, OP_16, the key, OP_1.
     let signed = vec![0x5a; kogany_pq::bonsai::SIG_SIZE + 1];
@@ -757,12 +766,38 @@ fn scheme_3_has_no_relay_shape_yet() {
         Some(19)
     );
     let coin = output(100_000, &pqpkh(BONSAI, u256(0x03)));
-    let spend = tx(vec![(u256(0x61), script_sig)], vec![(1000, p2pkh(4))]);
+    let spend = tx(
+        vec![(u256(0x61), script_sig.clone())],
+        vec![(1000, p2pkh(4))],
+    );
+    assert!(!PqFeature::Bonsai.is_built());
+    assert!(solver(&coin.lock_script).is_none());
     assert!(!are_inputs_standard(
         &spend,
         std::slice::from_ref(&coin),
         None
     ));
+    with_bonsai(|| {
+        assert_eq!(
+            solver(&coin.lock_script).map(|kind| kind.as_str()),
+            Some("pqpubkeyhash")
+        );
+        assert!(are_inputs_standard(
+            &spend,
+            std::slice::from_ref(&coin),
+            None
+        ));
+    });
+    let mut extra = script_sig;
+    extra.push(op_n(1));
+    let spend = tx(vec![(u256(0x61), extra)], vec![(1000, p2pkh(4))]);
+    with_bonsai(|| {
+        assert!(!are_inputs_standard(
+            &spend,
+            std::slice::from_ref(&coin),
+            None
+        ))
+    });
     // The same shape is standard for a scheme with sizes.
     let slh = output(100_000, &pqpkh(PQ_SCHEME_SLH_DSA_SHA2_128S, u256(0x01)));
     let spend = tx(
@@ -787,7 +822,12 @@ fn pqpkh_dust_uses_the_real_spend_size() {
         40 + 3 + 7938
     );
     assert_eq!(pq_spend_input_size(PQ_SCHEME_FN_DSA_512), 40 + 3 + 1577);
+    // Bonsai: 0 while it is not built (ycash6 `PQSpendInputSize`); built, 15 chunks of 520 and
+    // one of 13 for the 7,813 signed bytes, the 40-byte key, OP_16 and OP_1 (00-integration.md
+    // X-1)
     assert_eq!(pq_spend_input_size(3), 0);
+    with_bonsai(|| assert_eq!(pq_spend_input_size(3), 40 + 3 + 7902));
+    assert_eq!(pq_spend_input_size(4), 0);
     // the size agrees with a real chunked scriptSig's serialization in an input: outpoint 36,
     // the scriptSig's compact size (3 above 252 bytes), the scriptSig, sequence 4
     for scheme in [PQ_SCHEME_SLH_DSA_SHA2_128S, PQ_SCHEME_FN_DSA_512] {

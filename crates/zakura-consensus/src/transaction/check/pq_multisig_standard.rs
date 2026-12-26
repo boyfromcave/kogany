@@ -6,76 +6,45 @@
 //!
 //! The authority for the input rule, dust, the sigops and the output kind is the multisig spec
 //! 3.6 (`docs/plans/yellowback-pq-multisig-spec.md` of the workspace repository), with the rows
-//! of `testdata/yellowback/pq_multisig_static.json`. Only the form test has ycash6 code on
-//! `upgrade/pqready` to equal (`HasPQMultisigInput`, `src/policy/pqmultisigpolicy.cpp`, and
-//! `AnyInputOpcode`, `src/policy/pqfeatures.cpp`). ycash6's twin package (`b7/ms-policy`, not
-//! on `upgrade/pqready` yet) has the other four, and this module answers as it does with its
-//! forms switch set: `IsStandardPQMultisigInput` on the stack of `EvalScript`
+//! of `testdata/yellowback/pq_multisig_static.json`. This module answers as ycash6
+//! `upgrade/pqready` does with its forms switch set (`-pqmultisigforms`, beta7 MS-3, #266):
+//! `HasPQMultisigInput` (`src/policy/pqmultisigpolicy.cpp`, with `AnyInputOpcode`,
+//! `src/policy/pqfeatures.cpp`), `IsStandardPQMultisigInput` on the stack of `EvalScript`
 //! (`AreInputsStandard`, `src/policy/policy.cpp`), `PQMultisigDustInputSize`,
-//! `PQMultisigOpcodeSigOps` and `PQMultisigInputSigOps` (`src/policy/pqmultisigpolicy.cpp`).
-//! The differences that remain are items 5, 8 and 9 of "Switching on" and the note at
-//! [`is_standard_input`].
+//! `PQMultisigOpcodeSigOps` and `PQMultisigInputSigOps`. The differences that remain are listed
+//! under "The switch" and at [`is_standard_input`].
 //!
 //! - [`has_pq_multisig_input`]: the form test of the first-use refusal `pq-multisig-not-yet`;
 //! - [`is_standard_input`]: the scriptSig of an input that spends a multisig output;
 //! - [`dust_threshold`]: every multisig output is priced as the largest standard spend;
 //! - [`pq_sig_op_count`]: the policy sigops, with `0xc3`.
 //!
-//! Nothing calls this module yet. [`super::ycash_standard`] keeps its own rules until Falcon
-//! multisig is switched on (`PqFeature::Multisig`).
+//! [`super::ycash_standard`] calls this module while the forms of Falcon multisig are built
+//! (`PqFeature::multisig_forms_built`, ycash6 `PQMultisigFormsBuilt`): its `solver` gives the
+//! kind `pqmultisig`, `is_standard_tx` refuses the output below the first-use height and prices
+//! its dust here, `are_inputs_standard` asks [`is_standard_input`], and its sigop count is
+//! [`pq_sig_op_count_script`] and [`spent_script_sig_op_count`]. ycash6 `upgrade/pqready` has
+//! its forms switch off, and so does this build: a multisig output is then an unknown script to
+//! relay. [`has_pq_multisig_input`] asks `PqFeature::Multisig` alone, as ycash6
+//! `HasPQMultisigInput` asks `PQMultisigBuilt`.
 //!
-//! # Switching on
-//!
-//! For the packages that fill the opcode in the common fork (MS-4), move kogany's pin to it
-//! (IN-10) and call this module. Nothing here is done yet.
+//! # The switches
 //!
 //! **One commit.** The fork has no flag for `0xc3`: under `Flags::Pq` the opcode is alive as
-//! soon as the pinned `zcash_script::pq_multisig::eval` evaluates it. So the commit that moves
-//! the pin to such a revision is the commit that makes `PqFeature::Multisig.is_built()` true.
-//! A pin moved alone lets blocks accept multisig spends while [`has_pq_multisig_input`] still
-//! answers false and no relay rule of this module is called.
-//! `no_multisig_spend_verifies_while_not_built` (the tests of this module) fails on it.
+//! soon as the pinned `zcash_script::pq_multisig::eval` evaluates it (zakura-common-ycash, beta7
+//! MS-4). So the commit that moved the pin to that revision is the one that made
+//! `PqFeature::Multisig.is_built()` true, and `spend_rows_interpreter_replay` (the tests of this
+//! module) runs all 104 rows through the verifier.
 //!
-//! In the fork (ycash6 `EvalScript`'s `OP_CHECKPQMULTISIG` case and `EvalPQMultisig`):
+//! **The forms** are a second switch, set together with ycash6's. What this build still lacks
+//! for them, beside the relay rules here (beta7 IN-7b and IN-11):
 //!
-//! 1. `eval` first raises the shared counter `state.pq_sig_count`, as `OP_CHECKPQSIG` does,
-//!    and fails with `PqCount` above one; then steps 2 to 11 of the multisig spec 3.3. The
-//!    dispatch and the four multisig errors are there already.
-//! 2. `pq_multisig::SIGOP_COST` is 0 and feeds `zcash_script::vault::pq_sig_op_count`. It
-//!    becomes 320, or that function stays a second count that differs from
-//!    [`pq_sig_op_count_script`].
-//! 3. The fork's own tests pin the stub (its `vault/tests.rs`) and change with it.
-//!
-//! In kogany, in the one commit:
-//!
-//! 4. the pin, `PqFeature::Multisig => true`, and the `#[ignore]` of
-//!    `spend_rows_interpreter_replay` removed: all 104 rows then run through the verifier;
-//! 5. the caller of [`has_pq_multisig_input`] passes a coin for every input. ycash6 passes an
-//!    empty `CTxOut` for a coin it does not have and still reads that input's scriptSig; here
-//!    an input without its coin is skipped;
-//! 6. [`super::ycash_standard`] counts a P2SH redeem script against its 15-sigop limit with its
-//!    own `pq_sig_op_count_script`, which gives `0xc3` nothing. It takes
-//!    [`pq_sig_op_count_script`] of this module. (Its opcode walk, `is_pay_to_script_hash`
-//!    and `last_push_if_push_only` are shared with this module already.);
-//! 7. the twin ycash6 package is replayed against the same `sigops`, `dust` and
-//!    `policies.standard` rows before the switch is set, and the comments of this module and
-//!    of `zakura_chain::transparent::pq_multisig` cite its functions as merged;
-//! 8. a member of a shared signature group. ycash6's twin package skips an input whose role
-//!    is `PQShareRole::MEMBER` (`PQSharedPolicyRoles`) in `AreInputsStandard` and in
-//!    `GetPQSigOpCount(tx, view)`: its leader's scriptSig is checked and counted. This module
-//!    knows no roles: [`pq_sig_op_count`] counts every input, and the caller of
-//!    [`is_standard_input`] chooses the inputs. Whoever calls this module skips the members
-//!    as ycash6 does, once shared signatures have roles;
-//! 9. display and addresses, which this module and `zakura-chain` do not have:
-//!    - the output kind: `solver` of [`super::ycash_standard`] has no multisig kind, so the
-//!      output is non-standard to it. ycash6: `TX_PQMULTISIG`, shown as `pqmultisig`, with
-//!      [`dust_threshold`] and [`is_standard_input`] called for it;
-//!    - the address: Base58Check of `version:3 || policyHash:32`, the texts `sqk`, `tqk`
-//!      and `rqk` (ycash6 `src/key_io.cpp`). `transparent::Address` refuses them today;
-//!      only test code decodes them;
-//!    - the opcode's name: `zakura-rpc` `methods/types/ycash_script.rs` writes `0xc3` as
-//!      `OP_UNKNOWN` in a script's asm; ycash6 writes `OP_CHECKPQMULTISIG`
-//!      (`src/script/script.cpp`) on `upgrade/pqready` already.
+//! - an input without its coin: ycash6 passes an empty `CTxOut` for a coin it does not have and
+//!   still reads that input's scriptSig; here such an input is skipped. The mempool passes a coin
+//!   for every input, so no verdict differs;
+//! - display, addresses and indexes: `transparent::Address` has no `sqk`, `tqk` or `rqk` form,
+//!   the address index and the value pools see the output as an ordinary transparent one, and
+//!   `validateaddress` does not decode it.
 
 use zakura_chain::{
     parameters::PqFeature,
@@ -246,7 +215,7 @@ pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
 /// `20k`: that replaces the flat cost of its `0xc3`, it is not added to it. The size and the
 /// number of the pushes are not asked (ycash6 `PQMultisigInputSigOps`). Any other script
 /// costs [`pq_sig_op_count_script`], and a P2SH coin also that of its redeem script.
-fn spent_script_sig_op_count(script_sig: &[u8], prev: &[u8]) -> u32 {
+pub(super) fn spent_script_sig_op_count(script_sig: &[u8], prev: &[u8]) -> u32 {
     let flat = pq_sig_op_count_script(prev);
     if transparent::Script::new(prev).pq_multisig_id().is_some() {
         return PqMultisigSpend::parse(script_sig).map_or(flat, |spend| {

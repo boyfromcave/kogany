@@ -149,7 +149,7 @@ fn multisig(bytes: &[u8]) -> Option<(u8, Vec<&[u8]>)> {
 
 /// ycashd's `ScriptToAsmStr(script, false)` (`ycash6 src/core_write.cpp:73-113`), the `asm` of a
 /// `scriptPubKey`, with ycashd's opcode names (`src/script/script.cpp` `GetOpName`), including
-/// the Ycash opcodes `OP_CHECKSETSIG`, `OP_CHECKSETDORMANT` and `OP_CHECKPQSIG` that Zakura's
+/// the Ycash opcodes `OP_CHECKSETSIG`, `OP_CHECKSETDORMANT`, `OP_CHECKPQSIG` and `OP_CHECKPQMULTISIG` that Zakura's
 /// disassembler stops at (`[error]`).
 pub(crate) fn script_to_asm(bytes: &[u8]) -> String {
     let mut words: Vec<String> = Vec::new();
@@ -328,6 +328,7 @@ fn op_name(opcode: u8) -> &'static str {
         0xc0 => "OP_CHECKSETSIG",
         0xc1 => "OP_CHECKSETDORMANT",
         0xc2 => "OP_CHECKPQSIG",
+        0xc3 => "OP_CHECKPQMULTISIG",
         0xff => "OP_INVALIDOPCODE",
         _ => "OP_UNKNOWN",
     }
@@ -348,6 +349,13 @@ mod tests {
             script_to_asm(&[0x76, 0xa9, 0x01, 0x81, 0x02, 0xff, 0x00, 0xb2, 0xc0, 0xc1, 0xbb]),
             "OP_DUP OP_HASH160 -1 255 OP_NOP3 OP_CHECKSETSIG OP_CHECKSETDORMANT OP_UNKNOWN"
         );
+        // the Falcon multisig output (ycash6 `GetOpName`, `src/script/script.cpp`)
+        let multisig = [&[0x20][..], &[0xcd; 32], &[0x52, 0xc3]].concat();
+        assert_eq!(
+            script_to_asm(&multisig),
+            format!("{} 2 OP_CHECKPQMULTISIG", "cd".repeat(32))
+        );
+        assert_eq!(script_to_asm(&[0xc4]), "OP_UNKNOWN");
         assert_eq!(script_to_asm(&[0x00, 0x4f, 0x60]), "0 -1 16");
         assert_eq!(script_to_asm(&[0x51, 0x05, 0x01]), "1 [error]");
         assert_eq!(script_num(&[0x04, 0x03, 0x02, 0x81]), -0x0102_0304);

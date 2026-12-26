@@ -187,6 +187,9 @@ fn registry_sizes() {
         assert_eq!(Scheme::try_from(b).is_ok(), known);
         if let Ok(s) = Scheme::try_from(b) {
             assert_eq!(u8::from(s), b);
+        } else if b == 3 {
+            // Bonsai: sizes in the registry, no known scheme (ycash6 `pq::PubKeySize`, `SigSize`)
+            assert_eq!((pubkey_size(b), sig_size(b)), (40, 7812));
         } else {
             assert_eq!((pubkey_size(b), sig_size(b)), (0, 0));
         }

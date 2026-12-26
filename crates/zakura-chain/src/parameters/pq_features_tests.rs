@@ -132,16 +132,26 @@ fn each_feature_has_its_height_and_first_use_moves_usable_alone() {
     }
 }
 
-/// Shared signatures have a height on every network with PQREADY, so this switch alone keeps them
-/// out of blocks. The change that builds them changes this test.
+/// The switches are ycash6 `upgrade/pqready`'s: shared signatures (`PQSharedBuilt`) and Falcon
+/// multisig (`PQMultisigBuilt`) are built, so shared signatures are active on the fast testnet
+/// from its PQREADY height; Bonsai is not (`pq::BonsaiBuilt()` is false there), and neither are
+/// the relay forms of multisig (`PQMultisigFormsBuilt()`).
 #[test]
-fn shared_signatures_are_not_built() {
+fn the_switches_are_ycash6s() {
     let _init_guard = zakura_test::init();
-    assert!(!PqFeature::Shared.is_built());
+    assert!(PqFeature::Shared.is_built());
+    assert!(PqFeature::Multisig.is_built());
+    assert!(!PqFeature::Bonsai.is_built());
+    assert!(!PqFeature::multisig_forms_built());
     let fast = Network::new_default_testnet();
-    assert!(fast.pq_feature_height(PqFeature::Shared).is_some());
-    assert!(!fast.is_pq_feature_active(PqFeature::Shared, Height::MAX));
-    assert!(!fast.is_pq_feature_usable(PqFeature::Shared, Height::MAX));
+    let from = fast
+        .pq_feature_height(PqFeature::Shared)
+        .expect("shared signatures have a height on the fast testnet");
+    assert!(fast.is_pq_feature_active(PqFeature::Shared, from));
+    assert!(!fast.is_pq_feature_active(PqFeature::Shared, (from - 1).expect("above genesis")));
+    assert!(fast.is_pq_feature_usable(PqFeature::Shared, Height::MAX));
+    assert_eq!(fast.pq_feature_height(PqFeature::Bonsai), None);
+    assert!(!fast.is_pq_feature_active(PqFeature::Bonsai, Height::MAX));
 }
 
 /// The fast testnet has its compiled values, 270400 among them; no other network has any of the
