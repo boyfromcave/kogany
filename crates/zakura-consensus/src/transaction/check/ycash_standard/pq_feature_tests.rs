@@ -37,6 +37,9 @@ thread_local! {
     /// A stand-in for `PqFeature::is_built` in `mempool_pq_feature_check`, on this thread.
     pub(super) static FORCED_BUILT: std::cell::Cell<Option<fn(PqFeature) -> bool>> =
         const { std::cell::Cell::new(None) };
+    /// A stand-in for "the forms of Falcon multisig are built" in the relay rules, on this thread.
+    pub(super) static FORCED_FORMS: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
 }
 
 fn all(_: PqFeature) -> bool {
@@ -395,4 +398,103 @@ fn a_shared_spend_waits_for_the_first_use_height() {
     );
     FORCED_BUILT.with(|forced| forced.set(None));
     FORCED_GROUP.with(|forced| forced.set(false));
+}
+
+/// `f` with the forms of Falcon multisig set to `forms`, on this thread.
+fn with_forms<T>(forms: bool, f: impl FnOnce() -> T) -> T {
+    FORCED_FORMS.with(|forced| forced.set(Some(forms)));
+    let out = f();
+    FORCED_FORMS.with(|forced| forced.set(None));
+    out
+}
+
+/// The forms of Falcon multisig in the relay rules (ycash6 `-pqmultisigforms`): off in this
+/// build, as ycash6 `upgrade/pqready` (`PQMultisigFormsBuilt()` is false), so a multisig output
+/// is an unknown script, its spend non-standard and `0xc3` no policy sigops; on, the output is
+/// `pqmultisig` from the first-use height with the dust of the largest standard spend, a spend
+/// with `4k + 1` pushes is standard and costs `20k`.
+#[test]
+fn the_multisig_forms_follow_their_switch() {
+    use super::{are_inputs_standard, is_standard_tx, pq_sig_op_count, solver, RelayPolicy};
+    use crate::transaction::check::pq_multisig_standard::{
+        dust_threshold_at, PQ_MULTISIG_SIGOP_COST,
+    };
+
+    assert!(PqFeature::Multisig.is_built());
+    assert!(!PqFeature::multisig_forms_built());
+    let network = network(Some(USE));
+    let mut policy = vec![2u8, 3];
+    for b in 1..=3u8 {
+        policy.extend([b; 32]);
+    }
+    let script = [
+        &[0x20][..],
+        &zakura_chain::transparent::pq_multisig::pq_multisig_policy_hash(&policy),
+        &[0x52, 0xc3],
+    ]
+    .concat();
+    let paying = |value: u64| {
+        let mut tx = tx(&[&[]]);
+        if let Transaction::V4 { outputs, .. } = &mut tx {
+            outputs.push(transparent::Output {
+                value: Amount::try_from(value).expect("valid"),
+                lock_script: transparent::Script::new(&script),
+            });
+        }
+        tx
+    };
+    let mut script_sig = Vec::new();
+    for _ in 0..2 {
+        for len in [520usize, 147, 520, 377] {
+            let mut item = vec![0x4d];
+            item.extend(u16::try_from(len).expect("short").to_le_bytes());
+            item.extend(vec![0x5a; len]);
+            script_sig.extend(item);
+        }
+    }
+    script_sig.extend([0x4c, u8::try_from(policy.len()).expect("short")]);
+    script_sig.extend(&policy);
+    let spend = tx(&[&script_sig]);
+    let coin = [transparent::Output {
+        value: Amount::try_from(100_000).expect("valid"),
+        lock_script: transparent::Script::new(&script),
+    }];
+    let relay = RelayPolicy::default();
+    let dust = dust_threshold_at(super::ONE_THIRD_DUST_THRESHOLD_RATE);
+    assert_eq!(dust, 2541);
+
+    with_forms(false, || {
+        assert!(solver(&coin[0].lock_script).is_none());
+        assert!(is_standard_tx(&paying(dust), &network, Height(USE), &relay).is_err());
+        assert!(!are_inputs_standard(&spend, &coin, None));
+        assert_eq!(pq_sig_op_count(&spend, &coin), 0);
+        assert_eq!(super::pq_sig_op_count_script(&[0xc3]), 0);
+    });
+    with_forms(true, || {
+        assert_eq!(
+            solver(&coin[0].lock_script).map(|kind| kind.as_str()),
+            Some("pqmultisig")
+        );
+        assert_eq!(
+            is_standard_tx(&paying(dust), &network, Height(USE), &relay),
+            Ok(())
+        );
+        assert_eq!(
+            is_standard_tx(&paying(dust), &network, Height(USE - 1), &relay),
+            Err(super::NonStandardReason::ScriptPubKey)
+        );
+        assert_eq!(
+            is_standard_tx(&paying(dust - 1), &network, Height(USE), &relay),
+            Err(super::NonStandardReason::Dust)
+        );
+        assert!(are_inputs_standard(&spend, &coin, None));
+        let mut extra = script_sig.clone();
+        extra.push(0x51);
+        assert!(!are_inputs_standard(&tx(&[&extra]), &coin, None));
+        assert_eq!(pq_sig_op_count(&spend, &coin), 40);
+        assert_eq!(
+            super::pq_sig_op_count_script(&[0xc3]),
+            PQ_MULTISIG_SIGOP_COST
+        );
+    });
 }

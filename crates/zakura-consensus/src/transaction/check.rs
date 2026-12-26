@@ -955,7 +955,7 @@ impl YcashScriptKind {
 /// `CPubKey::ValidSize`; the `zcash_script` solver checks the length alone).
 #[cfg(feature = "ycash")]
 pub fn ycash_standard_script_kind(lock_script: &transparent::Script) -> Option<YcashScriptKind> {
-    if let Some(id) = lock_script.pq_key_id() {
+    if let Some(id) = lock_script.pq_plain_key_id() {
         return Some(YcashScriptKind::PqPubKeyHash(id));
     }
     match standard_script_kind(lock_script)? {

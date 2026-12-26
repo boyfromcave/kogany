@@ -229,9 +229,14 @@ pub fn push_only_stack(script: &[u8]) -> Option<Vec<Vec<u8>>> {
     Some(stack)
 }
 
-/// `GetPQSigOpCount(script)`: [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode (not
-/// inside a push), up to the first unparsable opcode.
+/// `GetPQSigOpCount(script)`: [`kogany_pq::SIGOP_COST`] for each `OP_CHECKPQSIG` opcode and
+/// [`pq_multisig_standard::PQ_MULTISIG_SIGOP_COST`] for each `OP_CHECKPQMULTISIG` (not inside a
+/// push), up to the first unparsable opcode; `OP_CHECKPQMULTISIG` costs nothing while the forms
+/// of Falcon multisig are not built (ycash6 `PQMultisigOpcodeSigOps`).
 pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
+    if multisig_forms() {
+        return pq_multisig_standard::pq_sig_op_count_script(script);
+    }
     let mut n: u32 = 0;
     let mut pos = 0;
     while let Some((op, _, next)) = get_op(script, pos) {
@@ -248,6 +253,10 @@ pub fn pq_sig_op_count_script(script: &[u8]) -> u32 {
 /// scriptSig's last push, when the scriptSig is push-only). `spent_outputs` is in input order;
 /// an input without its spent output counts its scriptSig only.
 ///
+/// A spend of a Falcon multisig output whose scriptSig names its policy costs `20k` in place of
+/// its spent script's count (ycash6 `PQMultisigInputSigOps`), and a member of a shared signature
+/// group costs nothing: its leader's scriptSig is counted (ycash6 `PQSharedPolicyRoles`).
+///
 /// The one place where a new kind of post-quantum signature check adds its policy cost: the
 /// verifier's limit ([`mempool_sig_op_count`]), the mempool storage's limit (`zakurad`
 /// `ycash_policy.rs`) and the block template (`zakura-rpc` `get_block_template/ycash.rs`,
@@ -256,17 +265,28 @@ pub fn pq_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) 
     if tx.is_coinbase() {
         return 0;
     }
+    let roles = shared_policy_roles(tx, spent_outputs);
+    let multisig = multisig_forms();
     let mut n: u32 = 0;
     for (i, input) in tx.inputs().iter().enumerate() {
         let transparent::Input::PrevOut { unlock_script, .. } = input else {
             continue;
         };
+        if is_shared_member(&roles, i) {
+            continue;
+        }
         let script_sig = unlock_script.as_raw_bytes();
         n = n.saturating_add(pq_sig_op_count_script(script_sig));
         let Some(spent) = spent_outputs.get(i) else {
             continue;
         };
         let prev = spent.lock_script.as_raw_bytes();
+        if multisig {
+            n = n.saturating_add(pq_multisig_standard::spent_script_sig_op_count(
+                script_sig, prev,
+            ));
+            continue;
+        }
         n = n.saturating_add(pq_sig_op_count_script(prev));
         if is_pay_to_script_hash(prev) {
             if let Some(redeem) = last_push_if_push_only(script_sig) {
@@ -275,6 +295,25 @@ pub fn pq_sig_op_count(tx: &Transaction, spent_outputs: &[transparent::Output]) 
         }
     }
     n
+}
+
+/// The shared-signature role of each input of `tx`, in input order, as ycash6's relay policy
+/// asks them (`PQSharedPolicyRoles`): empty unless shared signatures are built, `spent_outputs`
+/// has the coin of every input and the consensus rule finds a group.
+fn shared_policy_roles(
+    tx: &Transaction,
+    spent_outputs: &[transparent::Output],
+) -> Vec<zakura_script::PqShareRole> {
+    if !pq_built()(PqFeature::Shared) || spent_outputs.len() != tx.inputs().len() {
+        return Vec::new();
+    }
+    zakura_script::pq_share_roles(tx, spent_outputs).unwrap_or_default()
+}
+
+/// Input `i` is a member of a shared signature group: AreInputsStandard and GetPQSigOpCount skip
+/// it, its leader's scriptSig stands for it. An input past the end of `roles` has no role.
+fn is_shared_member(roles: &[zakura_script::PqShareRole], i: usize) -> bool {
+    roles.get(i) == Some(&zakura_script::PqShareRole::Member)
 }
 
 /// `CScript::IsPayToScriptHash`: exactly `OP_HASH160 <20 bytes> OP_EQUAL`.
@@ -312,6 +351,8 @@ pub enum TxOutType {
     Solver(solver::ScriptKind),
     /// TX_PQPKH.
     PqPubKeyHash(PqKeyId),
+    /// TX_PQMULTISIG: `20 <policyHash:32> 52 c3`, while the forms of Falcon multisig are built.
+    PqMultisig(transparent::pq_multisig::PqMultisigId),
     /// TX_PQCHANNEL (quantum spec D-Q-19).
     PqChannel(PqChannelParams),
     /// TX_VAULT: a vault V (exact template).
@@ -326,6 +367,7 @@ impl TxOutType {
         match self {
             TxOutType::Solver(kind) => kind.as_str(),
             TxOutType::PqPubKeyHash(_) => "pqpubkeyhash",
+            TxOutType::PqMultisig(_) => "pqmultisig",
             TxOutType::PqChannel(_) => "pqchannel",
             TxOutType::Vault(_) => "vault",
             TxOutType::Intent(_) => "vaultintent",
@@ -344,6 +386,8 @@ impl TxOutType {
         match self {
             TxOutType::Solver(_) => None,
             TxOutType::PqPubKeyHash(id) => Some(id.scheme),
+            // its keys' scheme (ycash6 `PQScriptScheme`)
+            TxOutType::PqMultisig(_) => Some(kogany_pq::Scheme::FnDsa512.byte()),
             TxOutType::PqChannel(cp) => Some(cp.client.scheme),
             TxOutType::Vault(vp) => Some(vp.owner.scheme),
             TxOutType::Intent(ip) => Some(ip.owner.scheme),
@@ -355,11 +399,20 @@ impl TxOutType {
 /// shapes). `None` is TX_NONSTANDARD. The `OP_RETURN` size is not checked here (`IsStandard`
 /// does).
 pub fn solver(spk: &transparent::Script) -> Option<TxOutType> {
+    // TX_PQPKH, with scheme 3 while Bonsai is built (ycash6 `MatchPayToPQKeyHash`)
+    if let Some(id) = spk.pq_plain_key_id_if(pq_built()) {
+        return Some(TxOutType::PqPubKeyHash(id));
+    }
     if let Some(kind) = ycash_standard_script_kind(spk) {
         return Some(match kind {
             YcashScriptKind::Solver(kind) => TxOutType::Solver(kind),
             YcashScriptKind::PqPubKeyHash(id) => TxOutType::PqPubKeyHash(id),
         });
+    }
+    if multisig_forms() {
+        if let Some(id) = spk.pq_multisig_id() {
+            return Some(TxOutType::PqMultisig(id));
+        }
     }
     let bytes = spk.as_raw_bytes();
     if let Some(cp) = match_pq_channel(bytes) {
@@ -450,7 +503,8 @@ fn push_size(len: usize) -> usize {
 /// of `scheme` (outpoint and sequence, the scriptSig's compact size and the chunked scriptSig:
 /// SLH-DSA 7,938 + 43 bytes, Falcon 1,577 + 43); 0 for an unknown scheme.
 pub fn pq_spend_input_size(scheme: u8) -> usize {
-    if !kogany_pq::is_known_scheme(scheme) {
+    let bonsai = scheme == kogany_pq::bonsai::SCHEME && pq_built()(PqFeature::Bonsai);
+    if !kogany_pq::is_known_scheme(scheme) && !bonsai {
         return 0;
     }
     let chunked = |total: usize| {
@@ -477,13 +531,24 @@ pub fn pq_spend_input_size(scheme: u8) -> usize {
 pub fn pq_dust_threshold(output: &transparent::Output) -> u64 {
     let spend = if let Some(cp) = match_pq_channel(output.lock_script.as_raw_bytes()) {
         pq_spend_input_size(cp.client.scheme).saturating_add(74 + 1)
-    } else if let Some(id) = output.lock_script.pq_key_id() {
+    } else if let Some(dust) = pq_multisig_dust(output) {
+        return dust;
+    } else if let Some(id) = output.lock_script.pq_plain_key_id_if(pq_built()) {
         pq_spend_input_size(id.scheme)
     } else {
         return dust_threshold(output);
     };
     let size = output_serialized_size(output).saturating_add(spend);
     fee_at_rate(ONE_THIRD_DUST_THRESHOLD_RATE, size).saturating_mul(3)
+}
+
+/// The dust limit of a Falcon multisig output while its forms are built
+/// ([`pq_multisig_standard::dust_threshold`]), else `None`.
+fn pq_multisig_dust(output: &transparent::Output) -> Option<u64> {
+    if !multisig_forms() {
+        return None;
+    }
+    pq_multisig_standard::dust_threshold(output)
 }
 
 // ---- IsStandardTx ---------------------------------------------------------------------------
@@ -611,8 +676,22 @@ pub fn is_standard_tx(
             TxOutType::Solver(_) => true,
             TxOutType::PqPubKeyHash(_) | TxOutType::PqChannel(_) => pqready_active,
             TxOutType::Vault(_) | TxOutType::Intent(_) => vault_active,
+            TxOutType::PqMultisig(_) => true,
         };
         if !kind_active {
+            return Err(NonStandardReason::ScriptPubKey);
+        }
+        // An output of Falcon multisig or Bonsai only where the form is usable at the next block
+        // (ycash6 `IsStandardTx`, doc/pqready.md).
+        let usable = |feature| network.is_pq_feature_usable_if(feature, height, pq_built());
+        let form_waits = match &kind {
+            TxOutType::PqMultisig(_) => !usable(PqFeature::Multisig),
+            TxOutType::PqPubKeyHash(id) if id.scheme == kogany_pq::bonsai::SCHEME => {
+                !usable(PqFeature::Bonsai)
+            }
+            _ => false,
+        };
+        if form_waits {
             return Err(NonStandardReason::ScriptPubKey);
         }
         // No new scheme-2 (FN-DSA-512) PQPKH, V or I output before Falcon is active (A-1).
@@ -629,7 +708,7 @@ pub fn is_standard_tx(
             {
                 return Err(NonStandardReason::BareMultisig);
             }
-            TxOutType::PqPubKeyHash(_) | TxOutType::PqChannel(_) => {
+            TxOutType::PqPubKeyHash(_) | TxOutType::PqChannel(_) | TxOutType::PqMultisig(_) => {
                 if value < pq_dust_threshold(output) {
                     return Err(NonStandardReason::Dust);
                 }
@@ -725,10 +804,15 @@ pub fn are_inputs_standard(
     if tx.inputs().len() != spent_outputs.len() {
         return false;
     }
-    for (input, prev) in tx.inputs().iter().zip(spent_outputs) {
+    let roles = shared_policy_roles(tx, spent_outputs);
+    for (i, (input, prev)) in tx.inputs().iter().zip(spent_outputs).enumerate() {
         let transparent::Input::PrevOut { unlock_script, .. } = input else {
             continue;
         };
+        // A member of a shared signature group has an empty scriptSig: its leader's is checked.
+        if is_shared_member(&roles, i) {
+            continue;
+        }
         let script_sig = unlock_script.as_raw_bytes();
         let Some(kind) = solver(&prev.lock_script) else {
             return false;
@@ -759,6 +843,12 @@ pub fn are_inputs_standard(
                 match push_only_stack(script_sig) {
                     Some(stack) if stack.len() == s.saturating_add(p).saturating_add(2) => {}
                     _ => return false,
+                }
+                continue;
+            }
+            TxOutType::PqMultisig(_) => {
+                if !pq_multisig_standard::is_standard_input(script_sig) {
+                    return false;
                 }
                 continue;
             }
@@ -1130,6 +1220,16 @@ pub fn mempool_pq_feature_check(
     height: Height,
 ) -> Result<(), crate::error::TransactionError> {
     mempool_pq_feature_check_if(tx, spent_outputs, network, height, pq_built())
+}
+
+/// The relay forms of Falcon multisig are on: [`PqFeature::Multisig`] is built and so are its
+/// forms ([`PqFeature::multisig_forms_built`]), or a test says so on this thread.
+fn multisig_forms() -> bool {
+    #[cfg(test)]
+    if let Some(forms) = pq_feature_tests::FORCED_FORMS.with(std::cell::Cell::get) {
+        return forms;
+    }
+    pq_built()(PqFeature::Multisig) && PqFeature::multisig_forms_built()
 }
 
 /// [`PqFeature::is_built`], or a test's stand-in for it on this thread.

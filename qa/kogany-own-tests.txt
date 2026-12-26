@@ -174,7 +174,7 @@ zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::each_featu
 zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::only_the_fast_testnet_has_compiled_parameters
 zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::peer_minimums_are_a_version_and_a_first_tip
 zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::schedule_refusals
-zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::shared_signatures_are_not_built
+zakura-chain ycash+yugen zakura_chain::parameters::pq_features_tests::the_switches_are_ycash6s
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_collapsed_pqready_is_listed_at_the_vault_height
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_collapsed_pqready_survives_a_round_trip_and_an_overlay
 zakura-chain ycash+yugen zakura_chain::parameters::pqready_tests::a_lower_pqready_height_changes_an_existing_vault_chain
@@ -326,16 +326,18 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_coinbase_t
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::constants_are_the_files
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::dust_rows_replay
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::multisig_input_form
-zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::multisig_input_form_waits_for_the_switch
-zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::no_multisig_spend_verifies_while_not_built
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::multisig_input_form_follows_the_switch
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::multisig_is_built_with_the_opcode
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::policy_rows_relay_rules
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::sig_op_count_is_todays_without_0xc3
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::sig_op_count_of_a_script
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::sig_op_count_of_inputs
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::sigops_rows_replay
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::spend_rows_decided_without_the_opcode
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::spend_rows_interpreter_replay
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::spend_rows_static_replay
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_multisig_standard::tests::standard_input_edges
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::pq_shared_standard::tests::policy_columns_are_ycash6s
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::sapling_no_deposit_tests::no_height_on_the_built_in_networks
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::sapling_no_deposit_tests::shared_vectors_2_parse_and_rule
 zakura-consensus yugen zakura_consensus::transaction::check::sapling_no_deposit_tests::shared_vectors_2_replay_with_the_schedule
@@ -350,6 +352,7 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standar
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::bonsai_is_an_op_checkpqsig_not_after_op_1_or_op_2
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::every_script_an_input_runs_is_read
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::nothing_is_refused_while_no_feature_is_built
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_multisig_forms_follow_their_switch
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_reasons_are_asked_in_ycashds_order
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_standardness_precheck_asks_the_first_use_before_the_inputs
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::pq_feature_tests::the_verifiers_error_carries_the_reason_and_no_score
@@ -363,7 +366,7 @@ zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standar
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::pqpkh_standard_from_activation_and_falcon_gate
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::pre_vault_standardness_kept
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::push_only_stack_is_eval_script
-zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::scheme_3_has_no_relay_shape_yet
+zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::scheme_3_has_the_relay_shape_of_ycash6
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::solver_recognises_templates
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::template_input_runs_under_the_standard_flags_until_vault
 zakura-consensus ycash+yugen zakura_consensus::transaction::check::ycash_standard::tests::template_inputs_standard
