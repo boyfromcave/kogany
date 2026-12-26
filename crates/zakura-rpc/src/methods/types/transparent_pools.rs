@@ -110,24 +110,40 @@ impl TransparentPoolsInfo {
     /// The object of a block from its index figures; `with_delta` adds the change in the block
     /// (`getblock`), which needs the parent's record too.
     pub fn new(info: Option<&BlockIndexInfo>, with_delta: bool) -> Self {
+        Self::new_on(info, with_delta, false)
+    }
+
+    /// [`Self::new`] for a network, with the beta7 entries where this build has the form: a
+    /// `pq_multisig` pool last and, where `bonsai_height` (the network has a Bonsai height), a
+    /// Bonsai entry after the two schemes (ycash6 `TransparentPoolsToJSON`).
+    pub fn new_on(info: Option<&BlockIndexInfo>, with_delta: bool, bonsai_height: bool) -> Self {
+        use zakura_chain::{parameters::PqFeature, transparent::pq_multisig::pq_forms_built};
+        let built = pq_forms_built();
         let record = info.and_then(|info| info.pools.as_ref());
         let parent = info
             .filter(|_| with_delta)
             .and_then(|info| info.parent_pools.as_ref());
         let amounts = |amount| TransparentPoolAmounts::new(record, parent, amount);
 
-        let pools: [(&str, fn(&TransparentPools) -> i64); 5] = [
+        let mut pools: Vec<(&str, fn(&TransparentPools) -> i64)> = vec![
             ("transparent_ecc", TransparentPools::transparent_ecc),
             ("transparent_pq", TransparentPools::transparent_pq),
             ("pq_channel", |r| r.channel),
             ("vault", |r| r.vault),
             ("vault_intent", |r| r.intent),
         ];
+        // Last, so that the entries before it keep their place.
+        if built(PqFeature::Multisig) {
+            pools.push(("pq_multisig", |r| r.multisig));
+        }
         // The wallet's order and names (ycash6 `rpcwallet.cpp` `PQ_BALANCE_SCHEMES`).
-        let schemes: [(u8, &str, fn(&TransparentPools) -> i64); 2] = [
+        let mut schemes: Vec<(u8, &str, fn(&TransparentPools) -> i64)> = vec![
             (1, "SLH-DSA-SHA2-128s", |r| r.pq1),
             (2, "FN-DSA-512", |r| r.pq2),
         ];
+        if built(PqFeature::Bonsai) && bonsai_height {
+            schemes.push((3, "Bonsai", |r| r.pq3));
+        }
 
         Self {
             monitored: record.is_some(),
@@ -174,6 +190,7 @@ mod tests {
                 intent: 4 * COIN,
                 vault_yed: 15 * COIN,
                 intent_yed: 4 * COIN,
+                ..TransparentPools::default()
             }),
             parent_pools: Some(TransparentPools {
                 transparent: 90 * COIN,
@@ -184,6 +201,7 @@ mod tests {
                 intent: 2 * COIN,
                 vault_yed: 17 * COIN,
                 intent_yed: 2 * COIN,
+                ..TransparentPools::default()
             }),
         }
     }

@@ -603,11 +603,23 @@ fn address_variant(address: &transparent::Address) -> u8 {
         (Mainnet, Tex { .. }) => 4,
         (Testnet | Regtest, Tex { .. }) => 5,
         // kogany W7-b: the Ycash post-quantum key (`transparent::Address::PayToPqKeyHash`,
-        // only in a `ycash` build of zakura-chain), keyed by its Hash160 (ycash6 `P2PQPKH`).
+        // only in a `ycash` build of zakura-chain), keyed by its Hash160 (ycash6 `P2PQPKH`);
+        // a Bonsai key (scheme 3) too, under the same variant.
+        #[cfg(feature = "ycash")]
+        (Mainnet, PayToPqKeyHash { .. }) => 6,
+        #[cfg(feature = "ycash")]
+        (Testnet | Regtest, PayToPqKeyHash { .. }) => 7,
+        // beta7: a Falcon multisig policy, keyed by Hash160(2 ‖ policyHash) (ycash6
+        // `P2PQMULTISIG`), a type of its own.
+        #[cfg(feature = "ycash")]
+        (Mainnet, PayToPqMultisig { .. }) => 8,
+        #[cfg(feature = "ycash")]
+        (Testnet | Regtest, PayToPqMultisig { .. }) => 9,
+        // A build of zakura-state without `ycash` whose zakura-chain has it (feature
+        // unification) stores no post-quantum row: its block writer is not a Ycash one.
+        #[cfg(not(feature = "ycash"))]
         #[allow(unreachable_patterns)]
-        (Mainnet, _) => 6,
-        #[allow(unreachable_patterns)]
-        (Testnet | Regtest, _) => 7,
+        (_, _) => unreachable!("only a ycash build of zakura-state indexes post-quantum addresses"),
     }
 }
 
@@ -872,5 +884,45 @@ impl FromDisk for AddressTransaction {
         let transaction_location = TransactionLocation::from_bytes(transaction_location_bytes);
 
         AddressTransaction::new(address_location, transaction_location)
+    }
+}
+
+#[cfg(all(test, feature = "ycash"))]
+mod pq_address_variant_tests {
+    use super::*;
+
+    /// The address index's type byte: 6/7 for a post-quantum key (SLH-DSA, FN-DSA and Bonsai),
+    /// 8/9 for a Falcon multisig policy, mainnet then testnet/regtest.
+    #[test]
+    fn pq_address_variants_are_pinned() {
+        for (network_kind, key_variant, multisig_variant) in [
+            (NetworkKind::Mainnet, 6, 8),
+            (NetworkKind::Testnet, 7, 9),
+            (NetworkKind::Regtest, 7, 9),
+        ] {
+            for scheme in [1u8, 2, 3] {
+                let address = PayToPqKeyHash {
+                    network_kind,
+                    scheme,
+                    key_hash: [0x11; 32],
+                };
+                assert_eq!(
+                    address_variant(&address),
+                    key_variant,
+                    "{network_kind:?} scheme {scheme}"
+                );
+                assert_eq!(address.as_bytes()[0], key_variant);
+            }
+            let multisig = PayToPqMultisig {
+                network_kind,
+                policy_hash: [0x22; 32],
+            };
+            assert_eq!(
+                address_variant(&multisig),
+                multisig_variant,
+                "{network_kind:?} multisig"
+            );
+            assert_eq!(multisig.as_bytes()[0], multisig_variant);
+        }
     }
 }

@@ -94,6 +94,23 @@ pub struct ZValidateAddressResponse {
     #[serde(rename = "pqkeyhash", skip_serializing_if = "Option::is_none", default)]
     #[new(default)]
     pub(crate) pq_key_hash: Option<String>,
+
+    /// Ycash (beta7): a Falcon multisig address's policy (`sqk…`/`tqk…`/`rqk…`), with
+    /// `pqscheme` 2 and no `pqschemename` or `pqkeyhash` (ycash6 `DescribeAddressVisitor`).
+    #[cfg(feature = "ycash")]
+    #[serde(
+        rename = "pqmultisig",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    #[new(default)]
+    pub(crate) pq_multisig: Option<super::ycash::PqMultisigInfo>,
+
+    /// Ycash (beta7): `isscript` false for a Falcon multisig address, as ycashd answers it.
+    #[cfg(feature = "ycash")]
+    #[serde(rename = "isscript", skip_serializing_if = "Option::is_none", default)]
+    #[new(default)]
+    pub(crate) is_script: Option<bool>,
 }
 
 impl ZValidateAddressResponse {
@@ -120,6 +137,9 @@ pub enum ZValidateAddressType {
     /// regtest forms, D-9), `"pq"` as ycashd names it.
     #[cfg(feature = "ycash")]
     Pq,
+    /// Ycash (beta7): a Falcon multisig address (`sqk…`/`tqk…`/`rqk…`), `"pqmultisig"`.
+    #[cfg(feature = "ycash")]
+    PqMultisig,
 }
 
 impl From<&Address> for ZValidateAddressType {
@@ -162,6 +182,25 @@ pub fn z_validate_address(
                 pq_scheme: Some(pq.scheme),
                 pq_scheme_name: Some(pq.scheme_name.to_string()),
                 pq_key_hash: Some(pq.key_hash),
+                pq_multisig: None,
+                is_script: None,
+            });
+        }
+        #[cfg(feature = "ycash")]
+        if let Some(ms) = super::ycash::decode_pq_multisig_address(&network, &raw_address) {
+            return Ok(ZValidateAddressResponse {
+                is_valid: true,
+                pq_multisig: Some(ms.info()),
+                is_script: Some(false),
+                address: Some(ms.address),
+                address_type: Some(ZValidateAddressType::PqMultisig),
+                is_mine: None,
+                deprecated_type: Some(ZValidateAddressType::PqMultisig),
+                diversifier: None,
+                diversified_transmission_key: None,
+                pq_scheme: Some(zakura_chain::transparent::pq_multisig::MULTISIG_SCHEME),
+                pq_scheme_name: None,
+                pq_key_hash: None,
             });
         }
         return Ok(ZValidateAddressResponse::invalid());
@@ -210,6 +249,8 @@ pub fn z_validate_address(
                 pq_scheme: None,
                 pq_scheme_name: None,
                 pq_key_hash: None,
+                pq_multisig: None,
+                is_script: None,
             })
         }
         #[cfg(not(feature = "ycash"))]

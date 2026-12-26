@@ -30,6 +30,8 @@ pub(crate) use address::plain_pq_address_versions;
 pub use address::Address;
 #[cfg(feature = "ycash")]
 pub use destination::{Destination, PqKeyId};
+#[cfg(feature = "ycash")]
+pub use pq_multisig::PqMultisigId;
 pub use script::Script;
 pub use serialize::GENESIS_COINBASE_SCRIPT_SIG;
 pub use utxo::{
@@ -370,6 +372,14 @@ impl Output {
                 network_kind: net.kind(),
                 scheme: id.scheme,
                 key_hash: id.key_hash,
+            });
+        }
+        // A TX_PQMULTISIG output under its policy (ycash6 `P2PQMULTISIG`), where multisig is built.
+        #[cfg(feature = "ycash")]
+        if let Some(id) = self.lock_script.pq_multisig_id_if_built() {
+            return Some(Address::PayToPqMultisig {
+                network_kind: net.kind(),
+                policy_hash: id.policy_hash,
             });
         }
         // A librustzcash `TxOut` only holds a valid amount, so keep rejecting invalid values.

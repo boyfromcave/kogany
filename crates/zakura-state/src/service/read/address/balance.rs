@@ -59,7 +59,7 @@ pub fn transparent_balance(
     // Apply the non-finalized balance changes
     if let Some(chain) = chain {
         let chain_balance_change =
-            chain_transparent_balance_change(chain, &addresses, finalized_tip);
+            chain_transparent_balance_change(db, chain, &addresses, finalized_tip);
 
         balance = apply_balance_change(balance, chain_balance_change)?;
     }
@@ -103,6 +103,7 @@ fn finalized_transparent_balance(
 ///
 /// If the addresses do not exist in the non-finalized `chain`, returns zero.
 fn chain_transparent_balance_change(
+    #[cfg_attr(not(feature = "ycash"), allow(unused_variables))] db: &ZakuraDb,
     chain: Arc<Chain>,
     addresses: &HashSet<transparent::Address>,
     finalized_tip: Option<Height>,
@@ -124,7 +125,23 @@ fn chain_transparent_balance_change(
     // Correctness: blocks below `required_chain_root` are already in the finalized balance,
     // so only the blocks from the child of the finalized tip are added.
     // If we've already committed this entire chain, there are none.
-    chain.partial_transparent_balance_change(addresses, required_chain_root)
+    #[allow(unused_mut)]
+    let (mut change, received) =
+        chain.partial_transparent_balance_change(addresses, required_chain_root);
+    // beta7 IN-11 step 4: a chain spend of a finalized coin without a row is not debited, as the
+    // block writer will not debit it either.
+    #[cfg(feature = "ycash")]
+    {
+        let back = crate::service::finalized_state::ycash_form_rows::unindexed_chain_spends_value(
+            db,
+            &chain,
+            addresses,
+            required_chain_root,
+        );
+        change = (change + Amount::<NegativeAllowed>::try_from(back).expect("within the supply"))
+            .expect("the net balance change is within the money supply");
+    }
+    (change, received)
 }
 
 /// Add the supplied finalized and non-finalized balances together,

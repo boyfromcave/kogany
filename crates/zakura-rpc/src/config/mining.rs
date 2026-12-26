@@ -79,9 +79,12 @@ impl std::str::FromStr for MinerAddressSetting {
             Ok(address) => Ok(Self::Address(address)),
             #[cfg(feature = "ycash")]
             Err(error) => match encoded.parse::<zakura_chain::transparent::Address>() {
-                Ok(zakura_chain::transparent::Address::PayToPqKeyHash { .. }) => {
-                    Ok(Self::Pq(encoded.to_owned()))
-                }
+                // A multisig address is kept as text too, so that the start refuses it by name
+                // (ycashd: "a multisig address cannot receive a coinbase").
+                Ok(
+                    zakura_chain::transparent::Address::PayToPqKeyHash { .. }
+                    | zakura_chain::transparent::Address::PayToPqMultisig { .. },
+                ) => Ok(Self::Pq(encoded.to_owned())),
                 _ => Err(error),
             },
             #[cfg(not(feature = "ycash"))]

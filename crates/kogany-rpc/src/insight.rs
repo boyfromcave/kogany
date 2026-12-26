@@ -193,7 +193,10 @@ pub fn parse_addresses(network: &Network, params: &Value) -> RpcResult<Vec<(Addr
             // with the form the caller named (`AddressNames` holds only P2PQPKH keys).
             zakura_rpc::ycash_insight_address_on(network, text)
                 .map(|address| {
-                    let name = if matches!(address, Address::PayToPqKeyHash { .. }) {
+                    let name = if matches!(
+                        address,
+                        Address::PayToPqKeyHash { .. } | Address::PayToPqMultisig { .. }
+                    ) {
                         text.to_owned()
                     } else {
                         address.to_string()

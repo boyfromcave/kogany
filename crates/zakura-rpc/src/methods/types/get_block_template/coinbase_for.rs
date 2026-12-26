@@ -275,6 +275,13 @@ impl Payout {
             let script = hex::decode(pq.script_pub_key).map_err(|_| invalid_address())?;
             return Ok(Self::Pq(transparent::Script::new(&script)));
         }
+        // A Falcon multisig address, where built (ycash6 `getcoinbasetemplatefor`).
+        if crate::methods::types::ycash::decode_pq_multisig_address(network, text).is_some() {
+            return Err(ErrorObject::new(
+                INVALID_ADDRESS_OR_KEY,
+                "a multisig address cannot receive a coinbase",
+            ));
+        }
 
         let decoded = text
             .parse::<ZcashAddress>()

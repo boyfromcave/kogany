@@ -158,7 +158,7 @@ pub struct ZakuraDb {
     read_capacity: ReadCapacity,
 
     /// The inner low-level database wrapper for the RocksDB database.
-    db: DiskDb,
+    pub(super) db: DiskDb,
 }
 
 impl ZakuraDb {
@@ -316,6 +316,14 @@ impl ZakuraDb {
                 path: db.path().to_owned(),
                 source: Box::new(source),
             });
+        }
+
+        // beta7 IN-11: rows and pools for outputs of the new forms that another binary wrote,
+        // before a block is committed or an RPC answered, and before the
+        // format checks read them. A failure leaves them as they were.
+        #[cfg(feature = "ycash")]
+        if let Err(reason) = db.add_pre_update_form_rows() {
+            warn!(%reason, "the index rows of post-quantum outputs made before the update are incomplete");
         }
 
         db.run_startup_format_change(format_change)?;

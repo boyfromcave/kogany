@@ -226,7 +226,7 @@ fn load_block(db: &ZakuraDb, height: Height) -> LoadedBlock {
 ///
 /// Stops, leaving the remaining blocks unmonitored, at a block that cannot be read (a pruned
 /// database) or whose totals leave their range; the reason is logged.
-fn fill_transparent_pools(
+pub(crate) fn fill_transparent_pools(
     db: &ZakuraDb,
     tip: Height,
     seed: Option<TransparentPoolsSeed>,
