@@ -25,7 +25,9 @@ use zakura_chain::{
 use super::has_pq_shared_group;
 use crate::transaction::check::{
     spend_conflicts,
-    ycash_standard::{are_inputs_standard, pq_sig_op_count},
+    ycash_standard::{
+        are_inputs_standard, mempool_sig_op_count, pq_sig_op_count, MAX_STANDARD_TX_SIGOPS,
+    },
 };
 
 /// The vector file, after checking its SHA-256 against `PIN`.
@@ -115,8 +117,11 @@ fn policy_columns_are_ycash6s() {
     assert!(groups > 0);
 }
 
-/// Every case of the combined file: input standardness, policy sigops, and the transaction
-/// rules that refuse its two transaction rows, as ycash6 gives them.
+/// Every case of the combined file: input standardness, policy sigops, the mempool's total
+/// sigops (`sigOps`), the policy refusal of every row valid in a block (ycash6
+/// `AreInputsStandard`, then `MAX_STANDARD_TX_SIGOPS`, as `AcceptToMemoryPool` asks them), and
+/// the transaction rules that refuse its two transaction rows, as ycash6 gives them. Every row is
+/// replayed, the Yugen rows included.
 #[test]
 fn combined_policy_and_transaction_rows() {
     let _init_guard = zakura_test::init();
@@ -124,16 +129,12 @@ fn combined_policy_and_transaction_rows() {
     let doc = pinned("pq_combined_vectors.json", "ycash-pq-combined-vectors-1");
     let cases = doc["cases"].as_array().expect("cases");
     assert_eq!(cases.len(), 124);
-    let (mut replayed, mut skipped_yugen, mut refused) = (0, 0, 0);
+    let (mut replayed, mut refused, mut policy) = (0, 0, 0);
     let mut wrong = Vec::new();
     for case in cases {
         let name = case["name"].as_str().expect("name");
         let tx: Transaction = match hx(case, "tx").zcash_deserialize_into() {
             Ok(tx) => tx,
-            Err(_) if case["branchId"] == "59474e30" => {
-                skipped_yugen += 1;
-                continue;
-            }
             Err(error) => panic!("{name}: {error}"),
         };
         let spent: Vec<transparent::Output> = case["spent"]
@@ -145,13 +146,33 @@ fn combined_policy_and_transaction_rows() {
                 lock_script: transparent::Script::new(&hx(coin, "script")),
             })
             .collect();
-        if are_inputs_standard(&tx, &spent, None)
-            != case["standardInputs"].as_bool().expect("standardInputs")
-        {
+        let standard = are_inputs_standard(&tx, &spent, None);
+        if standard != case["standardInputs"].as_bool().expect("standardInputs") {
             wrong.push(format!("{name}: standardInputs"));
         }
         if u64::from(pq_sig_op_count(&tx, &spent)) != case["pqSigOps"].as_u64().expect("pqSigOps") {
             wrong.push(format!("{name}: pqSigOps"));
+        }
+        let sig_ops = mempool_sig_op_count(&tx, &spent);
+        if u64::from(sig_ops) != case["sigOps"].as_u64().expect("sigOps") {
+            wrong.push(format!("{name}: sigOps {sig_ops}"));
+        }
+
+        // The policy refusal, for a row valid in a block (reasonClass empty or policy).
+        let reason_class = case["reasonClass"].as_str().expect("reasonClass");
+        if reason_class.is_empty() || reason_class == "policy" {
+            let refusal = if !standard {
+                "bad-txns-nonstandard-inputs"
+            } else if sig_ops > MAX_STANDARD_TX_SIGOPS {
+                "bad-txns-too-many-sigops"
+            } else {
+                ""
+            };
+            let reason = case["reason"].as_str().expect("reason");
+            if refusal != reason {
+                wrong.push(format!("{name}: policy {refusal:?}, want {reason:?}"));
+            }
+            policy += usize::from(reason_class == "policy");
         }
 
         // The transaction rules: the duplicate input first, as CheckTransaction comes first.
@@ -199,7 +220,7 @@ fn combined_policy_and_transaction_rows() {
         wrong.len(),
         wrong.join("\n")
     );
-    assert_eq!(replayed + skipped_yugen, 124);
-    assert!(skipped_yugen <= 7, "{skipped_yugen}");
+    assert_eq!(replayed, 124);
     assert_eq!(refused, 2);
+    assert_eq!(policy, 6);
 }
