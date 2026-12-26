@@ -59,33 +59,6 @@ impl Script {
         match_pq_key_hash_if(self.as_raw_bytes(), built)
     }
 
-    /// The TX_PQPKH key id as ycash6 `Solver` reads it for relay (its `MatchPayToPQKeyHash`):
-    /// [`Script::pq_key_id`], and also the scheme `OP_3` (Bonsai) while Bonsai is built. Only
-    /// the relay rules and [`Script::destination`] (ycash6 `ExtractDestination`) ask this.
-    pub fn pq_plain_key_id(&self) -> Option<PqKeyId> {
-        self.pq_plain_key_id_if(crate::parameters::PqFeature::is_built)
-    }
-
-    /// [`Script::pq_plain_key_id`] with `built` in place of
-    /// [`PqFeature::is_built`](crate::parameters::PqFeature::is_built), for tests.
-    pub fn pq_plain_key_id_if(
-        &self,
-        built: fn(crate::parameters::PqFeature) -> bool,
-    ) -> Option<PqKeyId> {
-        if let Some(id) = self.pq_key_id() {
-            return Some(id);
-        }
-        match self.as_raw_bytes() {
-            [0x20, hash @ .., 0x53, 0xc2] if built(crate::parameters::PqFeature::Bonsai) => {
-                Some(PqKeyId {
-                    scheme: 0x03,
-                    key_hash: <[u8; 32]>::try_from(hash).ok()?,
-                })
-            }
-            _ => None,
-        }
-    }
-
     /// The destination (ycash6 `ExtractDestination`): P2SH, P2PKH, a P2PK with a valid-size key
     /// (as its Hash160), TX_PQPKH and TX_PQMULTISIG; `None` for every other script, multisig and OP_RETURN
     /// included.
@@ -104,7 +77,7 @@ impl Script {
                 )));
             }
         }
-        self.pq_plain_key_id()
+        self.pq_key_id()
             .map(Destination::PqKeyHash)
             .or_else(|| self.pq_multisig_id_if_built().map(Destination::PqMultisig))
     }

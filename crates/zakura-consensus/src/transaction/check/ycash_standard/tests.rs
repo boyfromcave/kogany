@@ -785,7 +785,7 @@ fn scheme_3_has_the_relay_shape_of_ycash6() {
     // Not built, scheme 3 is no TX_PQPKH to the relay solver (ycash6 `MatchPayToPQKeyHash`).
     assert_eq!(
         coin.lock_script
-            .pq_plain_key_id_if(|feature| feature != PqFeature::Bonsai),
+            .pq_key_id_if(|feature| feature != PqFeature::Bonsai),
         None
     );
     with_bonsai(|| {

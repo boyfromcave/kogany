@@ -74,15 +74,16 @@ fn pqpkh_kind_and_destination() {
         ycash_standard_script_kind(&script).map(|k| k.as_str()),
         Some("pqpubkeyhash")
     );
-    // Scheme 3 (Bonsai, built): no registry key id, a destination as ycash6 `ExtractDestination`.
+    // Scheme 3 (Bonsai, built): a key id and a destination, as ycash6 `ExtractDestination`.
     let bonsai = Script::new(&[&[0x20][..], &hash, &[0x53, 0xc2]].concat());
-    assert_eq!(bonsai.pq_key_id(), None);
+    let bonsai_id = PqKeyId {
+        scheme: 3,
+        key_hash: hash,
+    };
+    assert_eq!(bonsai.pq_key_id(), Some(bonsai_id));
     assert_eq!(
         bonsai.destination(),
-        Some(Destination::PqKeyHash(PqKeyId {
-            scheme: 3,
-            key_hash: hash,
-        }))
+        Some(Destination::PqKeyHash(bonsai_id))
     );
     for bad in [
         [&[0x4c, 0x20][..], &hash, &[0x52, 0xc2]].concat(),

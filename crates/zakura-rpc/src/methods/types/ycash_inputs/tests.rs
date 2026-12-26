@@ -111,7 +111,7 @@ fn other_scripts_name_no_address() {
         hybrid,
         short_p2pk,
         p2pkh_trailing,
-        pq_script(3, [1; 32]),
+        pq_script(4, [1; 32]),
         pq_script(1, [1; 32])[..34].to_vec(),
     ] {
         assert_eq!(

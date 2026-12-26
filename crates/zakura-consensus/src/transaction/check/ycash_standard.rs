@@ -400,7 +400,7 @@ impl TxOutType {
 /// does).
 pub fn solver(spk: &transparent::Script) -> Option<TxOutType> {
     // TX_PQPKH, with scheme 3 while Bonsai is built (ycash6 `MatchPayToPQKeyHash`)
-    if let Some(id) = spk.pq_plain_key_id_if(pq_built()) {
+    if let Some(id) = spk.pq_key_id_if(pq_built()) {
         return Some(TxOutType::PqPubKeyHash(id));
     }
     if let Some(kind) = ycash_standard_script_kind(spk) {
@@ -533,7 +533,7 @@ pub fn pq_dust_threshold(output: &transparent::Output) -> u64 {
         pq_spend_input_size(cp.client.scheme).saturating_add(74 + 1)
     } else if let Some(dust) = pq_multisig_dust(output) {
         return dust;
-    } else if let Some(id) = output.lock_script.pq_plain_key_id_if(pq_built()) {
+    } else if let Some(id) = output.lock_script.pq_key_id_if(pq_built()) {
         pq_spend_input_size(id.scheme)
     } else {
         return dust_threshold(output);

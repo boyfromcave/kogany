@@ -75,7 +75,9 @@ fn dest(d: Option<Destination>) -> String {
         Some(Destination::PubKeyHash(k)) => format!("key:{}", hex::encode(k)),
         Some(Destination::ScriptHash(s)) => format!("script:{}", hex::encode(s)),
         Some(Destination::PqKeyHash(q)) => format!("pq:{}:{}", q.scheme, hex::encode(q.key_hash)),
-        Some(Destination::PqMultisig(m)) => format!("pqmultisig:{}", hex::encode(m.policy_hash)),
+        // ycash6 `ExtractDestination` has no TX_PQMULTISIG destination (4ce2031f4); kogany's
+        // `destination` names one for the address index and RPC display.
+        Some(Destination::PqMultisig(_)) => "none".to_owned(),
     }
 }
 
