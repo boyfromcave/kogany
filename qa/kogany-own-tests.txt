@@ -246,7 +246,7 @@ zakura-chain ycash+yugen zakura_chain::primitives::zcash_note_encryption::tests:
 zakura-chain ycash+yugen zakura_chain::transaction::unmined::ycash_relay::tests::min_relay_fee_matches_get_fee_for_relay
 zakura-chain ycash+yugen zakura_chain::transaction::unmined::ycash_relay::tests::pq_zip317_low_fee_penalty
 zakura-chain ycash+yugen zakura_chain::transaction::unmined::zip317::tests::zip317_caps_weight_ratio_at_thirteen
-zakura-chain ycash+yugen zakura_chain::transparent::address::tests::bonsai_address_vectors_are_no_addresses_yet
+zakura-chain ycash+yugen zakura_chain::transparent::address::tests::bonsai_address_vectors_decode
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_round_trips
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::plain_pq_address_shared_vectors
 zakura-chain ycash+yugen zakura_chain::transparent::address::tests::ycash_transparent_prefixes_parse
@@ -255,7 +255,7 @@ zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_newly_
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::a_wrong_length_is_not_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::an_unregistered_scheme_is_not_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::bonsai_is_eligible_from_its_height_once_built
-zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::bonsai_is_not_eligible_while_it_is_not_built
+zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::bonsai_is_eligible_from_its_height
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::each_registered_scheme_is_eligible
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::the_exemption_is_judged_at_the_spending_height
 zakura-chain ycash+yugen zakura_chain::transparent::pq_coinbase::tests::the_legacy_shapes_are_not_eligible
@@ -282,7 +282,7 @@ zakura-consensus ycash+yugen mixed_shapes_chain::mixed_shape_chain_commits_throu
 zakura-consensus ycash+yugen pq_bonsai_vectors::every_spend_has_the_result_of_ycash6
 zakura-consensus ycash+yugen pq_bonsai_vectors::scheme_3_follows_the_bonsai_height
 zakura-consensus ycash+yugen pq_bonsai_vectors::the_flag_admits_nothing_but_scheme_3
-zakura-consensus ycash+yugen pq_bonsai_vectors::this_build_refuses_scheme_3_at_every_height
+zakura-consensus ycash+yugen pq_bonsai_vectors::this_build_admits_scheme_3_from_the_bonsai_height
 zakura-consensus ycash+yugen pq_bonsai_vectors::without_the_flag_every_executed_scheme_3_check_is_the_scheme_error
 zakura-consensus ycash+yugen vault_chain::vault_acts_commit_reorg_and_reconsider_through_the_pipeline
 zakura-consensus ycash+yugen vault_chain::vault_state_survives_a_restart
