@@ -3,7 +3,8 @@
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
 //! The hooks of the beta7 post-quantum features in the script verifier: each is reached, and
-//! with its stub answer the verdict of a post-quantum spend is the one before the hooks.
+//! with its stub answer the verdict of a post-quantum spend is the one before the hooks. Scheme
+//! 3 (Bonsai) has its verifier: both of the checker's branches reach it.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -425,10 +426,11 @@ fn the_bonsai_flag_follows_the_switch_and_the_height() {
     }
 }
 
-/// A spend of a scheme 3 coin with well-formed sizes. Without the Bonsai flag it is refused as
-/// before, `PqScheme`; with the flag it reaches the checker, whose stub verifies nothing.
+/// A spend of a scheme 3 coin with well-formed sizes and bytes that are no signature. Without
+/// the Bonsai flag it is refused as before, `PqScheme`; with the flag it reaches the verifier,
+/// which refuses the signature.
 #[test]
-fn scheme_3_is_refused_and_reaches_the_stub_only_with_its_flag() {
+fn scheme_3_is_refused_and_reaches_the_verifier_only_with_its_flag() {
     use sha2::{Digest, Sha256};
 
     let network = bonsai_regtest();
@@ -486,4 +488,96 @@ fn scheme_3_is_refused_and_reaches_the_stub_only_with_its_flag() {
         ))
     ));
     assert_eq!(eval(consensus | Flags::PqBonsai), Ok(false));
+}
+
+/// Key, signature (hash type cut off) and digest of the honest scheme 3 spend `all-regular` of
+/// ycash6's Bonsai vectors: 16 signature chunks, `OP_16`, the key, `OP_1`.
+fn bonsai_spend() -> (Vec<u8>, Vec<u8>, [u8; 32]) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/yellowback/pq_bonsai_vectors.json");
+    let vectors: Value =
+        serde_json::from_slice(&std::fs::read(path).expect("the vector file")).expect("JSON");
+    let row = vectors["spends"]
+        .as_array()
+        .expect("spends")
+        .iter()
+        .find(|row| row["name"] == "all-regular")
+        .expect("the spend all-regular");
+    let field = |name: &str| hex::decode(row[name].as_str().expect("hex")).expect("hex");
+    let script_sig = field("scriptSig");
+    let (mut at, mut signature) = (0, Vec::new());
+    for _ in 0..16 {
+        let len = match script_sig[at] {
+            0x4d => {
+                at += 3;
+                usize::from(u16::from_le_bytes([script_sig[at - 2], script_sig[at - 1]]))
+            }
+            len @ 0x01..=0x4b => {
+                at += 1;
+                usize::from(len)
+            }
+            op => panic!("opcode {op:#04x} among the signature chunks"),
+        };
+        signature.extend(&script_sig[at..at + len]);
+        at += len;
+    }
+    let size = kogany_pq::bonsai::PUBKEY_SIZE;
+    assert_eq!(
+        script_sig[at..at + 2],
+        [0x60, u8::try_from(size).expect("small")]
+    );
+    let key = script_sig[at + 2..at + 2 + size].to_vec();
+    assert_eq!(script_sig[at + 2 + size..], [0x51]);
+    assert_eq!(signature.pop(), Some(0x01));
+    assert_eq!(signature.len(), kogany_pq::bonsai::SIG_SIZE);
+    (
+        key,
+        signature,
+        field("digest").try_into().expect("32 bytes"),
+    )
+}
+
+/// Both branches of the checker verify a plain coin's scheme, scheme 3 included (ycash6
+/// `CheckPQSig`, and `interpreter.cpp` for a leader: `pq::Verify` of any plain scheme): a
+/// leader's Bonsai signature over the group's message under the byte `SIGHASH_PQ_SHARED`, and
+/// an ordinary one over the input's sighash. The registry's `verify`, which the vault's owners
+/// use, refuses the same bytes.
+#[test]
+fn a_scheme_3_signature_verifies_in_both_branches_of_the_checker() {
+    use zcash_script::interpreter::SignatureChecker;
+
+    let scheme = kogany_pq::bonsai::SCHEME;
+    let (pk, sig, digest) = bonsai_spend();
+    assert!(!kogany_pq::verify(scheme, &pk, &digest, &sig));
+
+    let network = bonsai_regtest();
+    let any = spend(&self::network(), |_| {});
+    let ctx = ScriptContext::new(network, Height(PQREADY_HEIGHT + 5), None);
+    let code = script::Code(Vec::new());
+    let verifies = |ordinary: [u8; 32], shared: Option<Option<[u8; 32]>>, byte: u8| {
+        let sighash = |_: &script::Code, _: &signature::HashType| Some(ordinary);
+        let base = CallbackTransactionSignatureChecker {
+            sighash: &sighash,
+            lock_time: 0,
+            is_final: true,
+        };
+        let checker = YcashSignatureChecker::new(base, &any.transaction, 0, &ctx)
+            .expect("input 0 spends a prevout");
+        let checker = match shared {
+            Some(shared) => checker.with_pq_shared(shared),
+            None => checker,
+        };
+        let hash_type = signature::HashType::from_bits(i32::from(byte), false).expect("lax");
+        checker.check_pq_sig(scheme, &sig, &hash_type, &pk, &code)
+    };
+    let other = [0u8; 32];
+
+    // A leader: the group's message, whatever the input's own sighash is.
+    assert!(verifies(other, Some(Some(digest)), SIGHASH_PQ_SHARED));
+    assert!(!verifies(digest, Some(Some(other)), SIGHASH_PQ_SHARED));
+    assert!(!verifies(digest, Some(Some(digest)), 0x01));
+    assert!(!verifies(digest, Some(None), SIGHASH_PQ_SHARED));
+    // Any other input: its own sighash.
+    assert!(verifies(digest, None, 0x01));
+    assert!(!verifies(other, None, 0x01));
 }

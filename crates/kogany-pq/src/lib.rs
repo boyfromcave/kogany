@@ -5,15 +5,21 @@
 //! Post-quantum signature verification for `OP_CHECKPQSIG` (consensus), the Rust face of
 //! ycash6 `src/crypto/pq/scheme.{h,cpp}`.
 //!
-//! The verifiers are the C++ lines' own C, vendored verify-only under `csrc/` and pinned by
-//! `csrc/SHA256SUMS` (plan K-8, mapping M24-25; `README.md` has the provenance and the local
-//! patches), so kogany accepts exactly the signatures ycash-dd and ycash6 accept, byte for byte.
-//! There is no key generation and no signing: a node only verifies.
+//! The verifiers of schemes 0x01 and 0x02 are the C++ lines' own C, vendored verify-only under
+//! `csrc/` and pinned by `csrc/SHA256SUMS` (plan K-8, mapping M24-25; `README.md` has the
+//! provenance and the local patches), so kogany accepts exactly the signatures ycash-dd and
+//! ycash6 accept, byte for byte. Scheme 0x03 is the `zpq-blake2-160` crate ([`bonsai`]), the
+//! crate ycash6 verifies with, at the same exact version. There is no key generation and no
+//! signing: a node only verifies.
 //!
 //! | byte | scheme | public key | signature (without hashtype) |
 //! |---|---|---|---|
 //! | `0x01` | SLH-DSA-SHA2-128s (FIPS 205, pure, empty context) | 32 | 7,856 |
 //! | `0x02` | FN-DSA-512 / Falcon-512, PQClean padded | 897 | 666 |
+//! | `0x03` | Bonsai, ZPQ-B2SB-160, context `YcashT`; plain coins only ([`verify_plain`]) | 40 | 7,812 |
+//!
+//! Scheme 0x03 is outside the registry ([`Scheme`], [`pubkey_size`], [`sig_size`]): its sizes
+//! are [`bonsai::PUBKEY_SIZE`] and [`bonsai::SIG_SIZE`].
 
 pub mod bonsai;
 mod ffi;
