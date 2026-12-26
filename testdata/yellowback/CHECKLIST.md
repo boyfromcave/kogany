@@ -548,7 +548,7 @@ thread; `PqFeature::Shared.is_built()` is not asked.
 | `cases[].roles` | `case_vectors` (`CachedFfiTransaction`'s roles) |
 | `cases[].inputs` | `case_vectors` (`script_error_string` of `is_valid_in` for each input, empty for success) |
 | `cases[].valid` | `case_vectors` (every input succeeds) |
-| `cases[].standardInputs`, `cases[].pqSigOps` | not consumed here: policy, beta7 SS-11 |
+| `cases[].standardInputs`, `cases[].pqSigOps` | `crates/zakura-consensus/src/transaction/check/pq_shared_standard/tests.rs` `policy_columns_are_ycash6s` (`ycash_standard::are_inputs_standard` and `pq_sig_op_count`, members skipped; beta7 SS-11) |
 
 Also from the same C++ file, not a schema key: `role_table` (`roles`, `p2sh_coin_has_no_role`),
 `precheck_table` (`precheck`), `random_transactions` and `without_an_empty_pq_input_nothing_changes`
