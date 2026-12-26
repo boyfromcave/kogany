@@ -186,6 +186,37 @@ async fn indexer_server_requires_a_trusted_client_certificate() -> Result<()> {
     Ok(())
 }
 
+/// A sent block above `MAX_BLOCK_BYTES` is not decoded, so the indexer never parses
+/// more than a block's limit from a sender.
+#[test]
+fn block_and_hash_decode_rejects_a_block_over_the_size_limit() -> Result<()> {
+    let mut block: Block = zakura_test::vectors::BLOCK_MAINNET_1_BYTES.zcash_deserialize_into()?;
+    let hash = block.hash();
+    let filler = block.transactions[0].clone();
+    let filler_len = filler.zcash_serialize_to_vec()?.len();
+    let copies = zakura_chain::block::MAX_BLOCK_BYTES as usize / filler_len + 1;
+    block
+        .transactions
+        .extend(std::iter::repeat_n(filler, copies));
+    let data = block.zcash_serialize_to_vec()?;
+    assert!(data.len() > 2_000_000);
+
+    assert!(
+        indexer::BlockAndHash::from_serialized(hash, data)
+            .decode()
+            .is_none(),
+        "a block above MAX_BLOCK_BYTES must not be decoded"
+    );
+
+    // The same block at its size is decoded: only the size refuses it.
+    block.transactions.truncate(1);
+    let data = block.zcash_serialize_to_vec()?;
+    assert!(indexer::BlockAndHash::from_serialized(hash, data)
+        .decode()
+        .is_some());
+    Ok(())
+}
+
 #[test]
 fn block_and_hash_decode_rejects_a_missing_coinbase() -> Result<()> {
     let mut block: Block = zakura_test::vectors::BLOCK_MAINNET_1_BYTES.zcash_deserialize_into()?;
