@@ -728,6 +728,17 @@ fn template_scriptsig_shapes() {
     assert!(!ais(script_of(&[&sig, &sig]), &p_v, Some(snap)));
 }
 
+/// `f` with every feature but Bonsai built, on this thread.
+fn without_bonsai<T>(f: impl FnOnce() -> T) -> T {
+    fn not_bonsai(feature: PqFeature) -> bool {
+        feature != PqFeature::Bonsai
+    }
+    super::pq_feature_tests::FORCED_BUILT.with(|forced| forced.set(Some(not_bonsai)));
+    let out = f();
+    super::pq_feature_tests::FORCED_BUILT.with(|forced| forced.set(None));
+    out
+}
+
 /// `f` with Bonsai built, on this thread.
 fn with_bonsai<T>(f: impl FnOnce() -> T) -> T {
     fn bonsai(feature: PqFeature) -> bool {
@@ -740,7 +751,7 @@ fn with_bonsai<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// Scheme 3 (Bonsai) has ycash6's relay shape: `pq::PubKeySize` and `pq::SigSize` give 40 and
-/// 7,812, `PQStackPushes(3)` is 19. While Bonsai is not built (ycash6 `upgrade/pqready`) a
+/// 7,812, `PQStackPushes(3)` is 19. Not built, a
 /// scheme 3 coin is an unknown script, so no spend of it is standard; built, a 19-push spend
 /// passes `AreInputsStandard` and one push more does not.
 #[test]
@@ -770,13 +781,13 @@ fn scheme_3_has_the_relay_shape_of_ycash6() {
         vec![(u256(0x61), script_sig.clone())],
         vec![(1000, p2pkh(4))],
     );
-    assert!(!PqFeature::Bonsai.is_built());
-    assert!(solver(&coin.lock_script).is_none());
-    assert!(!are_inputs_standard(
-        &spend,
-        std::slice::from_ref(&coin),
+    assert!(PqFeature::Bonsai.is_built());
+    // Not built, scheme 3 is no TX_PQPKH to the relay solver (ycash6 `MatchPayToPQKeyHash`).
+    assert_eq!(
+        coin.lock_script
+            .pq_plain_key_id_if(|feature| feature != PqFeature::Bonsai),
         None
-    ));
+    );
     with_bonsai(|| {
         assert_eq!(
             solver(&coin.lock_script).map(|kind| kind.as_str()),
@@ -822,10 +833,11 @@ fn pqpkh_dust_uses_the_real_spend_size() {
         40 + 3 + 7938
     );
     assert_eq!(pq_spend_input_size(PQ_SCHEME_FN_DSA_512), 40 + 3 + 1577);
-    // Bonsai: 0 while it is not built (ycash6 `PQSpendInputSize`); built, 15 chunks of 520 and
-    // one of 13 for the 7,813 signed bytes, the 40-byte key, OP_16 and OP_1 (00-integration.md
-    // X-1)
-    assert_eq!(pq_spend_input_size(3), 0);
+    // Bonsai: 0 while it is not built (ycash6 `PQSpendInputSize`); built, as in this build, 15
+    // chunks of 520 and one of 13 for the 7,813 signed bytes, the 40-byte key, OP_16 and OP_1
+    // (00-integration.md X-1)
+    without_bonsai(|| assert_eq!(pq_spend_input_size(3), 0));
+    assert_eq!(pq_spend_input_size(3), 40 + 3 + 7902);
     with_bonsai(|| assert_eq!(pq_spend_input_size(3), 40 + 3 + 7902));
     assert_eq!(pq_spend_input_size(4), 0);
     // the size agrees with a real chunked scriptSig's serialization in an input: outpoint 36,

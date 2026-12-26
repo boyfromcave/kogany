@@ -867,9 +867,8 @@ impl PqFeature {
         match self {
             Self::Shared => true,
             Self::Multisig => true,
-            // ycash6 `pq::BonsaiBuilt()` is false on upgrade/pqready (src/crypto/pq/bonsai.cpp):
-            // the two lines switch scheme 3 on together.
-            Self::Bonsai => false,
+            // ycash6 `pq::BonsaiBuilt()` (src/crypto/pq/bonsai.cpp, beta7 BZ-3).
+            Self::Bonsai => true,
         }
     }
 
@@ -879,8 +878,8 @@ impl PqFeature {
     /// script to relay, and `0xc3` costs no policy sigops, as on ycash6 without
     /// `-pqmultisigforms`. Only with [`PqFeature::Multisig`] built.
     pub fn multisig_forms_built() -> bool {
-        // ycash6 `fPQMultisigForms` is false on upgrade/pqready (src/script/pqmultisig.cpp).
-        false
+        // ycash6 `fPQMultisigForms` (src/script/pqmultisig.cpp, beta7 MS-3).
+        true
     }
 }
 

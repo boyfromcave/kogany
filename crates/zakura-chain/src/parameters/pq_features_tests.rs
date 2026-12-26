@@ -132,17 +132,16 @@ fn each_feature_has_its_height_and_first_use_moves_usable_alone() {
     }
 }
 
-/// The switches are ycash6 `upgrade/pqready`'s: shared signatures (`PQSharedBuilt`) and Falcon
-/// multisig (`PQMultisigBuilt`) are built, so shared signatures are active on the fast testnet
-/// from its PQREADY height; Bonsai is not (`pq::BonsaiBuilt()` is false there), and neither are
-/// the relay forms of multisig (`PQMultisigFormsBuilt()`).
+/// The switches are ycash6 `upgrade/pqready`'s (beta7 BZ-3, MS-3): shared signatures, Falcon
+/// multisig with its relay forms, and Bonsai are built; Bonsai is active on the fast testnet from
+/// 510400 (ycash6 `CTestNetFastParams` `pqBonsaiHeight`).
 #[test]
 fn the_switches_are_ycash6s() {
     let _init_guard = zakura_test::init();
     assert!(PqFeature::Shared.is_built());
     assert!(PqFeature::Multisig.is_built());
-    assert!(!PqFeature::Bonsai.is_built());
-    assert!(!PqFeature::multisig_forms_built());
+    assert!(PqFeature::Bonsai.is_built());
+    assert!(PqFeature::multisig_forms_built());
     let fast = Network::new_default_testnet();
     let from = fast
         .pq_feature_height(PqFeature::Shared)
@@ -150,8 +149,25 @@ fn the_switches_are_ycash6s() {
     assert!(fast.is_pq_feature_active(PqFeature::Shared, from));
     assert!(!fast.is_pq_feature_active(PqFeature::Shared, (from - 1).expect("above genesis")));
     assert!(fast.is_pq_feature_usable(PqFeature::Shared, Height::MAX));
-    assert_eq!(fast.pq_feature_height(PqFeature::Bonsai), None);
-    assert!(!fast.is_pq_feature_active(PqFeature::Bonsai, Height::MAX));
+}
+
+/// Bonsai on the fast testnet from 510400, as ycash6; never on mainnet or the slow testnet.
+#[test]
+fn bonsai_heights_are_ycash6s() {
+    let _init_guard = zakura_test::init();
+    let fast = Network::new_default_testnet();
+    assert_eq!(fast.pq_bonsai_height(), Some(Height(510_400)));
+    assert_eq!(
+        fast.pq_feature_height(PqFeature::Bonsai),
+        Some(Height(510_400))
+    );
+    assert!(fast.is_pq_feature_active(PqFeature::Bonsai, Height(510_400)));
+    assert!(!fast.is_pq_feature_active(PqFeature::Bonsai, Height(510_399)));
+    for network in [Network::Mainnet, Network::new_ycash_testnet_slow()] {
+        assert_eq!(network.pq_bonsai_height(), None);
+        assert_eq!(network.pq_feature_height(PqFeature::Bonsai), None);
+        assert!(!network.is_pq_feature_active(PqFeature::Bonsai, Height::MAX));
+    }
 }
 
 /// The fast testnet has its compiled values, 270400 among them; no other network has any of the

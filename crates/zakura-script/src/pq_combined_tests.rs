@@ -212,7 +212,11 @@ impl<'a> Row<'a> {
                 }
         });
         // A row without PQ keeps PQ_FALCON as a name only: no network has Falcon without PQREADY.
-        let named = if self.has("PQ") { named } else { named - Flags::PqFalcon };
+        let named = if self.has("PQ") {
+            named
+        } else {
+            named - Flags::PqFalcon
+        };
         assert_eq!(context.flags(), named, "{}", self.name);
         context
     }
@@ -280,7 +284,12 @@ fn script_verdicts() {
             without_bonsai += 1;
         }
     }
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
     assert_eq!((judged, without_bonsai), (120, 56));
 }
 
@@ -310,13 +319,25 @@ fn mixed_falcon_and_bonsai() {
     let both = Row::new(row(&vectors, "a Falcon group and a Bonsai group"));
     assert_eq!(both.verdicts(true), [""; 4]);
     assert_eq!(
-        both.verdicts(false).iter().filter(|e| **e == SCHEME).count(),
+        both.verdicts(false)
+            .iter()
+            .filter(|e| **e == SCHEME)
+            .count(),
         1
     );
     for (name, want) in [
-        ("a Falcon leader and an empty Bonsai coin", vec![EVAL_FALSE, SHARED]),
-        ("a Bonsai leader and an empty Falcon coin", vec![EVAL_FALSE, SHARED]),
-        ("a Falcon group and an empty Bonsai coin", vec!["", SHARED, ""]),
+        (
+            "a Falcon leader and an empty Bonsai coin",
+            vec![EVAL_FALSE, SHARED],
+        ),
+        (
+            "a Bonsai leader and an empty Falcon coin",
+            vec![EVAL_FALSE, SHARED],
+        ),
+        (
+            "a Falcon group and an empty Bonsai coin",
+            vec!["", SHARED, ""],
+        ),
     ] {
         assert_eq!(Row::new(row(&vectors, name)).verdicts(true), want, "{name}");
     }

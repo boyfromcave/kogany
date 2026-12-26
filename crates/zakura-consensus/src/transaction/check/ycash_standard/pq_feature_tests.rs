@@ -408,9 +408,9 @@ fn with_forms<T>(forms: bool, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// The forms of Falcon multisig in the relay rules (ycash6 `-pqmultisigforms`): off in this
-/// build, as ycash6 `upgrade/pqready` (`PQMultisigFormsBuilt()` is false), so a multisig output
-/// is an unknown script, its spend non-standard and `0xc3` no policy sigops; on, the output is
+/// The forms of Falcon multisig in the relay rules (ycash6 `-pqmultisigforms`): on in this
+/// build, as ycash6 `upgrade/pqready` (`PQMultisigFormsBuilt()`, beta7 MS-3). Off, a multisig
+/// output is an unknown script, its spend non-standard and `0xc3` no policy sigops; on, the output is
 /// `pqmultisig` from the first-use height with the dust of the largest standard spend, a spend
 /// with `4k + 1` pushes is standard and costs `20k`.
 #[test]
@@ -421,7 +421,7 @@ fn the_multisig_forms_follow_their_switch() {
     };
 
     assert!(PqFeature::Multisig.is_built());
-    assert!(!PqFeature::multisig_forms_built());
+    assert!(PqFeature::multisig_forms_built());
     let network = network(Some(USE));
     let mut policy = vec![2u8, 3];
     for b in 1..=3u8 {

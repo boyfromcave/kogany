@@ -399,12 +399,13 @@ fn bonsai_regtest() -> Network {
 }
 
 /// The Bonsai flag: never while Bonsai is not built, and from the network's Bonsai height once
-/// it is (ycash6 `GetVaultScriptFlags`, `SCRIPT_VERIFY_PQ_BONSAI`).
+/// it is, as in this build (ycash6 `GetVaultScriptFlags`, `SCRIPT_VERIFY_PQ_BONSAI`).
 #[test]
 fn the_bonsai_flag_follows_the_switch_and_the_height() {
     let network = bonsai_regtest();
     let all: fn(PqFeature) -> bool = |_| true;
-    assert!(!PqFeature::Bonsai.is_built());
+    let none: fn(PqFeature) -> bool = |_| false;
+    assert!(PqFeature::Bonsai.is_built());
     for height in [
         1,
         PQREADY_HEIGHT,
@@ -413,15 +414,19 @@ fn the_bonsai_flag_follows_the_switch_and_the_height() {
         u32::MAX,
     ] {
         let at = Height(height);
-        assert!(!script_flags(&network, at).contains(Flags::PqBonsai));
+        assert!(!script_flags_if(&network, at, none).contains(Flags::PqBonsai));
         assert_eq!(
-            script_flags_if(&network, at, all).contains(Flags::PqBonsai),
+            script_flags(&network, at).contains(Flags::PqBonsai),
             height >= PQREADY_HEIGHT + 5,
             "{height}"
         );
         assert_eq!(
-            script_flags_if(&network, at, all) - Flags::PqBonsai,
+            script_flags_if(&network, at, all),
             script_flags(&network, at)
+        );
+        assert_eq!(
+            script_flags(&network, at) - Flags::PqBonsai,
+            script_flags_if(&network, at, none) - Flags::PqBonsai
         );
         assert!(
             !script_flags_if(&self::network(), at, all).contains(Flags::PqBonsai),
@@ -482,7 +487,8 @@ fn scheme_3_is_refused_and_reaches_the_verifier_only_with_its_flag() {
             .expect("input 0 spends a prevout");
         raw.eval(flags, &checker)
     };
-    let consensus = script_flags(&network, Height(PQREADY_HEIGHT + 5));
+    let none: fn(PqFeature) -> bool = |_| false;
+    let consensus = script_flags_if(&network, Height(PQREADY_HEIGHT + 5), none);
     assert!(consensus.contains(Flags::Pq) && !consensus.contains(Flags::PqBonsai));
     assert!(matches!(
         eval(consensus),
