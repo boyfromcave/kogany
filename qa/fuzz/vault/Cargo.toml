@@ -16,6 +16,8 @@ libfuzzer-sys = "0.4"
 sha2 = "0.10"
 zakura-chain = { path = "../../../crates/zakura-chain", features = ["ycash"] }
 zakura-consensus = { path = "../../../crates/zakura-consensus", features = ["ycash"] }
+zakura-script = { path = "../../../crates/zakura-script", features = ["ycash"] }
+zcash_script = { version = "=0.0.1", package = "zakura-zcash-script" }
 
 [[bin]]
 name = "vault_verdicts"
