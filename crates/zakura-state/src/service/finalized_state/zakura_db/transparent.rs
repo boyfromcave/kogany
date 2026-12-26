@@ -660,6 +660,8 @@ impl DiskWriteBatch {
                 address_location,
             )
         };
+        #[cfg(feature = "ycash")]
+        self.prepare_unindexed_spend_markers(zakura_db, &unindexed);
         #[cfg(not(feature = "ycash"))]
         let unindexed = UnindexedSpends::default();
 

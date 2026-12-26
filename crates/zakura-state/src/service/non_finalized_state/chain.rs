@@ -1851,6 +1851,20 @@ impl Chain {
         found
     }
 
+    /// The locations of the coins `address` spends in this chain's blocks at or above `from`
+    /// (beta7 IN-11 step 4: the balance read leaves out spends of coins without a row).
+    #[cfg(feature = "ycash")]
+    pub(crate) fn partial_spent_locations(
+        &self,
+        address: &transparent::Address,
+        from: Height,
+    ) -> Vec<OutputLocation> {
+        self.address_transfers(&HashSet::from([*address]), from..)
+            .into_iter()
+            .flat_map(|(_, transfers)| transfers.spent().copied())
+            .collect()
+    }
+
     /// Returns a tuple of the transparent balance change and the total received funds for
     /// `addresses` in this chain's blocks at or above `from`.
     ///

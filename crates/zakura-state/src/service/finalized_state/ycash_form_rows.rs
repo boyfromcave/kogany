@@ -355,30 +355,92 @@ pub(crate) fn unindexed_form_spends<'a>(
     unindexed
 }
 
-/// Step 4 for an offline rollback: the forward write left out the spend of this new-form coin
-/// (no balance for the address, or no spend entry at `tx_location`), so nothing is undone.
+/// The key of a step-4 spend in `pruning_metadata`: the location of a coin spent without a row.
+#[derive(Debug)]
+struct UnindexedSpendKey(OutputLocation);
+
+impl IntoDisk for UnindexedSpendKey {
+    type Bytes = Vec<u8>;
+
+    fn as_bytes(&self) -> Self::Bytes {
+        let mut key = b"ycash_pq_unindexed_spend".to_vec();
+        key.extend_from_slice(self.0.as_bytes().as_ref());
+        key
+    }
+}
+
+impl DiskWriteBatch {
+    /// Records each step-4 spend, so an offline rollback knows exactly which spends it must not
+    /// undo (a spending transaction may also pay the same address).
+    pub(crate) fn prepare_unindexed_spend_markers(
+        &mut self,
+        zakura_db: &ZakuraDb,
+        unindexed: &UnindexedSpends,
+    ) {
+        let pruning_metadata = zakura_db.db.cf_handle(PRUNING_METADATA).unwrap();
+        for location in &unindexed.locations {
+            self.zs_insert(&pruning_metadata, UnindexedSpendKey(*location), ());
+        }
+    }
+}
+
+/// Step 4 for an offline rollback: the forward write left out the spend of the coin at
+/// `location` (its key is present), so nothing is undone; the key is deleted with the rollback.
 pub(crate) fn rollback_spend_unindexed(
     db: &ZakuraDb,
-    address: &transparent::Address,
-    tx_location: TransactionLocation,
+    batch: &mut DiskWriteBatch,
+    location: OutputLocation,
 ) -> bool {
-    if !is_new_form(address) {
+    let pruning_metadata = db.db.cf_handle(PRUNING_METADATA).unwrap();
+    let key = UnindexedSpendKey(location);
+    if !db.db.zs_contains(&pruning_metadata, &key) {
         return false;
     }
-    let tx_loc_by_addr = db.db.cf_handle("tx_loc_by_transparent_addr_loc").unwrap();
-    let unindexed = db.address_balance_location(address).is_none_or(|balance| {
-        !db.db.zs_contains(
-            &tx_loc_by_addr,
-            &AddressTransaction::new(balance.address_location(), tx_location),
-        )
-    });
-    if unindexed {
-        warn!(
-            ?tx_location,
-            "a rolled-back spend of a post-quantum coin had no index row: nothing to restore"
-        );
+    batch.zs_delete(&pruning_metadata, key);
+    warn!(
+        ?location,
+        "a rolled-back spend of a post-quantum coin had no index row: nothing to restore"
+    );
+    true
+}
+
+/// Step 4 for a balance read: the value of the finalized coins of the new forms among
+/// `addresses` that `chain` spends at or above `from` and that have no row. The chain index
+/// debits them; the finalized balance never counted them, and the block writer will not debit
+/// them, so the read adds them back.
+pub(crate) fn unindexed_chain_spends_value(
+    db: &ZakuraDb,
+    chain: &crate::service::non_finalized_state::Chain,
+    addresses: &std::collections::HashSet<transparent::Address>,
+    from: Height,
+) -> i64 {
+    let Some(tip) = db.finalized_tip_height() else {
+        return 0;
+    };
+    let utxo_loc_by_addr = db.db.cf_handle("utxo_loc_by_transparent_addr_loc").unwrap();
+    let mut value = 0i64;
+    for address in addresses.iter().filter(|address| is_new_form(address)) {
+        let address_location = db
+            .address_balance_location(address)
+            .map(|balance| balance.address_location());
+        for location in chain.partial_spent_locations(address, from) {
+            if location.height() > tip {
+                continue;
+            }
+            let has_row = address_location.is_some_and(|address_location| {
+                db.db.zs_contains(
+                    &utxo_loc_by_addr,
+                    &AddressUnspentOutput::new(address_location, location),
+                )
+            });
+            if !has_row {
+                if let Some(utxo) = db.utxo_by_location(location) {
+                    value += i64::from(utxo.utxo.output.value());
+                }
+            }
+        }
     }
-    unindexed
+    value
 }
 
 #[cfg(test)]

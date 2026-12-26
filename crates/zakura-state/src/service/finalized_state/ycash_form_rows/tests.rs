@@ -44,7 +44,7 @@ fn multisig() -> transparent::Script {
 /// the multisig policy B in 3 and 7, its ordinary script otherwise.
 fn script_of(i: usize) -> Option<transparent::Script> {
     match i {
-        2 | 6 => Some(bonsai()),
+        2 | 6 | 9 => Some(bonsai()),
         3 | 7 => Some(multisig()),
         _ => None,
     }
@@ -246,6 +246,16 @@ fn a_marker_above_the_tip_is_not_trusted() {
 /// The next block after `blocks`' tip, whose second transaction spends output 0 of the coinbase
 /// of each block in `spends` to an ordinary script.
 fn spending_block(state: &FinalizedState, blocks: &[Arc<Block>], spends: &[usize]) -> Arc<Block> {
+    spending_block_to(state, blocks, spends, None)
+}
+
+/// [`spending_block`], paying to `to` instead of the ordinary script where given.
+fn spending_block_to(
+    state: &FinalizedState,
+    blocks: &[Arc<Block>],
+    spends: &[usize],
+    to: Option<transparent::Script>,
+) -> Arc<Block> {
     let mut child = blocks.last().unwrap().make_fake_child();
     let commitment = state
         .db
@@ -271,7 +281,7 @@ fn spending_block(state: &FinalizedState, blocks: &[Arc<Block>], spends: &[usize
         .iter()
         .map(|&i| transparent::Output {
             value: blocks[i].transactions[0].outputs()[0].value(),
-            lock_script: ordinary.clone(),
+            lock_script: to.clone().unwrap_or_else(|| ordinary.clone()),
         })
         .collect();
     b.transactions.push(Arc::new(spend));
@@ -383,4 +393,133 @@ fn a_pruned_node_moves_the_pools_of_the_tip_only() {
         })
         .collect();
     assert_eq!(below_after, below, "the rows below the tip stay");
+}
+
+/// The digest without the marker of step 3.
+fn digest_without_marker(db: &ZakuraDb) -> Vec<(String, Vec<u8>, Vec<u8>)> {
+    digest(db)
+        .into_iter()
+        .filter(|(_, key, _)| !key.starts_with(b"ycash_pq_form_rows"))
+        .collect()
+}
+
+/// Step 4 before finalization: a non-finalized block spends a finalized Bonsai coin without a
+/// row; the address's balance read counts only its indexed coin, as after finalization.
+#[test]
+fn a_chain_spend_of_a_coin_without_a_row_leaves_the_balance_right() {
+    use crate::service::non_finalized_state::Chain;
+    use zakura_chain::block::Height as H;
+
+    let _init_guard = zakura_test::init();
+    let net = network();
+    let dir = TempDir::new().unwrap();
+    let mut state = open(&config_at(dir.path()));
+    let mut blocks = Vec::new();
+    commit(&mut state, &mut blocks, 0..TIP + 1);
+    force_pq_forms_built(Some(ALL));
+    // Block 9 pays the same Bonsai address, indexed: the address has a balance row.
+    commit(&mut state, &mut blocks, TIP + 1..TIP + 2);
+    let address = transparent::Output {
+        value: blocks[2].transactions[0].outputs()[0].value(),
+        lock_script: bonsai(),
+    }
+    .address(&net)
+    .unwrap();
+    let indexed = blocks[9].transactions[0].outputs()[0].value();
+
+    let block = spending_block(&state, &blocks, &[2]);
+    let outpoint = transparent::OutPoint {
+        hash: blocks[2].transactions[0].hash(),
+        index: 0,
+    };
+    let spent = std::collections::HashMap::from([(outpoint, state.db.utxo(&outpoint).unwrap())]);
+    // A non-finalized block holds v4 transactions only.
+    let mut block = block;
+    for tx in &mut Arc::make_mut(&mut block).transactions {
+        *tx = Arc::new(zakura_chain::transaction::Transaction::V4 {
+            inputs: tx.inputs().to_vec(),
+            outputs: tx.outputs().to_vec(),
+            lock_time: zakura_chain::transaction::LockTime::unlocked(),
+            expiry_height: H(0),
+            joinsplit_data: None,
+            sapling_shielded_data: None,
+            yugen: None,
+        });
+    }
+    let contextual = crate::ContextuallyVerifiedBlock::with_block_and_spent_utxos(
+        &net,
+        crate::arbitrary::Prepare::prepare(block),
+        spent,
+    )
+    .unwrap();
+    // The chain indexes a block on a rayon thread: one worker, with the forms forced there too.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let history = state.db.history_tree();
+    let pools = state.db.finalized_value_pool();
+    let chain = pool.install(|| {
+        force_pq_forms_built(Some(ALL));
+        Chain::new(
+            &net,
+            H(TIP as u32 + 1),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            history,
+            pools,
+        )
+        .push(contextual)
+        .expect("the block joins the chain")
+    });
+
+    let (balance, _) = crate::service::read::transparent_balance(
+        Some(Arc::new(chain)),
+        &state.db,
+        std::collections::HashSet::from([address]),
+    )
+    .expect("the balance reads");
+    // The chain block's coinbase pays the address as block 9 did; the spent coin is not debited.
+    assert_eq!(balance, (indexed + indexed).unwrap());
+    force_pq_forms_built(None);
+}
+
+/// Step 4 in an offline rollback: a transaction spends a Bonsai coin without a row and pays the
+/// same address; rolling back across it gives the state before it.
+#[test]
+fn a_rollback_across_a_spend_without_a_row_that_pays_the_same_address() {
+    let _init_guard = zakura_test::init();
+    let dir = TempDir::new().unwrap();
+    let config = config_at(dir.path());
+    let before;
+    {
+        let mut state = open(&config);
+        let mut blocks = Vec::new();
+        commit(&mut state, &mut blocks, 0..TIP + 1);
+        before = digest_without_marker(&state.db);
+        force_pq_forms_built(Some(ALL));
+        let block = spending_block_to(&state, &blocks, &[2], Some(bonsai()));
+        state
+            .commit_finalized_direct(block.into(), None, None, "form rows test")
+            .expect("the spend commits");
+        assert_ne!(digest_without_marker(&state.db), before);
+        // The shutdown check expects the rows the pass would add; it reads without the forms.
+        force_pq_forms_built(None);
+    }
+    force_pq_forms_built(Some(ALL));
+    crate::rollback_finalized_state(
+        config.clone(),
+        &network(),
+        crate::RollbackFinalizedStateOptions {
+            target_height: Height(TIP as u32),
+            keep_rolled_back_blocks: false,
+            max_checkpoint_height: None,
+        },
+    )
+    .expect("the rollback runs");
+    force_pq_forms_built(None);
+    let state = open(&config);
+    assert_eq!(digest_without_marker(&state.db), before);
 }
