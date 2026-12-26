@@ -72,16 +72,11 @@ fn policy_columns_are_ycash6s() {
     let doc = vectors();
     let cases = doc["cases"].as_array().expect("cases");
     assert_eq!(cases.len(), 207);
-    let (mut replayed, mut skipped_yugen, mut groups) = (0, 0, 0);
+    let (mut replayed, mut groups) = (0, 0);
     for case in cases {
         let name = case["name"].as_str().expect("name");
         let tx: Transaction = match hx(case, "tx").zcash_deserialize_into() {
             Ok(tx) => tx,
-            // A build without the Yugen version group cannot parse those rows; no other.
-            Err(_) if case["branchId"] == "59474e30" => {
-                skipped_yugen += 1;
-                continue;
-            }
             Err(error) => panic!("{name}: {error}"),
         };
         let spent: Vec<transparent::Output> = case["spent"]
@@ -112,8 +107,7 @@ fn policy_columns_are_ycash6s() {
         groups += usize::from(has_group);
         replayed += 1;
     }
-    assert_eq!(replayed + skipped_yugen, 207);
-    assert!(skipped_yugen <= 6, "{skipped_yugen}");
+    assert_eq!(replayed, 207);
     assert!(groups > 0);
 }
 
