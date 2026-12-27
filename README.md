@@ -228,6 +228,22 @@ price is defined.
 To start a mainnet node at a recent height instead of from genesis, restore a signed snapshot of
 kogany's state: [`doc/mainnet-restore.md`](doc/mainnet-restore.md).
 
+## Moving from ycashd 4.5.0
+
+koganyd and its wallet, yewd, replace a ycashd 4.5.0 node and its `wallet.dat`. The steps:
+
+1. **Back up `wallet.dat`.** Stop ycashd 4.5.0 and copy the file somewhere safe.
+2. **Get the chain.** koganyd cannot open a 4.5.0 data directory. Start it on a new directory and
+   sync from genesis, or restore the signed snapshot ([`doc/mainnet-restore.md`](doc/mainnet-restore.md)).
+3. **Transparent keys.** In 4.5.0, run `z_exportwallet "<name>"` (it writes to `-exportdir`). Then,
+   in yewd, run `importwallet "<path>"` for the whole file, or `importprivkey "<WIF>"` per key
+   (`dumpprivkey` in 4.5.0 shows one). The transparent addresses and their funds appear in yewd.
+4. **Sapling funds.** yewd cannot import 4.5.0 Sapling keys yet: `importwallet` skips them. While
+   4.5.0 still runs, create a Sapling address in yewd (`z_getnewaddress sapling`) and send the
+   Sapling funds to it from 4.5.0 (`z_sendmany`).
+5. **No recovery phrase.** A 4.5.0 wallet has no recovery phrase; the backup of step 1 and the
+   export of step 3 are the only copies of its keys. yewd has its own phrase: write it down.
+
 ## Upgrading to beta3
 
 Stop the old `koganyd`, install the new binary and start it with the same configuration. Then:
