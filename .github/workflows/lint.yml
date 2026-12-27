@@ -29,6 +29,9 @@ on:
       - ".github/scripts/**"
       - ".github/release-review/**"
       - ".github/release-notes/**"
+      # The generated RPC contract copies: `cargo xtask check-rpc-artifacts` must see an edit to them.
+      - "doc/*-rpc-contract.json"
+      - doc/kogany-rpc-openrpc.json
 
   push:
     # kogany (2026-11-01): only pushes to kogany's branches (K-15).
@@ -58,6 +61,9 @@ on:
       - ".github/scripts/**"
       - ".github/release-review/**"
       - ".github/release-notes/**"
+      # The generated RPC contract copies: `cargo xtask check-rpc-artifacts` must see an edit to them.
+      - "doc/*-rpc-contract.json"
+      - doc/kogany-rpc-openrpc.json
 
   # Run the full lint suite when a PR is queued so the merge queue validates the
   # merged result against the latest `main`. `merge_group` ignores path filters,
