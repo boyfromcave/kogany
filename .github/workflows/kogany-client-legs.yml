@@ -89,9 +89,9 @@ jobs:
       contents: read
     env:
       LWD_REPO: https://github.com/boyfromcave/lightwalletd.git
-      LWD_REV: 56660e56838052ab0f9e7555e2e068e4471fc0b3        # lightwalletd-dd upgrade/vault (#21; rpcversion 9 and 10 since #20)
+      LWD_REV: 562c5bfc850ae89cdad3a55feacf529e887858b4        # lightwalletd-dd upgrade/pqready (beta7 CI-5; re-bump at the freeze)
       YCASH6_REPO: boyfromcave/ycash6
-      YCASH6_BRANCH: upgrade/vault
+      YCASH6_BRANCH: upgrade/pqready
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -176,9 +176,9 @@ jobs:
       contents: read
     env:
       CHAINVIZ_REPO: https://github.com/boyfromcave/chain-viz.git
-      CHAINVIZ_REV: 15ad0bccfd3269ed9728e8a915153bddb833fcd4   # chain-viz upgrade/vault (#13)
+      CHAINVIZ_REV: 700951a6caad8b53c48579a191239632a5f685be   # chain-viz upgrade/pqready (beta7 CI-5; re-bump at the freeze)
       YCASH6_REPO: boyfromcave/ycash6
-      YCASH6_BRANCH: upgrade/vault
+      YCASH6_BRANCH: upgrade/pqready
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -267,7 +267,7 @@ jobs:
       contents: read
     env:
       YOLO_REPO: boyfromcave/yolo
-      YOLO_REV: b3abf818ba2c9f0d5234da461757efbcd96eb4a5      # yolo upgrade/vault (#17, beta3; kogany mode since W8-c)
+      YOLO_REV: b99dd67071e83b895e3ed43671bfa4e1da8ca577      # yolo upgrade/pqready (beta7 CI-5; re-bump at the freeze)
       YCASH6_REPO: boyfromcave/ycash6
       YCASH6_REV: 0517468916a80ba0adea035ce3eab4276f487bba    # ycash6 upgrade/pqready (#230 merge), as kogany-mixed.yml
     steps:
