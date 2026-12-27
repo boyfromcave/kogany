@@ -269,7 +269,7 @@ jobs:
       YOLO_REPO: boyfromcave/yolo
       YOLO_REV: d5c44680cbf482bc9a7b2a69f65110952d18275c      # yolo upgrade/pqready (#35; kogany mode since W8-c)
       YCASH6_REPO: boyfromcave/ycash6
-      YCASH6_REV: cb10a3536a53490a57e3fb34e96ae0a60a31d5ee    # ycash6 upgrade/pqready (#284 merge), as kogany-mixed.yml
+      YCASH6_REV: 8389491c5804e42c931bf035bee074387288492d    # ycash6 upgrade/pqready (#304 merge), as kogany-mixed.yml
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
