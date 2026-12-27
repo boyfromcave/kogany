@@ -3,11 +3,13 @@
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
 //! kogany's verdicts for the vault fuzz replay (qa/fuzz/vault/README.md): the same `key=value`
-//! string `recorder/record_verdicts.cpp` prints for ycash6, built from kogany's parsers. Shared,
-//! by `#[path]`, by the replay test (`crates/zakura-consensus/tests/vault_fuzz_verdicts.rs`) and
-//! the libFuzzer target (`fuzz_targets/vault_verdicts.rs`).
+//! string `recorder/record_verdicts.cpp` prints for ycash6, built from kogany's parsers. Shared
+//! by the replay test (`crates/zakura-consensus/tests/vault_fuzz_verdicts.rs`, by `#[path]`) and,
+//! through this package's library, the libFuzzer target (`fuzz_targets/vault_verdicts.rs`).
 //!
-//! Every function here is total: it returns a verdict for any bytes, and a panic is a finding.
+//! Every format's verdict is total: it returns a verdict for any bytes, and a panic is a finding.
+//! [`verdict`] gives `None` only for an unknown format, and [`parse_verdicts`] an `Err` for a
+//! malformed verdicts file.
 
 use sha2::{Digest as _, Sha256};
 
@@ -406,7 +408,12 @@ mod pq_tx {
         Some((c, spent, tx))
     }
 
-    /// `roles=<L|M|N each>;in=<e_0>|<e_1>..`, e_i ycashd's ScriptErrorString, empty for a valid input; `skip`.
+    /// `roles=<L|M|N each>;in=<e_0>|<e_1>..`, e_i ycashd's ScriptErrorString, empty for a valid
+    /// input; `skip` where [`decode`] skips the input; `in=unjudged:<error>` where kogany cannot
+    /// prepare the transaction for the script checks (ycash6 has no such verdict, so it is a
+    /// finding). Byte 0: bits 4-5 the branch ID (1 Vault, 2 Yugen, else PQREADY), bits 0-1 the
+    /// rules (0 before PQREADY, 1 PQREADY without Falcon, else with it), bit 2 STRICTENC, bit 3
+    /// PQ_BONSAI (from PQREADY only).
     pub fn verdict(data: &[u8]) -> String {
         let Some((c, spent, tx)) = decode(data) else {
             return "skip".to_owned();
