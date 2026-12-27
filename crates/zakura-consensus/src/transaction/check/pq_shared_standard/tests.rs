@@ -17,6 +17,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+use kogany_vault::{
+    act::SetCreateBody,
+    state::{MemberRecord, MemberStatus, SetRecord, SetState, StateRead},
+    Hash32, PubKeyBytes,
+};
 use zakura_chain::{
     amount::Amount, block::Height, parameters::PqFeature, serialization::ZcashDeserializeInto,
     transaction::Transaction, transparent,
@@ -58,6 +63,48 @@ fn pinned(name: &str, format: &str) -> Value {
     let doc: Value = serde_json::from_slice(&bytes).expect("JSON");
     assert_eq!(doc["format"], format);
     doc
+}
+
+/// The row's signer sets, current and live, as `zakura-script` (`pq_combined_tests.rs`) builds
+/// them; `None` for a row without them.
+#[allow(clippy::unwrap_in_result)]
+fn signer_sets(case: &Value) -> Option<SetState> {
+    let sets = case.get("sets")?.as_array().expect("sets");
+    let mut state = SetState::new();
+    for set in sets {
+        let id: [u8; 32] = hx(set, "setId").try_into().expect("32 bytes");
+        let threshold = |key: &str| u8::try_from(set[key].as_u64().expect(key)).expect(key);
+        let members = set["members"].as_array().expect("members");
+        let params = SetCreateBody {
+            seats: u8::try_from(members.len()).expect("seats"),
+            unlock_threshold: threshold("unlockThreshold"),
+            cancel_threshold: threshold("cancelThreshold"),
+            slash_threshold: 1,
+            flags: 0,
+            rate_limit_bps: 0,
+            rate_window: 1,
+            liveness_window: 1000,
+            bond_min: 1,
+            bond_lock_min: 0,
+            maturity: 0,
+            admit_key: PubKeyBytes([2; 33]),
+        };
+        state.sets.insert(Hash32(id), SetRecord::new(params, 0));
+        for member in members {
+            let key: [u8; 33] = hex::decode(member.as_str().expect("a key"))
+                .expect("hex")
+                .try_into()
+                .expect("33 bytes");
+            let record = MemberRecord {
+                // Live at the script runner's `HEIGHT`.
+                last_act: 10,
+                status: MemberStatus::Active,
+                ..Default::default()
+            };
+            state.members.insert((Hash32(id), PubKeyBytes(key)), record);
+        }
+    }
+    Some(state)
 }
 
 fn hx(value: &Value, key: &str) -> Vec<u8> {
@@ -115,7 +162,8 @@ fn policy_columns_are_ycash6s() {
 /// sigops (`sigOps`), the policy refusal of every row valid in a block (ycash6
 /// `AreInputsStandard`, then `MAX_STANDARD_TX_SIGOPS`, as `AcceptToMemoryPool` asks them), and
 /// the transaction rules that refuse its two transaction rows, as ycash6 gives them. Every row is
-/// replayed, the Yugen rows included.
+/// replayed: a row with `sets` is judged over its signer sets, and a Yugen row (seven, three of
+/// them Yugen transactions) by the same balance rule as the rest, against the vector's reason.
 #[test]
 fn combined_policy_and_transaction_rows() {
     let _init_guard = zakura_test::init();
@@ -123,7 +171,8 @@ fn combined_policy_and_transaction_rows() {
     let doc = pinned("pq_combined_vectors.json", "ycash-pq-combined-vectors-1");
     let cases = doc["cases"].as_array().expect("cases");
     assert_eq!(cases.len(), 124);
-    let (mut replayed, mut refused, mut policy) = (0, 0, 0);
+    let (mut replayed, mut refused, mut policy, mut with_sets) = (0, 0, 0, 0);
+    let (mut yugen_rows, mut yugen_leaves) = (0, 0);
     let mut wrong = Vec::new();
     for case in cases {
         let name = case["name"].as_str().expect("name");
@@ -140,9 +189,26 @@ fn combined_policy_and_transaction_rows() {
                 lock_script: transparent::Script::new(&hx(coin, "script")),
             })
             .collect();
-        let standard = are_inputs_standard(&tx, &spent, None);
+        yugen_rows += usize::from(case["branchId"] == "59474e30");
+        yugen_leaves += usize::from(tx.yugen().is_some());
+        let sets = signer_sets(case);
+        with_sets += usize::from(sets.is_some());
+        let standard = are_inputs_standard(&tx, &spent, sets.as_ref().map(|s| s as &dyn StateRead));
         if standard != case["standardInputs"].as_bool().expect("standardInputs") {
             wrong.push(format!("{name}: standardInputs"));
+        }
+        // The sets reach the verdict: with no signature allowed, the set-signed input is not
+        // standard (with no sets, only the signatures' size would be checked).
+        if let Some(mut sets) = sets {
+            for set in sets.sets.values_mut() {
+                set.params.unlock_threshold = 0;
+                set.params.cancel_threshold = 0;
+            }
+            if are_inputs_standard(&tx, &spent, Some(&sets)) {
+                wrong.push(format!(
+                    "{name}: standard over sets that allow no signature"
+                ));
+            }
         }
         if u64::from(pq_sig_op_count(&tx, &spent)) != case["pqSigOps"].as_u64().expect("pqSigOps") {
             wrong.push(format!("{name}: pqSigOps"));
@@ -172,7 +238,7 @@ fn combined_policy_and_transaction_rows() {
         // The transaction rules: the duplicate input first, as CheckTransaction comes first.
         let refusal = if spend_conflicts(&tx).is_err() {
             "bad-txns-inputs-duplicate"
-        } else if case["branchId"] != "59474e30" {
+        } else {
             let utxos: HashMap<_, _> = tx
                 .inputs()
                 .iter()
@@ -184,16 +250,17 @@ fn combined_policy_and_transaction_rows() {
                     ))
                 })
                 .collect();
-            match tx
-                .value_balance(&utxos)
-                .map(|vb| vb.remaining_transaction_value())
-            {
+            // A Yugen row is judged by the same rule: its leaf's transfer adds to the value in
+            // (ycash6 `GetValueIn`), which only the `yugen` build can decode; without it the
+            // transparent value alone must cover the outputs, as it does in every Yugen row.
+            let balance = tx.value_balance(&utxos);
+            #[cfg(feature = "yugen")]
+            let balance =
+                balance.and_then(|vb| zakura_state::check::yugen::with_leaf_value(&tx, vb));
+            match balance.map(|vb| vb.remaining_transaction_value()) {
                 Ok(Ok(_)) => "",
                 _ => "bad-txns-in-belowout",
             }
-        } else {
-            // A Yugen transfer moves value that the transparent balance does not hold.
-            ""
         };
         let want = if case["reasonClass"] == "transaction" {
             case["reason"].as_str().expect("reason")
@@ -217,4 +284,6 @@ fn combined_policy_and_transaction_rows() {
     assert_eq!(replayed, 124);
     assert_eq!(refused, 2);
     assert_eq!(policy, 6);
+    assert_eq!(with_sets, 4);
+    assert_eq!((yugen_rows, yugen_leaves), (7, 3));
 }
