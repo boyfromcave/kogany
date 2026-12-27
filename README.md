@@ -275,8 +275,8 @@ README has the options and the build. A client that needs ycashd's wallet answer
 balances, sends) talks to yewd, not to `koganyd`.
 
 From `v1.9.0-ycash.beta7` a koganyd release carries yewd's binaries: `yewd_<tag>_<platform>.tar.gz`
-(`yewd`, `yewd-signer`, a `README.txt` with the steps), built from the yew commit the release was
-tested with, for the same three platforms, listed in the release's `SHA256SUMS` and covered by the
+(`yewd`, `yewd-signer`, a `README.txt` with the steps and yew's `LICENSE`), built from the yew commit the
+workspace release train names for this release, for the same three platforms, listed in the release's `SHA256SUMS` and covered by the
 same signature and build provenance as `koganyd`. Keep `yewd-signer` beside `yewd`. On macOS the
 binaries are not signed with an Apple Developer ID: after a browser download, clear the quarantine
 mark once (`xattr -d com.apple.quarantine yewd yewd-signer`), having checked `SHA256SUMS` first.
