@@ -73,6 +73,9 @@ No testnet peer is built in: name one in initial_testnet_peers. The seeds:
   slow   slownet-seed.ycash.team:18933
   legacy legacy-seed.ycash.team:19033
 
+Wallet: koganyd has none. Its wallet is yewd, in yewd_${tag}_${platform}.tar.gz of this
+release: yewd runs in front of koganyd and answers ycashd's wallet RPCs (its README.txt).
+
 macOS: the binaries are not notarized. Before the first run of a browser download, clear the
 quarantine flag: xattr -dr com.apple.quarantine <this directory>
 

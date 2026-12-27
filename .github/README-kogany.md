@@ -128,7 +128,7 @@ re-runs its consumers.
 | | `vault fuzz verdicts` | the 3,735 ycash6 verdicts (W3-e) | yes | yes | 15 / 5 min |
 | | `kogany-regtest (report-only)` | nextest profile `kogany-regtest` (W4-e) | no, until the W4 gate | yes | 40 / 15 min |
 | `kogany-bin` | `koganyd-bin (ycash, dev)` | the `koganyd-bin` artifact (cross-line contract) | — | yes | 35 / 10 min |
-| `kogany-release` | `guard`, `koganyd (<platform>)`, `publish pre-release` (`publish-dry-run` in a dry run) | on a pushed `v*-ycash.*` tag or dispatch only: the pre-release binaries; a dispatch is a dry run unless `dry_run=false` ("Cutting a pre-release") | — | each | 60 / — min |
+| `kogany-release` | `guard`, `koganyd and yewd (<platform>)`, `publish pre-release` (`publish-dry-run` in a dry run) | on a pushed `v*-ycash.*` tag or dispatch only: the pre-release binaries of koganyd and of its wallet, yewd; a dispatch is a dry run unless `dry_run=false` ("Cutting a pre-release") | — | each | 60 / — min |
 | `kogany-client-legs` | `koganyd / koganyd-bin` (called `kogany-bin`) | this run's `koganyd-bin` | — | yes | 35 / 10 min |
 | | `lightwalletd-dd`, `chain-viz`, `yolo` (each report-only) | the client unmodified at its pin against this run's koganyd (`crates/kogany-rpc/qa/kogany_client_legs.py`; yolo's `tests/regtest.rs` kogany mode with ycash6's node-bin) | no, until the lead architect flips one | each | 10–40 min |
 | `kogany-mixed` | `koganyd / koganyd-bin`, `ycash6 node-bin` | the two binaries | — | each | 35 / 1 min |
@@ -228,7 +228,8 @@ What kogany publishes and consumes (the workspace's `docs/plans/kogany/ci-design
 - **Pins kogany holds** (bumped by a reviewed commit, never a branch tip): `YCASH6_REV` in
   `kogany-audit.yml` (must equal `testdata/yellowback/PIN`'s source commit; the cross-line job
   checks it), `YCASH6_REV` in `kogany-mixed.yml` and `kogany-client-legs.yml`, `LWD_REV`, `CHAINVIZ_REV` and `YOLO_REV` in
-  `kogany-client-legs.yml`.
+  `kogany-client-legs.yml`. `kogany-release.yml` holds no yew pin: it reads the release train
+  ("Cutting a pre-release").
 - The sidecar (W9) and parity (S5) nightlies follow the `kogany-mixed.yml` pattern with ycash6's
   test rig and yew's `yewd-bin`; they are added, scheduled, once the default branch carries them.
 
@@ -287,11 +288,35 @@ five digits per number; `build.rs` fails the build on any other value), so the r
 `koganyd` advertises the BIP 14 user agent `/koganyd:<X.Y.Z>-ycash.<beta|rc><n>[.<m>]/` (a local build
 does too when its clean checkout is exactly at such a tag; otherwise `/koganyd:<crate version>/`).
 
+**The wallet, yewd, is in the same release** (the Yellowback lead architect, 2026-12-27; from
+`v1.9.0-ycash.beta7`). kogany holds no yew pin: the `guard` job reads the workspace's release train
+(`releases/v*.yaml` on `upgrade/pqready` of `boyfromcave/yellowback`,
+`.github/workflows/scripts/kogany-release-yew-pin.py`) and takes `yew.commit` of the one train whose
+`kogany.tag` is the tag. A publishing run is refused when no train names the tag, when the train's
+`kogany.commit` is not the tagged commit, or when its `yew.commit` is still `placeholder`: **merge
+the filled-in train before pushing the tag.** After koganyd is packed, each of the three build jobs
+checks out `boyfromcave/yew` at that commit, moves it out of the kogany checkout, and builds
+`yewd` and `yewd-signer` as yewd's README does (`cargo build --release --locked`, yewd's own
+`Cargo.lock`, the Rust version yew's `rust-toolchain.toml` pins, which must be an exact version; no
+`RUSTFLAGS`; `protoc` from the runner's package manager), runs both with `--version`, and packs
+`yewd_<tag>_<platform>.tar.gz` (`yewd`, `yewd-signer`, `README.txt`, yew's `LICENSE`;
+`.github/workflows/scripts/kogany-release-package-yewd.sh`) with an SPDX SBOM, beside koganyd's
+files in the same artifact. So the yewd files are in the one `SHA256SUMS` (signed with cosign), are
+subjects of the same build provenance and are uploaded by the same `gh release create`. `publish`,
+before it signs, and `publish-dry-run` run `.github/workflows/scripts/kogany-release-check-yewd.sh`:
+the three yewd tarballs and SBOMs exist, each tarball holds exactly its four files, `SHA256SUMS`
+lists them with their hashes, and `yewd --version` and `yewd-signer --version` of the Linux x86_64
+tarball answer. The macOS job is one of the three that `publish` needs: while no macOS runner has
+started, the release waits. The binaries are not signed with an Apple Developer ID and not notarized;
+the tarball's `README.txt` gives the quarantine step.
+
 Prove it before tagging with a dry run, a dispatch on `upgrade/vault` naming the tag the head
 would get: `env -u GH_TOKEN gh workflow run kogany-release.yml -R boyfromcave/kogany --ref
 upgrade/vault -f tag=v1.8.0-ycash.beta3` (`dry_run` defaults to true). It runs the guard, the
 three builds with that release name, the Linux debug split, the packages, SBOMs and `SHA256SUMS`,
 then `publish-dry-run` checks the set and the notes file and prints the release it would create.
+A dry run made before the train names the yew commit adds `-f yew_rev=<40-hex yew commit>` (a dry
+run only: a publishing run refuses the input); a train naming another kogany commit is reported, not refused.
 A dry run has no token that can write a release and never signs; `publish` runs only on a pushed
 tag, or on a dispatch with `dry_run=false` naming an existing tag (a rebuild), which is refused
 unless it is dispatched from `upgrade/vault` or `upgrade/pqready` (the line from
