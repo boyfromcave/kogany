@@ -81,16 +81,25 @@ env:
   # branch tip. (Moved from 0517468916, the #230 merge, 2026-12-26.)
   YCASH6_REV: ${{ inputs.ycash6_rev || 'cb10a3536a53490a57e3fb34e96ae0a60a31d5ee' }}
   # pq_coinbase_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with the PQ
-  # coinbase rule and its review fixes; see the step.
-  PQ_COINBASE_MIXED: '0'
+  # coinbase rule and its review fixes (cb10a3536a has them); see the step.
+  PQ_COINBASE_MIXED: '1'
   # sapling_no_deposit_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with
-  # Sapling no-deposit under that name (its rename, after 6.25.0-beta6; the pin above is older) and the
-  # koganyd under test is a `--features yugen` build; see the step.
-  SAPLING_NO_DEPOSIT_MIXED: '0'
+  # Sapling no-deposit under that name (cb10a3536a has it, and its node-bin holds src/yugen-leafverify);
+  # it runs against the `koganyd-yugen` job's `--features yugen` build; see the step.
+  SAPLING_NO_DEPOSIT_MIXED: '1'
 
 jobs:
   koganyd:
     uses: ./.github/workflows/kogany-bin.yml
+    permissions:
+      contents: read
+
+  # The `--features yugen` koganyd, for sapling_no_deposit_mixed.py (the node group).
+  koganyd-yugen:
+    uses: ./.github/workflows/kogany-bin.yml
+    with:
+      features: yugen
+      artifact: koganyd-yugen-bin
     permissions:
       contents: read
 
@@ -122,7 +131,7 @@ jobs:
 
   mixed:
     name: mixed ${{ matrix.group }}
-    needs: [koganyd, ycash6-node-bin]
+    needs: [koganyd, koganyd-yugen, ycash6-node-bin]
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
@@ -153,6 +162,11 @@ jobs:
         with:
           name: koganyd-bin
           path: ${{ runner.temp }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ matrix.group == 'node' && env.SAPLING_NO_DEPOSIT_MIXED == '1' }}
+        with:
+          name: koganyd-yugen-bin
+          path: ${{ runner.temp }}/yugen-dl
       - name: Unpack both lines
         run: |
           tar xzf "$RUNNER_TEMP/node-bin.tgz"
@@ -166,6 +180,12 @@ jobs:
           cat "$RUNNER_TEMP/zk/koganyd-bin.json"
           "$RUNNER_TEMP/zk/koganyd" --version
           echo "KOGANY_BIN=$RUNNER_TEMP/zk/koganyd" >> "$GITHUB_ENV"
+          if [ -f "$RUNNER_TEMP/yugen-dl/koganyd-bin.tgz" ]; then
+            mkdir -p "$RUNNER_TEMP/zk-yugen" && tar xzf "$RUNNER_TEMP/yugen-dl/koganyd-bin.tgz" -C "$RUNNER_TEMP/zk-yugen"
+            cat "$RUNNER_TEMP/zk-yugen/koganyd-bin.json"
+            "$RUNNER_TEMP/zk-yugen/koganyd" --version
+            echo "KOGANY_YUGEN_BIN=$RUNNER_TEMP/zk-yugen/koganyd" >> "$GITHUB_ENV"
+          fi
           # yolo and chain-viz from the same ycash6 run: yellowback_stratum and yellowback_chainviz
           # (attest group) SKIP without them, which --fail-on-skip turns into a failure.
           mkdir -p "$RUNNER_TEMP/sidecars" && tar xzf "$RUNNER_TEMP/sidecars.tgz" -C "$RUNNER_TEMP/sidecars"
@@ -260,11 +280,9 @@ jobs:
           python3 kogany/crates/kogany-rpc/qa/rpc_insight_inputs_parity.py --koganyd "$KOGANY_BIN" \
             --ycash6-bin "$GITHUB_WORKSPACE/src" --workdir "$RUNNER_TEMP/mixed-tests/insight-inputs-parity"
       # The PQ coinbase rule on one chain given to a ycashd and a koganyd (pqready plan PQ-D4, PQ-D5;
-      # reviews A S-2, B). OFF: it needs a ycashd with the rule and its review fixes
-      # (bad-cb-pq-scheme-inactive, the changed-heights guard), and YCASH6_REV above is an
-      # upgrade/vault commit that has neither. To turn it on, move YCASH6_REV (or pass ycash6_rev)
-      # to a ycash6 commit that carries pq/coinbase with those fixes and whose yellowback-tests.yml
-      # run published a node-bin, then set PQ_COINBASE_MIXED (the workflow's env) to '1'. It signs
+      # reviews A S-2, B). It needs a ycashd with the rule and its review fixes
+      # (bad-cb-pq-scheme-inactive, the changed-heights guard): YCASH6_REV above (cb10a3536a) has
+      # them. A dispatch that passes an older ycash6_rev must set PQ_COINBASE_MIXED to '0'. It signs
       # five SLH-DSA spends in pure Python, hence the timeout. The script reads the shared recorder
       # and address vectors under testdata/, which the checkout above brings for it.
       - name: pq_coinbase_mixed.py (the PQ coinbase rule against ycashd)
@@ -280,11 +298,11 @@ jobs:
       # Sapling no-deposit against ycashd (ycash6 doc/yugen-node.md "Sapling no-deposit"): the
       # rule below, at and from W in the mempool and in blocks, the boundary sweep with a
       # descendant, a reorg across W, getblockchaininfo.saplingNoDeposit and the changed-height
-      # guard, with zero disagreements required. OFF: the rule needs Yugen at or below W, so it
-      # needs (1) YCASH6_REV at a ycash6 commit with the rule under this name, whose node-bin also holds
-      # src/yugen-leafverify (ycashd refuses to start Yugen without its verifier helper), and (2) a
-      # koganyd built with `--features yugen` (the koganyd job above builds `--features ycash`;
-      # point KOGANY_YUGEN_BIN at a yugen build). Then set SAPLING_NO_DEPOSIT_MIXED to '1'.
+      # guard, with zero disagreements required. The rule needs Yugen at or below W, so it needs
+      # (1) YCASH6_REV at a ycash6 commit with the rule under this name, whose node-bin also holds
+      # src/yugen-leafverify (ycashd refuses to start Yugen without its verifier helper): cb10a3536a;
+      # and (2) a koganyd built with `--features yugen`: the koganyd-yugen job, unpacked above as
+      # KOGANY_YUGEN_BIN.
       - name: sapling_no_deposit_mixed.py (Sapling no-deposit against ycashd)
         id: sapling_no_deposit
         if: ${{ !cancelled() && matrix.group == 'node' && env.SAPLING_NO_DEPOSIT_MIXED == '1' }}
@@ -292,7 +310,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/mixed-tests"
           python3 kogany/crates/kogany-rpc/qa/sapling_no_deposit_mixed.py \
-            --koganyd "${KOGANY_YUGEN_BIN:-$KOGANY_BIN}" \
+            --koganyd "${KOGANY_YUGEN_BIN:?the koganyd-yugen build was not unpacked}" \
             --ycashd "$GITHUB_WORKSPACE/src/ycashd" --ycash6-qa "$GITHUB_WORKSPACE/qa/rpc-tests" \
             --yugen-leafverify "$GITHUB_WORKSPACE/src/yugen-leafverify" \
             --workdir "$RUNNER_TEMP/mixed-tests/sapling-no-deposit-mixed" \

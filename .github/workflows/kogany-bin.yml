@@ -9,7 +9,8 @@ name: kogany-bin
 # artifact `koganyd-bin` holding one `koganyd-bin.tgz` (`koganyd` and `koganyd-bin.json`, tar so the
 # executable bit survives). ycash6's mixed tier downloads it from a push, schedule or dispatch run
 # of this workflow at its pinned kogany commit; kogany-client-legs.yml and kogany-mixed.yml call it.
-# It publishes nothing anywhere else.
+# A caller may pass `features: yugen` (and its own `artifact` name) for the Yugen build
+# (kogany-mixed.yml's `koganyd-yugen`). It publishes nothing anywhere else.
 on:
   push:
     branches: [upgrade/pqready]
@@ -24,13 +25,21 @@ on:
         description: 'the kogany commit to build (empty: this run''s commit)'
         type: string
         default: ''
+      features:
+        description: 'the cargo feature koganyd is built with: ycash, or yugen (ycash plus the Yugen upgrade)'
+        type: string
+        default: 'ycash'
+      artifact:
+        description: 'the name of the uploaded artifact'
+        type: string
+        default: 'koganyd-bin'
 
 permissions: {}
 
 concurrency:
   # A called run shares its caller's group; give it its own key so caller and callee never wait
   # on each other.
-  group: ${{ github.workflow }}-bin-${{ github.event_name }}-${{ github.ref }}-${{ inputs.kogany_rev }}
+  group: ${{ github.workflow }}-bin-${{ github.event_name }}-${{ github.ref }}-${{ inputs.kogany_rev }}-${{ inputs.features }}
   cancel-in-progress: false
 
 env:
@@ -39,7 +48,7 @@ env:
 
 jobs:
   koganyd-bin:
-    name: koganyd-bin (ycash, dev)
+    name: koganyd-bin (${{ inputs.features || 'ycash' }}, dev)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -55,24 +64,29 @@ jobs:
           # kogany: the carry-less multiply flags (.cargo/config.toml); this action exports RUSTFLAGS, which replaces them.
           rustflags: ${{ runner.arch == 'X64' && '-D warnings -C target-feature=+pclmulqdq,+sse4.1' || (runner.arch == 'ARM64' && runner.os == 'Linux') && '-D warnings -C target-feature=+aes' || '-D warnings' }}
           toolchain: "1.100.0" # the rust-toolchain.toml pin; bump both together (.github/README-kogany.md)
-          cache-key: kogany-bin-koganyd
+          cache-key: kogany-bin-koganyd-${{ inputs.features || 'ycash' }}
           cache-on-failure: true
           cache-save-if: ${{ github.repository == 'boyfromcave/kogany' && (github.ref == 'refs/heads/upgrade/pqready') }}
       - uses: ./.github/actions/setup-zakura-build
-      - name: cargo build koganyd --features ycash
-        run: cargo build --locked -p kogany --bin koganyd --features ycash
+      - name: cargo build koganyd --features ${{ inputs.features || 'ycash' }}
+        env:
+          FEATURES: ${{ inputs.features || 'ycash' }}
+        run: |
+          case "$FEATURES" in ycash|yugen) ;; *) echo "::error::features must be ycash or yugen, not $FEATURES"; exit 1 ;; esac
+          cargo build --locked -p kogany --bin koganyd --features "$FEATURES"
       - name: Pack koganyd-bin.tgz
         env:
           REPO: boyfromcave/kogany
+          FEATURES: ${{ inputs.features || 'ycash' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/out"
           cp target/debug/koganyd "$RUNNER_TEMP/pack/"
           rocksdb=$(dpkg-query -W -f='${Version}' librocksdb-dev)
-          python3 - "$RUNNER_TEMP/pack/koganyd-bin.json" "$REPO" "$(git rev-parse HEAD)" "$rocksdb" "$(rustc --version)" <<'PY'
+          python3 - "$RUNNER_TEMP/pack/koganyd-bin.json" "$REPO" "$(git rev-parse HEAD)" "$rocksdb" "$(rustc --version)" "$FEATURES" <<'PY'
           import json, sys
-          path, repo, commit, rocksdb, rustc = sys.argv[1:]
-          json.dump({'repository': repo, 'commit': commit, 'binary': 'koganyd', 'features': ['ycash'],
+          path, repo, commit, rocksdb, rustc, features = sys.argv[1:]
+          json.dump({'repository': repo, 'commit': commit, 'binary': 'koganyd', 'features': [features],
                      'profile': 'dev', 'runner': 'ubuntu-24.04', 'librocksdb': rocksdb, 'rustc': rustc,
                      'producer': 'kogany kogany-bin.yml koganyd-bin'}, open(path, 'w'), indent=1)
           PY
@@ -80,7 +94,7 @@ jobs:
           cat "$RUNNER_TEMP/pack/koganyd-bin.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: koganyd-bin
+          name: ${{ inputs.artifact || 'koganyd-bin' }}
           path: ${{ runner.temp }}/out/koganyd-bin.tgz
           retention-days: 30
           if-no-files-found: error
