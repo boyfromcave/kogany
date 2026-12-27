@@ -132,7 +132,7 @@ impl<S: RpcServiceT> JsonRpcHttpService<S> {
             }
             Err(ReadBodyError::Malformed) => {
                 let response = MethodResponse::error(Id::Null, ErrorCode::ParseError.into());
-                return json_response(StatusCode::BAD_REQUEST, response);
+                return json_response(parse_error_status(), response);
             }
             Err(ReadBodyError::Stream(error)) => {
                 tracing::warn!("Internal error reading request body: {error}");
@@ -167,7 +167,7 @@ pub(super) async fn answer_body<S: RpcServiceT>(
     if let Some((versions, body)) = batch_to_json_rpc_2(body) {
         let Some((body, is_single)) = strip_leading_whitespace(&body) else {
             let response = MethodResponse::error(Id::Null, ErrorCode::ParseError.into());
-            return json_response(StatusCode::BAD_REQUEST, response);
+            return json_response(parse_error_status(), response);
         };
         let body = Body::parse(body, is_single, max_batch_entries);
         let response = handle_parsed_body(body, rpc_service, max_response_body_size).await;
@@ -186,7 +186,7 @@ pub(super) async fn answer_body<S: RpcServiceT>(
         JsonRpc2Request::Converted { version, body } => {
             let Some((body, is_single)) = strip_leading_whitespace(&body) else {
                 let response = MethodResponse::error(Id::Null, ErrorCode::ParseError.into());
-                return json_response(StatusCode::BAD_REQUEST, response);
+                return json_response(parse_error_status(), response);
             };
             let body = Body::parse(body, is_single, max_batch_entries);
             let response = handle_parsed_body(body, rpc_service, max_response_body_size).await;
@@ -194,11 +194,50 @@ pub(super) async fn answer_body<S: RpcServiceT>(
         }
     };
 
+    let status = response_status(response.as_error_code());
     response_with_body(
-        StatusCode::OK,
+        status,
         response_from_json_rpc_2(version, response.into_json()),
         JSON,
     )
+}
+
+/// The HTTP status of a response whose JSON-RPC error code is `error_code`, `None` for a
+/// result or a batch.
+///
+/// Every response is `200 OK`, as in `jsonrpsee`.
+#[cfg(not(feature = "ycash"))]
+fn response_status(_error_code: Option<i32>) -> StatusCode {
+    StatusCode::OK
+}
+
+/// The HTTP status of a response whose JSON-RPC error code is `error_code`, `None` for a
+/// result or a batch.
+///
+/// Ycash: as ycashd's `JSONErrorReply` (`src/httprpc.cpp`): `400` for an invalid request,
+/// `404` for an unknown method, `500` for every other error, and `200` for a result or a batch.
+#[cfg(feature = "ycash")]
+fn response_status(error_code: Option<i32>) -> StatusCode {
+    match error_code {
+        None => StatusCode::OK,
+        Some(code) if code == ErrorCode::InvalidRequest.code() => StatusCode::BAD_REQUEST,
+        Some(code) if code == ErrorCode::MethodNotFound.code() => StatusCode::NOT_FOUND,
+        Some(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+/// The HTTP status of a body that is not JSON: `400`, as in `jsonrpsee`.
+#[cfg(not(feature = "ycash"))]
+fn parse_error_status() -> StatusCode {
+    StatusCode::BAD_REQUEST
+}
+
+/// The HTTP status of a body that is not JSON.
+///
+/// Ycash: `500`, as ycashd answers its parse error.
+#[cfg(feature = "ycash")]
+fn parse_error_status() -> StatusCode {
+    response_status(Some(ErrorCode::ParseError.code()))
 }
 
 /// Whether `content_type` is one of the JSON content types the server accepts.

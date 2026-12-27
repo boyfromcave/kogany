@@ -270,9 +270,14 @@ fn policy_address_rows_replay() {
                     "{text} on {other}"
                 );
             }
-            // This build does not have multisig, so the parser refuses the text: when it has,
-            // the parser replaces `decode_multisig_address` in this file and this line goes.
-            assert!(text.parse::<Address>().is_err(), "{text}");
+            // This build has multisig: the parser reads the text as the policy hash.
+            assert!(
+                matches!(
+                    text.parse::<Address>(),
+                    Ok(Address::PayToPqMultisig { policy_hash, .. }) if policy_hash == hash
+                ),
+                "{text}"
+            );
             assert!(seen.insert(text.to_owned()), "an address twice");
         }
     }
@@ -476,7 +481,12 @@ fn output_kind_is_exact() {
     assert!(Script::new(&single).pq_key_id().is_some());
     assert_eq!(Script::new(&single).pq_multisig_id(), None);
     assert_eq!(Script::new(&good).pq_key_id(), None);
-    assert_eq!(Script::new(&good).destination(), None);
+    assert_eq!(
+        Script::new(&good)
+            .destination()
+            .map(|d| matches!(d, crate::transparent::Destination::PqMultisig(_))),
+        Some(true)
+    );
 }
 
 /// What a scriptSig says: only pushes, the last one a well-formed policy, and their number.

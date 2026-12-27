@@ -124,11 +124,11 @@ jobs:
           -p zakura-chain -p zakura-network -p zakura-rpc -p zakura-state
           --features zakura-chain/yugen,zakura-network/yugen,zakura-rpc/yugen,zakura-state/yugen
           -E 'test(yugen) | test(snapshot) | test(format) | test(no_deposit) | test(sync_guard_)'
-      - name: nextest the Sapling no-deposit vectors with their schedule (zakura-consensus, --features yugen)
+      - name: nextest the Yugen tests and the Sapling no-deposit vectors (zakura-consensus, --features yugen)
         run: >-
           cargo nextest run --locked --no-fail-fast --profile kogany-ycash
           -p zakura-consensus --features zakura-consensus/yugen
-          -E 'test(sapling_no_deposit) | test(sync_guard_)'
+          -E 'test(yugen) | test(sapling_no_deposit) | test(sync_guard_)'
       - name: nextest the upstream-sync guards on koganyd (kogany, --features yugen)
         run: >-
           cargo nextest run --locked --no-fail-fast --profile kogany-ycash
@@ -142,7 +142,7 @@ jobs:
             --features zakura-chain/yugen,zakura-network/yugen,zakura-rpc/yugen,zakura-state/yugen \
             -E 'test(yugen) | test(snapshot) | test(format) | test(no_deposit) | test(sync_guard_)' > "$RUNNER_TEMP/libraries.json"
           list -p zakura-consensus --features zakura-consensus/yugen \
-            -E 'test(sapling_no_deposit) | test(sync_guard_)' > "$RUNNER_TEMP/consensus.json"
+            -E 'test(yugen) | test(sapling_no_deposit) | test(sync_guard_)' > "$RUNNER_TEMP/consensus.json"
           list -p kogany --features kogany/yugen --lib --test sync_guard \
             -E 'test(sync_guard_)' > "$RUNNER_TEMP/kogany.json"
           python3 qa/kogany_audit.py guards --tests "yugen=$RUNNER_TEMP/libraries.json" \

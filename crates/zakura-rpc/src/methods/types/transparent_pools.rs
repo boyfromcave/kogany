@@ -225,7 +225,9 @@ mod tests {
                 r#"{"id":"transparent_pq","monitored":true,"chainValue":5.0,"chainValueZat":500000000},"#,
                 r#"{"id":"pq_channel","monitored":true,"chainValue":1.0,"chainValueZat":100000000},"#,
                 r#"{"id":"vault","monitored":true,"chainValue":20.0,"chainValueZat":2000000000},"#,
-                r#"{"id":"vault_intent","monitored":true,"chainValue":4.0,"chainValueZat":400000000}],"#,
+                r#"{"id":"vault_intent","monitored":true,"chainValue":4.0,"chainValueZat":400000000},"#,
+                // Falcon multisig is built: its pool, last (ycash6 `TransparentPoolsJSON`).
+                r#"{"id":"pq_multisig","monitored":true,"chainValue":0.0,"chainValueZat":0}],"#,
                 r#""pq_by_scheme":["#,
                 r#"{"pqscheme":1,"pqschemename":"SLH-DSA-SHA2-128s","monitored":true,"chainValue":3.0,"chainValueZat":300000000},"#,
                 r#"{"pqscheme":2,"pqschemename":"FN-DSA-512","monitored":true,"chainValue":2.0,"chainValueZat":200000000}],"#,
@@ -249,7 +251,8 @@ mod tests {
                 r#"{"id":"transparent_pq","monitored":true,"chainValue":5.0,"chainValueZat":500000000,"valueDelta":2.0,"valueDeltaZat":200000000},"#,
                 r#"{"id":"pq_channel","monitored":true,"chainValue":1.0,"chainValueZat":100000000,"valueDelta":0.0,"valueDeltaZat":0},"#,
                 r#"{"id":"vault","monitored":true,"chainValue":20.0,"chainValueZat":2000000000,"valueDelta":-2.0,"valueDeltaZat":-200000000},"#,
-                r#"{"id":"vault_intent","monitored":true,"chainValue":4.0,"chainValueZat":400000000,"valueDelta":2.0,"valueDeltaZat":200000000}],"#,
+                r#"{"id":"vault_intent","monitored":true,"chainValue":4.0,"chainValueZat":400000000,"valueDelta":2.0,"valueDeltaZat":200000000},"#,
+                r#"{"id":"pq_multisig","monitored":true,"chainValue":0.0,"chainValueZat":0,"valueDelta":0.0,"valueDeltaZat":0}],"#,
                 r#""pq_by_scheme":["#,
                 r#"{"pqscheme":1,"pqschemename":"SLH-DSA-SHA2-128s","monitored":true,"chainValue":3.0,"chainValueZat":300000000,"valueDelta":0.0,"valueDeltaZat":0},"#,
                 r#"{"pqscheme":2,"pqschemename":"FN-DSA-512","monitored":true,"chainValue":2.0,"chainValueZat":200000000,"valueDelta":2.0,"valueDeltaZat":200000000}],"#,
@@ -271,7 +274,8 @@ mod tests {
             r#"{"id":"transparent_pq","monitored":false},"#,
             r#"{"id":"pq_channel","monitored":false},"#,
             r#"{"id":"vault","monitored":false},"#,
-            r#"{"id":"vault_intent","monitored":false}],"#,
+            r#"{"id":"vault_intent","monitored":false},"#,
+            r#"{"id":"pq_multisig","monitored":false}],"#,
             r#""pq_by_scheme":["#,
             r#"{"pqscheme":1,"pqschemename":"SLH-DSA-SHA2-128s","monitored":false},"#,
             r#"{"pqscheme":2,"pqschemename":"FN-DSA-512","monitored":false}],"#,
@@ -294,6 +298,62 @@ mod tests {
             ..info()
         };
         assert_eq!(json(Some(&no_parent), true), json(Some(&info()), false));
+    }
+
+    /// `pq_by_scheme` lists scheme 3, Bonsai, after the two schemes only where the build has
+    /// Bonsai and the network has a Bonsai height (ycash6 `TransparentPoolsToJSON`).
+    #[test]
+    fn bonsai_is_listed_only_when_built_and_scheduled() {
+        use zakura_chain::{parameters::PqFeature, transparent::pq_multisig::force_pq_forms_built};
+
+        let info = BlockIndexInfo {
+            pools: Some(TransparentPools {
+                pq3: 6 * COIN,
+                ..info().pools.expect("the fixture has a record")
+            }),
+            ..info()
+        };
+        let schemes = |bonsai_height| {
+            TransparentPoolsInfo::new_on(Some(&info), false, bonsai_height)
+                .pq_by_scheme
+                .into_iter()
+                .map(|entry| {
+                    (
+                        entry.pqscheme,
+                        entry.pqschemename,
+                        entry.amounts.chain_value_zat,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let two = vec![
+            (
+                1,
+                "SLH-DSA-SHA2-128s".to_string(),
+                Amount::try_from(3 * COIN).ok(),
+            ),
+            (2, "FN-DSA-512".to_string(), Amount::try_from(2 * COIN).ok()),
+        ];
+        let mut three = two.clone();
+        three.push((3, "Bonsai".to_string(), Amount::try_from(6 * COIN).ok()));
+
+        force_pq_forms_built(Some(|_| true));
+        let built_with_height = schemes(true);
+        let built_without_height = schemes(false);
+        force_pq_forms_built(Some(|feature| feature != PqFeature::Bonsai));
+        let unbuilt_with_height = schemes(true);
+        force_pq_forms_built(None);
+
+        assert_eq!(built_with_height, three);
+        assert_eq!(built_without_height, two);
+        assert_eq!(unbuilt_with_height, two);
+        // `new` is the network without a Bonsai height.
+        assert_eq!(
+            TransparentPoolsInfo::new(Some(&info), false)
+                .pq_by_scheme
+                .len(),
+            2
+        );
     }
 
     /// The object reads back: clients of this crate deserialize what the node serializes.

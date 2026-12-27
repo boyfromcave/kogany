@@ -7,7 +7,7 @@ live cross-language fuzzing).
 
 | Path | What |
 |---|---|
-| `verdicts/<Corpus>.tsv` | `name ‖ sha256(input) ‖ hex(input) ‖ verdict`, recorded from ycash6 `65cb4ae0f`. Never edit. |
+| `verdicts/<Corpus>.tsv` | `name ‖ sha256(input) ‖ hex(input) ‖ verdict`, recorded from ycash6 `4ce2031f4`. Never edit. |
 | `recorder/record_verdicts.cpp` | the ycash6 side: each input through the C++ parsers, one verdict string per input |
 | `record_verdicts.py` | builds the recorder against a ycash6 build tree and writes `verdicts/` |
 | `src/verdict.rs` | the kogany side: the same verdict string from kogany's parsers |
@@ -39,6 +39,8 @@ feature needs the common fork). Keep that section equal to the root's.
 | `YellowbackTag` | 289 | ycash6 `src/fuzzing/YellowbackTag/input` | `YellowbackTag` |
 | `PQVectors` | 364 | `testdata/yellowback/yellowback_pq_vectors.json` `"scripts"` (PIN-checked) | `YellowbackScript` |
 | `PQPKH` | 1,865 | `record_verdicts.py` `pqpkh_inputs()`: the TX_PQPKH byte neighbourhood and the other destination kinds | `YellowbackScript` |
+| `PQTransaction` | 377 | ycash6 `src/fuzzing/PQTransaction/input` (the shared, combined and Bonsai seeds) | `PQTransaction` |
+| `PQMultisig` | 104 | ycash6 `src/fuzzing/PQTransaction/input` (the multisig seeds) | `PQTransaction` |
 
 The four C++ corpora hold no TX_PQPKH script and the pinned vectors two, so `PQPKH` adds the
 neighbourhood: every scheme opcode, every final opcode, every first byte, every append and every
@@ -74,6 +76,11 @@ in hex.
 - `YellowbackPayload`: `payload=<type>` (`DecodePayload`), `opret=<len>`
   (`ExtractOpReturnData(PayloadScript(input))`), `found=<vout>:<type>` (`FindPayload` over the
   outputs `[input, PayloadScript(input)]`), then the script fields of the input.
+- `PQTransaction` (ycash6 `src/test/pq_tx_fuzz_harness.h`: byte 0 = the rules, STRICTENC, PQ_BONSAI and the branch
+  ID, then the spent coins and the transaction): `roles=` one of `L M N` per input (`pq_share_roles`), then
+  `in=` each input's ycashd error text, `|`-separated, empty for a valid input (`CachedFfiTransaction::is_valid_in`
+  on a network with PQREADY at height 10, `script_error_string`); `skip` for an input the harness skips.
+  Recorded by ycash6's `pq_tx_fuzz_tests` (`PQ_TX_VERDICTS_WRITE=<dir>`), not by `record_verdicts.py`.
 - `YellowbackTag` (input `u32 LE height ‖ scriptSig`): `tag=<flags>:<price>:<mask>:<payout>`
   (`FindTag`) and `h=` six `0|1` for `FindTag(input, h)` at heights 0, 1, 16, 17, 65535, 1234567.
 
@@ -81,4 +88,10 @@ Re-record (a ycash6 pin bump only):
 
 ```console
 $WS/.venv/bin/python qa/fuzz/vault/record_verdicts.py --ycash6-build $WS/wt/kc-harness
+```
+
+`PQTransaction.tsv` and `PQMultisig.tsv` come from a built ycash6 tree instead:
+
+```console
+PQ_TX_VERDICTS_WRITE=$PWD/qa/fuzz/vault/verdicts $YCASH6/src/test/test_bitcoin --run_test=pq_tx_fuzz_tests/seeds
 ```

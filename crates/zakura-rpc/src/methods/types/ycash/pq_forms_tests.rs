@@ -96,12 +96,12 @@ fn the_index_and_the_rpcs_agree_on_both_forms() {
     force_pq_forms_built(None);
 }
 
-/// Not built (this release): neither form is an address, an output of either is not indexed,
+/// Not built (the test's stand-in; this release builds both): neither form is an address, an output of either is not indexed,
 /// and the scripts are nonstandard as for 6.25.0-beta6. REJECTED: `rqb…`, `rqk…`.
 #[test]
 fn not_built_both_forms_are_refused() {
-    force_pq_forms_built(None);
-    assert!(!PqFeature::Bonsai.is_built() && !PqFeature::Multisig.is_built());
+    assert!(PqFeature::Bonsai.is_built() && PqFeature::Multisig.is_built());
+    force_pq_forms_built(Some(|_| false));
     let network = bonsai_regtest();
     for (text, script, _) in forms() {
         assert_eq!(super::insight_address_on(&network, &text), None);
@@ -121,6 +121,7 @@ fn not_built_both_forms_are_refused() {
         };
         assert_eq!(output.address(&network), None);
     }
+    force_pq_forms_built(None);
 }
 
 /// A Bonsai address needs a network with a Bonsai height (ycash6 `BonsaiVersionIfBuilt`).

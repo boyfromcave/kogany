@@ -109,8 +109,10 @@ UNDECRYPTABLE = 'bad-cb-output-desc-invalid-ct'
 ACCEPT, REFUSE = 'accept', 'refuse'
 
 
-def kogany_toml(workdir, p2p, rpc, v2, miner, step2=STEP2, falcon=FALCON):
+def kogany_toml(workdir, p2p, rpc, v2, miner, step2=STEP2, falcon=FALCON, params=None):
     root = os.path.join(workdir, 'kogany')
+    # koganyd builds a Sapling coinbase only with ycashd's sapling-output.params (mining.sapling_output_params).
+    mining_params = '' if params is None else 'sapling_output_params = "%s"\n' % params
     heights = '\n'.join(['%s = 1' % k for k in km.ACTIVATION_KEYS]
                         + ['PQReady = %d' % PQREADY, 'Vault = %d' % VAULT, 'pq_falcon_height = %d' % falcon,
                            'pq_coinbase_step1_height = %d' % STEP1, 'pq_coinbase_step2_height = %d' % step2])
@@ -148,11 +150,11 @@ debug_enable_at_height = 0
 [mining]
 internal_miner = false
 miner_address = "{miner}"
-
+{mining_params}
 [tracing]
 use_color = false
 filter = "info"
-'''.format(p2p=p2p, rpc=rpc, v2=v2, root=root, heights=heights, miner=miner)
+'''.format(p2p=p2p, rpc=rpc, v2=v2, root=root, heights=heights, miner=miner, mining_params=mining_params)
 
 
 def start_ycashd(binary, workdir, name, port, rpcport, step2, falcon=FALCON):
@@ -228,7 +230,8 @@ class Mixed:
         self.b = r1.Node('builder', pb + 4)
         for node in (self.y, self.b):
             r1.wait(lambda: node.ok('getblockcount') == 0, node.name)
-        toml = kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address, falcon=self.falcon)
+        toml = kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address, falcon=self.falcon,
+                           params=a.sapling_output_params)
         self.rec['koganyd_toml'] = toml
         self.k = km.Node('koganyd', pb + 6)
         proc = km.start_zakurad(a.koganyd, wd, toml, False)
@@ -858,7 +861,8 @@ class Mixed:
         proc, _ = start_ycashd(a.ycashd, wd, 'ycashd', pb + 1, pb + 2, other)
         cxx = refusal(proc, [os.path.join(wd, 'ycashd.out'), os.path.join(wd, 'ycashd', 'regtest', 'debug.log')])
         stopped(self.k, self.procs[2])
-        proc = km.start_zakurad(a.koganyd, wd, kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address, other), False)
+        proc = km.start_zakurad(a.koganyd, wd, kogany_toml(wd, pb + 5, pb + 6, pb + 7, self.k_address, other,
+                                                         params=a.sapling_output_params), False)
         kog = refusal(proc, [os.path.join(wd, 'zakurad.out')])
         self.row(stage, 'a start with step 2 at %d on a chain validated with %d' % (other, STEP2),
                  (REFUSE, HEIGHTS_CHANGED), cxx, kog, compare='reason')
@@ -906,6 +910,8 @@ def main(argv=None):
     ap.add_argument('--port-base', type=int, default=36200)
     ap.add_argument('--record')
     ap.add_argument('--sign-processes', type=int, default=2)
+    ap.add_argument('--sapling-output-params',
+                    help="koganyd's mining.sapling_output_params (default: koganyd's own search)")
     ap.add_argument('--no-restart-guard', action='store_true',
                     help='leave the restart leg out (a ycashd without the changed-heights guard)')
     ap.add_argument('--no-second-schedule', action='store_true',

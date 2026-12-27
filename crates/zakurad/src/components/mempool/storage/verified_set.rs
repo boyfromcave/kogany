@@ -24,10 +24,40 @@ use super::{super::SameEffectsTipRejectionError, eviction_cost::EvictionCost};
 /// Counting parents, children, and siblings bounds both package width and depth.
 /// Three transactions have at most three dependency edges, so package scores can
 /// be recomputed directly without cached ancestor totals.
+///
+/// Ycash: the fee-ranked eviction bound only; the Ycash build evicts by ZIP-401 and limits
+/// unconfirmed dependencies as ycashd does (`YCASHD_ANCESTOR_LIMIT` and the limits after it).
 pub(super) const MAX_MEMPOOL_PACKAGE_TRANSACTIONS: usize = 3;
 
 /// The most ancestors of a transaction in a bounded dependency group.
+#[cfg(not(feature = "ycash"))]
 pub(super) const MAX_MEMPOOL_ANCESTORS: usize = MAX_MEMPOOL_PACKAGE_TRANSACTIONS - 1;
+
+/// The most in-mempool ancestors of a transaction.
+///
+/// Ycash: ycashd's ancestor count limit, which counts the transaction itself.
+#[cfg(feature = "ycash")]
+pub(super) const MAX_MEMPOOL_ANCESTORS: usize = YCASHD_ANCESTOR_LIMIT - 1;
+
+/// Ycash: ycashd's `DEFAULT_ANCESTOR_LIMIT` (`src/main.h`, `-limitancestorcount`): a transaction
+/// and its in-mempool ancestors are at most 100 transactions.
+#[cfg(feature = "ycash")]
+pub(super) const YCASHD_ANCESTOR_LIMIT: usize = 100;
+
+/// Ycash: ycashd's `DEFAULT_ANCESTOR_SIZE_LIMIT` (`src/main.h`, `-limitancestorsize`, 1800 kB):
+/// a transaction and its in-mempool ancestors are at most this many bytes.
+#[cfg(feature = "ycash")]
+pub(super) const YCASHD_ANCESTOR_SIZE_LIMIT: usize = 1_800_000;
+
+/// Ycash: ycashd's `DEFAULT_DESCENDANT_LIMIT` (`src/main.h`, `-limitdescendantcount`): an
+/// in-mempool transaction and its in-mempool descendants are at most 1000 transactions.
+#[cfg(feature = "ycash")]
+pub(super) const YCASHD_DESCENDANT_LIMIT: usize = 1000;
+
+/// Ycash: ycashd's `DEFAULT_DESCENDANT_SIZE_LIMIT` (`src/main.h`, `-limitdescendantsize`,
+/// 5000 kB): an in-mempool transaction and its in-mempool descendants are at most this many bytes.
+#[cfg(feature = "ycash")]
+pub(super) const YCASHD_DESCENDANT_SIZE_LIMIT: usize = 5_000_000;
 
 /// An eviction score, followed by the newest-first insertion time and hash.
 type EvictionCandidate = (
@@ -310,13 +340,52 @@ impl VerifiedSet {
             return Err(SameEffectsTipRejectionError::TooManyAncestors);
         }
 
+        #[cfg(not(feature = "ycash"))]
         if self.dependency_group(ancestors.iter().copied()).len()
             >= MAX_MEMPOOL_PACKAGE_TRANSACTIONS
         {
             return Err(SameEffectsTipRejectionError::TooManyPackageTransactions);
         }
 
+        #[cfg(feature = "ycash")]
+        self.check_ycashd_package_limits(transaction.size(), &ancestors)?;
+
         Ok(ancestors)
+    }
+
+    /// Ycash: ycashd's size and descendant limits for a new transaction of `size` bytes with
+    /// in-mempool `ancestors` (`CTxMemPool::CalculateMemPoolAncestors`, `src/txmempool.cpp`).
+    ///
+    /// The transaction and its ancestors are at most [`YCASHD_ANCESTOR_SIZE_LIMIT`] bytes, and
+    /// each ancestor with its descendants and the transaction is at most
+    /// [`YCASHD_DESCENDANT_LIMIT`] transactions and [`YCASHD_DESCENDANT_SIZE_LIMIT`] bytes.
+    #[cfg(feature = "ycash")]
+    fn check_ycashd_package_limits(
+        &self,
+        size: usize,
+        ancestors: &HashSet<transaction::Hash>,
+    ) -> Result<(), SameEffectsTipRejectionError> {
+        let stored_size = |id: &transaction::Hash| self.transactions[id].transaction.size();
+        let mut size_with_ancestors = size;
+        for ancestor in ancestors {
+            let descendants = self.descendants(*ancestor, &HashSet::new());
+            let size_with_descendants = descendants
+                .iter()
+                .map(stored_size)
+                .fold(stored_size(ancestor), usize::saturating_add);
+            if size_with_descendants.saturating_add(size) > YCASHD_DESCENDANT_SIZE_LIMIT {
+                return Err(SameEffectsTipRejectionError::DescendantsTooLarge);
+            }
+            // The ancestor, its descendants and the new transaction.
+            if descendants.len() + 2 > YCASHD_DESCENDANT_LIMIT {
+                return Err(SameEffectsTipRejectionError::TooManyDescendants);
+            }
+            size_with_ancestors = size_with_ancestors.saturating_add(stored_size(ancestor));
+            if size_with_ancestors > YCASHD_ANCESTOR_SIZE_LIMIT {
+                return Err(SameEffectsTipRejectionError::AncestorsTooLarge);
+            }
+        }
+        Ok(())
     }
 
     /// Insert a `transaction` into the set.
@@ -928,7 +997,13 @@ impl VerifiedSet {
                     pending.extend(self.transaction_dependencies.direct_dependents(&tx_id));
                 }
             }
+            #[cfg(not(feature = "ycash"))]
             assert!(group.len() <= MAX_MEMPOOL_PACKAGE_TRANSACTIONS);
+        }
+        #[cfg(feature = "ycash")]
+        for &id in self.transactions.keys() {
+            assert!(self.transaction_ancestors(id).len() <= MAX_MEMPOOL_ANCESTORS);
+            assert!(self.descendants(id, &HashSet::new()).len() < YCASHD_DESCENDANT_LIMIT);
         }
     }
 

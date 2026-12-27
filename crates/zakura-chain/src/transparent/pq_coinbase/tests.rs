@@ -74,6 +74,10 @@ fn eligible(script: &[u8]) -> bool {
 fn the_predicate_agrees_with_the_registry_for_every_scheme_number() {
     for scheme in 1u8..=16 {
         let script = pqpkh(32, 0x50 + scheme);
+        // Bonsai (3) depends on the height: `bonsai_is_eligible_from_its_height`.
+        if cfg!(feature = "ycash") && scheme == 3 {
+            continue;
+        }
         assert_eq!(
             eligible(&script),
             is_registered_scheme(scheme),
@@ -120,8 +124,10 @@ fn the_shape_is_the_nodes_tx_pqpkh() {
 
 #[test]
 fn an_unregistered_scheme_is_not_eligible() {
-    // Scheme numbers 3..16: a shape match, no registered scheme.
-    for scheme_op in 0x53..=0x60 {
+    // Scheme numbers 4..16: a shape match, no registered scheme (3 is Bonsai in a `ycash`
+    // build, eligible from its height).
+    let first = if cfg!(feature = "ycash") { 0x54 } else { 0x53 };
+    for scheme_op in first..=0x60 {
         assert!(!eligible(&pqpkh(32, scheme_op)), "opcode {scheme_op:#x}");
     }
     // Not a small-integer opcode 1..16 at all: OP_0, OP_1NEGATE, OP_RESERVED, OP_NOP, a one-byte
@@ -191,18 +197,22 @@ fn a_newly_registered_scheme_qualifies_without_a_rule_change() {
     assert_eq!(eligible_scheme(&pqpkh(32, 0x54), with_scheme_3), None);
 }
 
-/// Bonsai is not built: scheme 3 is eligible at no height, on a network with a Bonsai height
-/// too, and such a script is no "inactive scheme" either (it is an ordinary script).
+/// Bonsai is built (ycash6 `pq::BonsaiBuilt()`): scheme 3 is eligible from the network's Bonsai
+/// height, never on a network without one (mainnet), and an eligible Bonsai script is no
+/// "inactive scheme".
 #[cfg(feature = "ycash")]
 #[test]
-fn bonsai_is_not_eligible_while_it_is_not_built() {
-    assert!(!PqFeature::Bonsai.is_built());
+fn bonsai_is_eligible_from_its_height() {
+    assert!(PqFeature::Bonsai.is_built());
     let script = Script::new(&pqpkh(32, 0x50 + SCHEME_BONSAI));
-    for network in [Network::Mainnet, bonsai_regtest()] {
-        for height in [0, PQREADY, BONSAI - 1, BONSAI, BONSAI + 1, u32::MAX] {
-            assert!(!script.is_pq_coinbase_eligible(&network, Height(height)));
-            assert!(!network.is_pq_coinbase_scheme_inactive(Height(height), &script));
-        }
+    for height in [0, PQREADY, BONSAI - 1, BONSAI, BONSAI + 1, u32::MAX] {
+        assert!(!script.is_pq_coinbase_eligible(&Network::Mainnet, Height(height)));
+        assert_eq!(
+            script.is_pq_coinbase_eligible(&bonsai_regtest(), Height(height)),
+            height >= BONSAI,
+            "{height}"
+        );
+        assert!(!bonsai_regtest().is_pq_coinbase_scheme_inactive(Height(height), &script));
     }
 }
 
@@ -268,7 +278,7 @@ fn the_exemption_is_judged_at_the_spending_height() {
         );
         assert_eq!(
             network.pq_coinbase_spend_restriction(undecided, &bonsai),
-            refused
+            if height >= BONSAI { exempt } else { refused }
         );
         for built in [all, none] {
             assert_eq!(
@@ -324,8 +334,9 @@ fn a_bonsai_script_is_unusable_until_the_first_use_height() {
                 height < 10
             );
         }
-        // Not built: an ordinary script, as "inactive" says.
+        // Not built: an ordinary script, as "inactive" says. Built (this build): unusable
+        // below the first-use height.
         assert!(!p.is_pq_coinbase_scheme_unusable_if(at, &bonsai, none));
-        assert!(!p.is_pq_coinbase_scheme_unusable(at, &bonsai));
+        assert_eq!(p.is_pq_coinbase_scheme_unusable(at, &bonsai), height < 18);
     }
 }

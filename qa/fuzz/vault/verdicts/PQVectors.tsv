@@ -1,4 +1,4 @@
-# kogany vault fuzz verdicts, recorded from ycash6 65cb4ae0ff19094d9185b00c264c7dc8c1610f63 by qa/fuzz/vault/record_verdicts.py.
+# kogany vault fuzz verdicts, recorded from ycash6 4ce2031f4 by qa/fuzz/vault/record_verdicts.py.
 # Inputs: testdata/yellowback/yellowback_pq_vectors.json "scripts" (PIN). Verdict format: YellowbackScript (recorder/record_verdicts.cpp).
 # Never edit; re-record on a ycash6 pin bump.
 # name	sha256	hex	verdict
@@ -362,7 +362,7 @@
 357 pqpkh scheme 50	990a80e91da7d2f091609b107924b7a462ff5ef4c0947336f53fa0f31fbd89ea	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d50c2	kind=nonstandard;dest=none;v2=none;path=none;redeem=none;holder=none;chan=none;carrier=0;bond=none
 358 pqpkh scheme 51	2fed8f3dc6b7a257cbb456743bd39daa45ac9f65fe5d428559fefb16cbce4aa1	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d51c2	kind=pqpubkeyhash;dest=pq:1:948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d;v2=none;path=none;redeem=none;holder=pq:1:948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d;chan=none;carrier=0;bond=none
 359 pqpkh scheme 52	0140ff16464586cbd5d61bcc03885d7d7310fb6fc33a3d128f08ad578ee60341	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d52c2	kind=pqpubkeyhash;dest=pq:2:948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d;v2=none;path=none;redeem=none;holder=pq:2:948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d;chan=none;carrier=0;bond=none
-360 pqpkh scheme 53	52c14c1826b7838f46750956ebdd5ff644a8baacc82fa88e0a0d41c7676bab9b	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d53c2	kind=nonstandard;dest=none;v2=none;path=none;redeem=none;holder=none;chan=none;carrier=0;bond=none
+360 pqpkh scheme 53	52c14c1826b7838f46750956ebdd5ff644a8baacc82fa88e0a0d41c7676bab9b	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d53c2	kind=pqpubkeyhash;dest=pq:3:948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d;v2=none;path=none;redeem=none;holder=none;chan=none;carrier=0;bond=none
 361 pqpkh scheme 60	303b50f59c3c19289278a00e376ee0079c87d8cf6c983d53cb87fe800783daae	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d60c2	kind=nonstandard;dest=none;v2=none;path=none;redeem=none;holder=none;chan=none;carrier=0;bond=none
 362 pqpkh pushdata1	cd1fedbf6cb9330325be6a5f4ca9cd789188400e1fc354c2652c37ff242a5d67	4c20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d52c2	kind=nonstandard;dest=none;v2=none;path=none;redeem=none;holder=none;chan=none;carrier=0;bond=none
 363 pqpkh 01 02 scheme	dac3629997cd75f109c8f73accd9b2729edf284d7fbd3ccd723e4956a5f45eb2	20948fe603f61dc036b5c596dc09fe3ce3f3d30dc90f024c85f3c82db2ccab679d0102c2	kind=nonstandard;dest=none;v2=none;path=none;redeem=none;holder=none;chan=none;carrier=0;bond=none

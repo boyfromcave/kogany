@@ -20,6 +20,9 @@ use crate::{
 };
 
 const ALL: fn(PqFeature) -> bool = |_| true;
+/// A build without the forms (as 6.25.0-beta6): this build has them, so the old binary is this
+/// stand-in.
+const OFF: fn(PqFeature) -> bool = |f| !matches!(f, PqFeature::Bonsai | PqFeature::Multisig);
 
 fn network() -> Network {
     Network::new_regtest(ConfiguredActivationHeights::default().into())
@@ -136,7 +139,7 @@ fn fresh() -> (TempDir, Vec<(String, Vec<u8>, Vec<u8>)>) {
     let mut state = open(&config_at(dir.path()));
     commit(&mut state, &mut Vec::new(), 0..TIP + 1);
     let d = digest(&state.db);
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
     (dir, d)
 }
 
@@ -145,6 +148,7 @@ fn fresh() -> (TempDir, Vec<(String, Vec<u8>, Vec<u8>)>) {
 #[test]
 fn new_block_outputs_of_both_forms_are_indexed() {
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     force_pq_forms_built(Some(ALL));
     let mut blocks = Vec::new();
     let net = network();
@@ -182,7 +186,7 @@ fn new_block_outputs_of_both_forms_are_indexed() {
         db.form_rows_marker().map(|m| (m.height, m.forms)),
         Some((Height(TIP as u32), 3))
     );
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
 }
 
 /// Criterion 3: written without the forms (as beta6), opened with them: equal to a fresh sync,
@@ -190,6 +194,7 @@ fn new_block_outputs_of_both_forms_are_indexed() {
 #[test]
 fn an_updated_state_equals_a_fresh_sync() {
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     let (_fresh_dir, want) = fresh();
 
     for built_until in [0usize, 4] {
@@ -200,7 +205,7 @@ fn an_updated_state_equals_a_fresh_sync() {
             let mut state = open(&config);
             let mut blocks = Vec::new();
             commit(&mut state, &mut blocks, 0..built_until);
-            force_pq_forms_built(None);
+            force_pq_forms_built(Some(OFF));
             commit(&mut state, &mut blocks, built_until..TIP + 1);
             assert_eq!(state.db.add_pre_update_form_rows(), Ok(Default::default()));
             assert_ne!(digest(&state.db), want, "the old binary left rows out");
@@ -217,7 +222,7 @@ fn an_updated_state_equals_a_fresh_sync() {
         let state = open(&config);
         assert_eq!(state.db.add_pre_update_form_rows(), Ok(Default::default()));
         assert_eq!(digest(&state.db), want, "the second open changes nothing");
-        force_pq_forms_built(None);
+        force_pq_forms_built(Some(OFF));
     }
 }
 
@@ -225,6 +230,7 @@ fn an_updated_state_equals_a_fresh_sync() {
 #[test]
 fn a_marker_above_the_tip_is_not_trusted() {
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     let (_fresh_dir, want) = fresh();
     let dir = TempDir::new().unwrap();
     let config = config_at(dir.path());
@@ -235,12 +241,12 @@ fn a_marker_above_the_tip_is_not_trusted() {
         let mut batch = crate::service::finalized_state::DiskWriteBatch::new();
         batch.prepare_form_rows_marker_batch(&state.db, Height(100));
         state.db.write_batch(batch).unwrap();
-        force_pq_forms_built(None);
+        force_pq_forms_built(Some(OFF));
     }
     force_pq_forms_built(Some(ALL));
     let state = open(&config);
     assert_eq!(digest(&state.db), want);
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
 }
 
 /// The next block after `blocks`' tip, whose second transaction spends output 0 of the coinbase
@@ -294,6 +300,7 @@ fn spending_block_to(
 #[test]
 fn spending_a_coin_without_a_row_does_not_stop_the_node() {
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     let net = network();
     let dir = TempDir::new().unwrap();
     let mut state = open(&config_at(dir.path()));
@@ -319,7 +326,7 @@ fn spending_a_coin_without_a_row_does_not_stop_the_node() {
         };
         assert_eq!(state.db.utxo(&outpoint).map(|u| u.utxo.output), None);
     }
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
 }
 
 /// Counts the warnings logged on this thread.
@@ -348,6 +355,7 @@ impl tracing::Subscriber for Warnings {
 #[test]
 fn a_pruned_node_moves_the_pools_of_the_tip_only() {
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     let dir = TempDir::new().unwrap();
     let mut state = open(&config_at(dir.path()));
     let mut blocks = Vec::new();
@@ -372,7 +380,7 @@ fn a_pruned_node_moves_the_pools_of_the_tip_only() {
         state.db.add_pre_update_form_rows()
     })
     .expect("the pass runs");
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
 
     let value = |i: usize| i64::from(blocks[i].transactions[0].outputs()[0].value());
     assert!(pass.pools_at_tip_only);
@@ -411,6 +419,7 @@ fn a_chain_spend_of_a_coin_without_a_row_leaves_the_balance_right() {
     use zakura_chain::block::Height as H;
 
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     let net = network();
     let dir = TempDir::new().unwrap();
     let mut state = open(&config_at(dir.path()));
@@ -483,7 +492,7 @@ fn a_chain_spend_of_a_coin_without_a_row_leaves_the_balance_right() {
     .expect("the balance reads");
     // The chain block's coinbase pays the address as block 9 did; the spent coin is not debited.
     assert_eq!(balance, (indexed + indexed).unwrap());
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
 }
 
 /// Step 4 in an offline rollback: a transaction spends a Bonsai coin without a row and pays the
@@ -491,6 +500,7 @@ fn a_chain_spend_of_a_coin_without_a_row_leaves_the_balance_right() {
 #[test]
 fn a_rollback_across_a_spend_without_a_row_that_pays_the_same_address() {
     let _init_guard = zakura_test::init();
+    force_pq_forms_built(Some(OFF));
     let dir = TempDir::new().unwrap();
     let config = config_at(dir.path());
     let before;
@@ -506,7 +516,7 @@ fn a_rollback_across_a_spend_without_a_row_that_pays_the_same_address() {
             .expect("the spend commits");
         assert_ne!(digest_without_marker(&state.db), before);
         // The shutdown check expects the rows the pass would add; it reads without the forms.
-        force_pq_forms_built(None);
+        force_pq_forms_built(Some(OFF));
     }
     force_pq_forms_built(Some(ALL));
     crate::rollback_finalized_state(
@@ -519,7 +529,7 @@ fn a_rollback_across_a_spend_without_a_row_that_pays_the_same_address() {
         },
     )
     .expect("the rollback runs");
-    force_pq_forms_built(None);
+    force_pq_forms_built(Some(OFF));
     let state = open(&config);
     assert_eq!(digest_without_marker(&state.db), before);
 }

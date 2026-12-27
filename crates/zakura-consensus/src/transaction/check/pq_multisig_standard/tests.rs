@@ -14,9 +14,9 @@
 //!
 //! The spend rows are replayed twice: [`spend_rows_static_replay`] decides what needs no
 //! interpreter, and [`spend_rows_interpreter_replay`] runs every row through the script
-//! verifier. The second is ignored until the forked interpreter evaluates `0xc3`;
-//! [`spend_rows_decided_without_the_opcode`] runs its harness today on the rows that never
-//! evaluate it, and [`no_multisig_spend_verifies_while_not_built`] holds the one-commit rule.
+//! verifier, with the forked interpreter's `0xc3` (beta7 MS-4) and kogany's own Falcon
+//! verifier; [`spend_rows_decided_without_the_opcode`] runs the same harness on the rows that
+//! never evaluate it.
 
 use std::sync::Arc;
 
@@ -777,15 +777,15 @@ fn multisig_input_form() {
     assert!(!has_pq_multisig_input_if(&coinbase, &coin, built));
 }
 
-/// While Falcon multisig is not built no transaction has a multisig input, and it is not built.
+/// While Falcon multisig is not built no transaction has a multisig input; this build has it.
 #[test]
-fn multisig_input_form_waits_for_the_switch() {
+fn multisig_input_form_follows_the_switch() {
     let policy = raw_policy(2, 3);
     let (tx, spent) = spend_of(&blank_script_sig(2, &policy), &output_script(&policy));
     assert!(has_pq_multisig_input_if(&tx, &spent, built));
     assert!(!has_pq_multisig_input_if(&tx, &spent, not_built));
-    assert!(!PqFeature::Multisig.is_built());
-    assert!(!has_pq_multisig_input(&tx, &spent));
+    assert!(PqFeature::Multisig.is_built());
+    assert!(has_pq_multisig_input(&tx, &spent));
 }
 
 // ---- pq_multisig_spends.json ----------------------------------------------------------------
@@ -1134,9 +1134,8 @@ const DECIDED_WITHOUT_THE_OPCODE: [&str; 8] = [
     "0xc3 twice, post-quantum rules off",
 ];
 
-/// The harness of [`spend_rows_interpreter_replay`] on the rows that today's interpreter
-/// decides: they have ycash6's results. While Falcon multisig is not built, every other row is a
-/// bad opcode here: no verdict of a multisig spend has changed.
+/// The harness of [`spend_rows_interpreter_replay`] on the rows that an interpreter without
+/// `0xc3` decides as well: they have ycash6's results.
 #[test]
 fn spend_rows_decided_without_the_opcode() {
     let _init_guard = zakura_test::init();
@@ -1147,52 +1146,26 @@ fn spend_rows_decided_without_the_opcode() {
         if DECIDED_WITHOUT_THE_OPCODE.contains(&spend.name.as_str()) {
             assert_ycash6_result(&network, spend);
             seen += 1;
-        } else if !PqFeature::Multisig.is_built() {
-            let got = verify(&network, spend);
-            assert_eq!(result_name(&got), "BAD_OPCODE", "{}", spend.name);
         }
     }
     assert_eq!(seen, DECIDED_WITHOUT_THE_OPCODE.len());
 }
 
-/// The one-commit rule ("Switching on" in the module): while `PqFeature::Multisig` is not built
-/// no spend that executes `0xc3` verifies. Every row ycash6 accepts by the opcode is a bad
-/// opcode here. A common-fork pin whose `eval` evaluates `0xc3`, moved without the switch,
-/// fails this test at the first such row.
+/// The one-commit rule ("Switching on" in the module): the pin of the fork whose `eval`
+/// evaluates `0xc3` and `PqFeature::Multisig` moved together, so the forms and the relay rules
+/// of this module are on wherever a block can hold a multisig spend.
 #[test]
-fn no_multisig_spend_verifies_while_not_built() {
-    let _init_guard = zakura_test::init();
-    if PqFeature::Multisig.is_built() {
-        return;
-    }
-    let network = replay_network();
-    let mut accepted_by_the_opcode = 0;
-    for spend in &spends() {
-        if spend.result != "OK" || DECIDED_WITHOUT_THE_OPCODE.contains(&spend.name.as_str()) {
-            continue;
-        }
-        let got = verify(&network, spend);
-        assert!(
-            got.is_err(),
-            "{}: OP_CHECKPQMULTISIG verifies while PqFeature::Multisig is not built. The \
-             common-fork pin and the switch move in one commit",
-            spend.name
-        );
-        assert_eq!(result_name(&got), "BAD_OPCODE", "{}", spend.name);
-        accepted_by_the_opcode += 1;
-    }
+fn multisig_is_built_with_the_opcode() {
+    assert!(PqFeature::Multisig.is_built());
     assert_eq!(
-        accepted_by_the_opcode, 16,
-        "19 accepted rows, 3 without the opcode"
+        zcash_script::pq_multisig::SIGOP_COST,
+        PQ_MULTISIG_SIGOP_COST,
+        "the fork's count of 0xc3 is this module's"
     );
 }
 
 /// Every spend row through the script verifier: ycash6's result, by name and by text.
 #[test]
-#[ignore = "needs OP_CHECKPQMULTISIG in the forked interpreter: zakura-common-ycash \
-            crates/zcash_script/src/pq_multisig.rs `eval` is a stub at the pinned 8da60c95 \
-            (beta7 MS-4, then the pin of IN-10). Remove this in the one commit that moves the \
-            pin and sets PqFeature::Multisig: \"Switching on\" in pq_multisig_standard.rs"]
 fn spend_rows_interpreter_replay() {
     let _init_guard = zakura_test::init();
     let network = replay_network();

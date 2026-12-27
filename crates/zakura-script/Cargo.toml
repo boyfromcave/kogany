@@ -31,12 +31,18 @@ kogany-pq = { path = "../kogany-pq" }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 hex = { workspace = true }
 ripemd = { workspace = true }
 secp256k1 = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 zakura-test = { path = "../zakura-test", version = "4.0.0" }
+
+[[bench]]
+name = "pq_forms"
+harness = false
+required-features = ["ycash"]
 
 [lints]
 workspace = true

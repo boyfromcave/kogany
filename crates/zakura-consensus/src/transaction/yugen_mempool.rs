@@ -938,10 +938,13 @@ mod tests {
             ));
         }
 
-        // A Bonsai payee, with Bonsai built: refused until the first-use height (ycashd
-        // `IsPQCoinbaseSchemeUnusable`), also where the scheme is active. Not built: an
+        // A Bonsai payee, with Bonsai built (as this node is): refused until the first-use
+        // height (ycashd `IsPQCoinbaseSchemeUnusable`), also where the scheme is active. From
+        // there the policy passes it and the bundle verifier refuses it (`payout_template_ok`
+        // takes schemes 1 and 2 only: `bad-yugen-bundle-proof`, as ycash6). Not built: an
         // ordinary script, which the grace period takes.
         let all: fn(PqFeature) -> bool = |_| true;
+        let no_bonsai: fn(PqFeature) -> bool = |f| f != PqFeature::Bonsai;
         let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
             vault: Some(16),
             yugen: Some(32),
@@ -963,7 +966,16 @@ mod tests {
                 (next < 48).then_some("yugen-bundle-payee-scheme-inactive"),
                 "{next}"
             );
-            assert_eq!(payee_policy_refusal(&bonsai, &network, Height(next)), None);
+            assert_eq!(
+                payee_policy_refusal(&bonsai, &network, Height(next)),
+                (next < 48).then_some("yugen-bundle-payee-scheme-inactive"),
+                "{next}"
+            );
+            assert_eq!(
+                payee_policy_refusal_if(&bonsai, &network, Height(next), no_bonsai),
+                None,
+                "{next}"
+            );
         }
     }
 

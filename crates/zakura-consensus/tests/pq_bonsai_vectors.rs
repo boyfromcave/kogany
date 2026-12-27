@@ -2,9 +2,9 @@
 //! `testdata/yellowback/pq_bonsai_vectors.json` has ycash6's result and `ScriptErrorString`
 //! text, and scheme 3 follows its flag and the network's Bonsai height.
 //!
-//! Bonsai is not switched on (`PqFeature::Bonsai.is_built()` is false), so the consensus flags
-//! never hold `PqBonsai`. The replays add that one flag to the flags of a height where the
-//! network's parameters admit Bonsai.
+//! Bonsai is switched on (`PqFeature::Bonsai.is_built()`, beta7 BZ-3): the consensus flags hold
+//! `PqBonsai` from the network's Bonsai height. A row whose flags no height gives (`PQ_BONSAI`
+//! without `PQ`) adds that one flag to the flags of a height.
 #![cfg(feature = "ycash")]
 
 use std::{path::PathBuf, sync::Arc};
@@ -114,37 +114,40 @@ fn named_flags(row: &Value) -> Flags {
         .fold(Flags::empty(), |all, flag| all | flag)
 }
 
-/// The flags of the vectors that no consensus height of this build sets: the two relay flags,
-/// and `PqBonsai` while Bonsai is not built.
-const ADDED_FLAGS: Flags = Flags::StrictEnc
-    .union(Flags::MinimalData)
-    .union(Flags::PqBonsai);
+/// The relay flags of the vectors, which no consensus height sets.
+const RELAY_FLAGS: Flags = Flags::StrictEnc.union(Flags::MinimalData);
 
 /// A context whose flags are exactly `flags`: the consensus flags of a network and a height,
-/// which must give every other flag of the row, with `flags`' part of [`ADDED_FLAGS`] on top.
+/// with `flags`' relay flags on top, and `PqBonsai` on top where no height gives it with the
+/// rest.
 fn context_with(flags: Flags) -> ScriptContext {
-    let consensus = flags - ADDED_FLAGS;
-    let pq = Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY | Flags::Pq | Flags::PqFalcon;
-    let (network, height) = if consensus == Flags::P2SH | Flags::CHECKLOCKTIMEVERIFY {
-        (regtest(Some(BONSAI_HEIGHT), None), PQREADY_HEIGHT - 1)
-    } else if consensus == pq {
-        (regtest(Some(BONSAI_HEIGHT), None), BONSAI_HEIGHT)
-    } else if consensus == pq | Flags::CHECKSEQUENCEVERIFY | Flags::Vault {
+    let consensus = flags - RELAY_FLAGS;
+    let candidates = [
+        (regtest(Some(BONSAI_HEIGHT), None), PQREADY_HEIGHT - 1),
+        (regtest(Some(BONSAI_HEIGHT), None), PQREADY_HEIGHT),
+        (regtest(Some(BONSAI_HEIGHT), None), BONSAI_HEIGHT),
+        (regtest(None, Some(VAULT_HEIGHT)), VAULT_HEIGHT),
         (
             regtest(Some(BONSAI_HEIGHT), Some(VAULT_HEIGHT)),
             VAULT_HEIGHT,
-        )
-    } else {
-        panic!("no height gives the flags {consensus:?}");
+        ),
+    ];
+    let find = |want: Flags| {
+        candidates
+            .iter()
+            .find(|(network, height)| script_flags(network, Height(*height)) == want)
+            .cloned()
     };
-    assert_eq!(script_flags(&network, Height(height)), consensus);
-    // A row asks for Bonsai only where the network's parameters admit it.
-    assert!(
-        !flags.contains(Flags::PqBonsai)
-            || network.is_pq_feature_active_if(PqFeature::Bonsai, Height(height), |_| true)
-    );
+    let (network, height, added) = match find(consensus) {
+        Some((network, height)) => (network, height, flags & RELAY_FLAGS),
+        None => {
+            let (network, height) = find(consensus - Flags::PqBonsai)
+                .unwrap_or_else(|| panic!("no height gives the flags {consensus:?}"));
+            (network, height, flags & (RELAY_FLAGS | Flags::PqBonsai))
+        }
+    };
     let mut context = ScriptContext::new(network, Height(height), None);
-    context.policy_flags = flags & ADDED_FLAGS;
+    context.policy_flags = added;
     assert_eq!(context.flags(), flags);
     context
 }
@@ -361,12 +364,12 @@ fn without_the_flag_every_executed_scheme_3_check_is_the_scheme_error() {
     );
 }
 
-/// This build has no Bonsai: with a Bonsai height in the network's parameters the consensus
-/// flags never hold `PqBonsai`, a good spend is the scheme error at every height, and a scheme-3
-/// script is an ordinary coinbase output.
+/// This build has Bonsai: with a Bonsai height in the network's parameters the consensus flags
+/// hold `PqBonsai` from it, a good spend is refused below it and valid from it, and a scheme-3
+/// script is a post-quantum coinbase output from it.
 #[test]
-fn this_build_refuses_scheme_3_at_every_height() {
-    assert!(!PqFeature::Bonsai.is_built());
+fn this_build_admits_scheme_3_from_the_bonsai_height() {
+    assert!(PqFeature::Bonsai.is_built());
     let doc = load_pinned("pq_bonsai_vectors.json");
     let row = spend(&doc, "all-regular");
     let lock_script = transparent::Script::new(&hx(&row["spent"][0], "script"));
@@ -382,27 +385,27 @@ fn this_build_refuses_scheme_3_at_every_height() {
         u32::MAX,
     ] {
         let at = Height(height);
-        assert!(!script_flags(&network, at).contains(Flags::PqBonsai));
-        assert!(!network.is_pq_feature_active(PqFeature::Bonsai, at));
+        let active = height >= BONSAI_HEIGHT;
+        assert_eq!(script_flags(&network, at).contains(Flags::PqBonsai), active);
+        assert_eq!(network.is_pq_feature_active(PqFeature::Bonsai, at), active);
         let context = ScriptContext::new(network.clone(), at, None);
         let (cached, n_in) = prepared(row, &network);
-        let error = cached
-            .is_valid_in(n_in, &context)
-            .expect_err("scheme 3 is refused");
+        let result = match cached.is_valid_in(n_in, &context) {
+            Ok(()) => "",
+            Err(error) => script_error_string(&error),
+        };
         assert_eq!(
-            script_error_string(&error),
+            result,
             if height < PQREADY_HEIGHT {
                 BAD_OPCODE
+            } else if active {
+                ""
             } else {
                 PQ_SCHEME
             },
             "{height}"
         );
-        // The relay flags change nothing.
-        assert!(cached
-            .is_valid_in(n_in, &context.clone().with_standard_policy())
-            .is_err());
-        assert!(!lock_script.is_pq_coinbase_eligible(&network, at));
+        assert_eq!(lock_script.is_pq_coinbase_eligible(&network, at), active);
         assert!(!network.is_pq_coinbase_scheme_inactive(at, &lock_script));
     }
 }

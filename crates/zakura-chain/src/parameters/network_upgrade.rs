@@ -865,10 +865,21 @@ impl PqFeature {
     /// `transaction/check/pq_multisig_standard.rs`.
     pub fn is_built(self) -> bool {
         match self {
-            Self::Shared => false,
-            Self::Multisig => false,
-            Self::Bonsai => false,
+            Self::Shared => true,
+            Self::Multisig => true,
+            // ycash6 `pq::BonsaiBuilt()` (src/crypto/pq/bonsai.cpp, beta7 BZ-3).
+            Self::Bonsai => true,
         }
+    }
+
+    /// Whether this build also has what is not consensus for Falcon multisig (ycash6
+    /// `PQMultisigFormsBuilt`, `src/script/pqmultisig.h`): the kind `pqmultisig` in the relay
+    /// solver, its dust, input shape and policy sigops. While false such an output is an unknown
+    /// script to relay, and `0xc3` costs no policy sigops, as on ycash6 without
+    /// `-pqmultisigforms`. Only with [`PqFeature::Multisig`] built.
+    pub fn multisig_forms_built() -> bool {
+        // ycash6 `fPQMultisigForms` (src/script/pqmultisig.cpp, beta7 MS-3).
+        true
     }
 }
 

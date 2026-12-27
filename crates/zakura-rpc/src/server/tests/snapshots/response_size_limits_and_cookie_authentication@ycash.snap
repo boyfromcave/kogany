@@ -17,7 +17,7 @@ content-length: 66
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"rpc.discover","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 115
@@ -28,7 +28,7 @@ content-length: 115
 POST content-type=Some("application/json")
 {"method":"rpc.discover","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 113
@@ -50,7 +50,7 @@ content-length: 135
 POST content-type=Some("application/json")
 <631 bytes>
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 131
