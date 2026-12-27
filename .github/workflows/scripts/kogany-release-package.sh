@@ -73,6 +73,9 @@ No testnet peer is built in: name one in initial_testnet_peers. The seeds:
   slow   slownet-seed.ycash.team:18933
   legacy legacy-seed.ycash.team:19033
 
+Wallet: koganyd has none. Its wallet is yewd, in yewd_${tag}_${platform}.tar.gz of this
+release: yewd runs in front of koganyd and answers ycashd's wallet RPCs (its README.txt).
+
 macOS: the binaries are not notarized. Before the first run of a browser download, clear the
 quarantine flag: xattr -dr com.apple.quarantine <this directory>
 
@@ -119,7 +122,7 @@ State lives in ~/.cache/kogany on Linux and ~/Library/Caches/kogany on macOS. Th
                      <network> is the lowercase network name, e.g. ~/.cache/kogany/testnet/.cookie
 
 RPCs: the stock Ycash RPCs, the vault primitive's set_* and vault_* RPCs and the Yellowback
-yed_* RPCs, at rpcversion 11 (doc/ in the source tree has the contracts).
+yed_* RPCs, at rpcversion 15 (doc/ in the source tree has the contracts).
 
 Licence: MIT or Apache-2.0, at your option (LICENSE-MIT, LICENSE-APACHE).
 TXT
