@@ -692,7 +692,7 @@ fn step2_judges_eligibility_at_the_blocks_height() {
         assert_eq!(check(height, none), not_pq(0), "{height}");
         assert_eq!(
             pq_coinbase_outputs(&coinbase(height, &outputs, false), &network, Height(height)),
-            not_pq(0)
+            Ok(())
         );
     }
 }

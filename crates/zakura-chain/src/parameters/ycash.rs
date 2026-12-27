@@ -134,8 +134,9 @@ pub mod testnet {
     /// only (`Parameters::default()`), like the step heights.
     pub const SAPLING_NO_DEPOSIT_FAST: Height = Height(536_224);
     /// The Bonsai height on the `fast` testnet profile (ycash6 `CTestNetFastParams`
-    /// `pqBonsaiHeight`): none until Bonsai is built.
-    pub const PQ_BONSAI_FAST: Option<Height> = None;
+    /// `pqBonsaiHeight`, beta7 BZ-3): the Vault height of the profile. Mainnet and the slow
+    /// testnet have none.
+    pub const PQ_BONSAI_FAST: Option<Height> = Some(Height(510_400));
     /// The first-use height of the post-quantum features on the `fast` testnet profile (ycash6
     /// `CTestNetFastParams` `nPQFeaturesUseHeight`; policy). Set at the release cut, above
     /// [`SAPLING_NO_DEPOSIT_FAST`]; the release guard (`qa/kogany_vault_params.py`, R12) refuses

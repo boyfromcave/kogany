@@ -1580,7 +1580,7 @@ fn a_pq_payout_of_an_inactive_scheme_is_refused() {
 
 /// With Bonsai built, a Bonsai payout and a record run that pays a Bonsai script are refused
 /// until the first-use height (ycashd `IsPQCoinbaseSchemeUnusable`, `ycash6 src/rpc/mining.cpp`
-/// and `src/yugen/state.cpp`), also where the scheme is active. Not built: an ordinary script.
+/// and `src/yugen/state.cpp`), also where the scheme is active, as in this build.
 #[test]
 fn a_bonsai_payout_and_run_wait_for_the_first_use_height() {
     use super::super::ycash::{pq_run_conflict, pq_run_conflict_if};
@@ -1632,8 +1632,15 @@ fn a_bonsai_payout_and_run_wait_for_the_first_use_height() {
             (20..36).contains(&height),
             "{height}"
         );
-        assert!(payout.check_payable_at(&network, at).is_ok());
-        assert_eq!(pq_run_conflict(&network, at, &run), None);
+        // This build has Bonsai: the same answers.
+        assert_eq!(
+            payout.check_payable_at(&network, at).is_ok(),
+            payout.check_payable_at_if(&network, at, all).is_ok()
+        );
+        assert_eq!(
+            pq_run_conflict(&network, at, &run).is_some(),
+            (20..36).contains(&height)
+        );
     }
 }
 

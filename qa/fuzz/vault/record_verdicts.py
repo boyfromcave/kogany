@@ -34,7 +34,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 KOGANY = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 WS = os.path.normpath(os.path.join(KOGANY, "..", ".."))
-COMMIT = "65cb4ae0ff19094d9185b00c264c7dc8c1610f63"
+COMMIT = "4ce2031f42e5634973e729369f8d2261503cafac"
 HOST = "aarch64-apple-darwin25.0.0"
 SDK = "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 

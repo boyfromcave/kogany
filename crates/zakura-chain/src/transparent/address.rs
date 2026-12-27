@@ -827,21 +827,17 @@ mod tests {
     }
 
     /// Ycash (Bonsai, scheme 0x03): the address rows of `testdata/yellowback/
-    /// pq_bonsai_vectors.json` (ycash6's bytes, checked against `PIN`), as far as a codec
-    /// without a Bonsai version reads them.
+    /// pq_bonsai_vectors.json` (ycash6's bytes, checked against `PIN`), with Bonsai built.
     ///
-    /// - `invalid_addresses[]` (24): each is no address, under the codec's tables of every
-    ///   network and coin and as a transparent address.
+    /// - `invalid_addresses[]` (24): each is no address under the codec's tables of every
+    ///   network and coin; the network-free parser refuses every row but those only a network
+    ///   or its Bonsai height can refuse (`network-*`, `no-bonsai-height`).
     /// - `keys[].addresses` (18): each is Base58Check of `version ‖ keys[].keyhash`, 53
-    ///   characters, with one version per network that is none of the registered ones; and
-    ///   today each is no address, the answer of the rows `no-bonsai-height`.
-    ///
-    /// Owed when Bonsai is switched on, with the versions in the codec (`kogany-yellowback`
-    /// `codecs::address`): that the 18 decode to scheme 3 and their key hash on a chain with a
-    /// Bonsai height, and print back.
+    ///   characters, with one version per network that is none of the registered ones; each
+    ///   parses to scheme 3, its network and key hash, and prints back.
     #[cfg(feature = "ycash")]
     #[test]
-    fn bonsai_address_vectors_are_no_addresses_yet() {
+    fn bonsai_address_vectors_decode() {
         use kogany_yellowback::{
             codecs::{address::decode_pq, base58::decode_base58_check},
             params::params_for_network,
@@ -876,7 +872,7 @@ mod tests {
                 decode_pq(text, plain_pq_address_versions(*kind)).is_none()
                     && decode_pq(text, yed.pq_address_versions.as_ref().expect("versions"))
                         .is_none()
-            }) && text.parse::<Address>().is_err()
+            })
         };
 
         let invalid = v["invalid_addresses"].as_array().unwrap();
@@ -887,6 +883,12 @@ mod tests {
             let reason = row["reason"].as_str().unwrap();
             assert!(NETWORKS.iter().any(|(id, _)| row["network"] == *id));
             assert!(refused(text), "{reason} {text}");
+            let network_only = reason.starts_with("network-") || reason == "no-bonsai-height";
+            assert_eq!(
+                text.parse::<Address>().is_err(),
+                !network_only,
+                "{reason} {text}"
+            );
             *reasons.entry(reason).or_insert(0) += 1;
         }
         assert_eq!(
@@ -926,17 +928,17 @@ mod tests {
                     .iter()
                     .all(|(_, registered)| *registered != version));
                 assert!(refused(text), "{text}");
+                let want = Address::PayToPqKeyHash {
+                    network_kind: *kind,
+                    scheme: 3,
+                    key_hash: <[u8; 32]>::try_from(&key_hash[..]).expect("32 bytes"),
+                };
+                assert_eq!(text.parse::<Address>().ok(), Some(want), "{text}");
+                assert_eq!(want.to_string(), text);
                 addresses += 1;
             }
         }
         assert_eq!(addresses, 18);
-        // A scheme 3 key has no address to print either.
-        let unprintable = Address::PayToPqKeyHash {
-            network_kind: NetworkKind::Mainnet,
-            scheme: 3,
-            key_hash: [0x42; 32],
-        };
-        assert_eq!(unprintable.to_string(), "");
     }
 
     #[test]
