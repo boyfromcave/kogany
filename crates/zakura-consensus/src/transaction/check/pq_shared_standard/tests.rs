@@ -11,22 +11,35 @@
 //! `pq_combined_vectors.json` (TR-5b) the same way, with its two transaction rows: a duplicate
 //! input (`spend_conflicts`, ycashd `bad-txns-inputs-duplicate`) and more out than in (the
 //! remaining value, ycashd `bad-txns-in-belowout`). Its script columns are in `zakura-script`
-//! (`pq_combined_tests.rs`).
+//! (`pq_combined_tests.rs`). The rows that have them also give `isStandardTx` (ycash6
+//! `IsStandardTx`) and `saplingNoDeposit` (the no-deposit rule from its height on), checked here,
+//! where those rules live.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 use zakura_chain::{
-    amount::Amount, block::Height, parameters::PqFeature, serialization::ZcashDeserializeInto,
-    transaction::Transaction, transparent,
+    amount::Amount,
+    block::Height,
+    parameters::{
+        testnet::{self, ConfiguredActivationHeights},
+        Network, PqFeature,
+    },
+    serialization::ZcashDeserializeInto,
+    transaction::Transaction,
+    transparent,
 };
 
 use super::has_pq_shared_group;
-use crate::transaction::check::{
-    spend_conflicts,
-    ycash_standard::{
-        are_inputs_standard, mempool_sig_op_count, pq_sig_op_count, MAX_STANDARD_TX_SIGOPS,
+use crate::{
+    error::TransactionError,
+    transaction::check::{
+        sapling_no_deposit_at, spend_conflicts,
+        ycash_standard::{
+            are_inputs_standard, is_standard_tx, mempool_sig_op_count, pq_sig_op_count,
+            RelayPolicy, MAX_STANDARD_TX_SIGOPS,
+        },
     },
 };
 
@@ -217,4 +230,89 @@ fn combined_policy_and_transaction_rows() {
     assert_eq!(replayed, 124);
     assert_eq!(refused, 2);
     assert_eq!(policy, 6);
+}
+
+/// The height of the combined rows: PQREADY, Falcon and Vault from here, and the next block's.
+const HEIGHT: u32 = 10;
+
+/// A configured testnet with PQREADY, Falcon and Vault at [`HEIGHT`].
+fn combined_testnet() -> Network {
+    testnet::Parameters::build()
+        .with_activation_heights(ConfiguredActivationHeights {
+            before_overwinter: Some(1),
+            overwinter: Some(1),
+            sapling: Some(1),
+            blossom: Some(1),
+            heartwood: Some(1),
+            canopy: Some(1),
+            pqready: Some(HEIGHT),
+            vault: Some(HEIGHT),
+            ..Default::default()
+        })
+        .expect("a valid schedule")
+        .clear_funding_streams()
+        .to_network()
+        .expect("a valid configured testnet")
+}
+
+/// The combined rows' `isStandardTx` (ycash6 `IsStandardTx`'s reason) and `saplingNoDeposit`
+/// (the no-deposit rule's reject text from its height on, empty for a pass), on every row that
+/// has them; below the height a valid row passes the rule, and `IsStandardTx` has no objection
+/// to a valid row without `isStandardTx`.
+#[test]
+fn combined_policy_fields_are_ycash6s() {
+    let _init_guard = zakura_test::init();
+    let doc = pinned("pq_combined_vectors.json", "ycash-pq-combined-vectors-1");
+    let cases = doc["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 124);
+    let network = combined_testnet();
+    let height = Height(HEIGHT);
+    let (mut standard_tx, mut no_deposit, mut standard_valid) = (0, 0, 0);
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let valid = case["valid"].as_bool().expect("valid");
+        let tx: Transaction = match hx(case, "tx").zcash_deserialize_into() {
+            Ok(tx) => tx,
+            Err(error) => panic!("{name}: {error}"),
+        };
+        let standard = is_standard_tx(&tx, &network, height, &RelayPolicy::default())
+            .err()
+            .map(|reason| reason.as_str());
+        if let Some(want) = case.get("isStandardTx") {
+            assert_eq!(
+                standard,
+                Some(want.as_str().expect("isStandardTx: a reason")),
+                "{name}: isStandardTx"
+            );
+            standard_tx += 1;
+        } else if valid {
+            assert_eq!(
+                standard, None,
+                "{name}: IsStandardTx objects to a valid row"
+            );
+            standard_valid += 1;
+        }
+        if let Some(want) = case.get("saplingNoDeposit") {
+            let text = |verdict: Result<(), TransactionError>| match verdict {
+                Ok(()) => "",
+                Err(TransactionError::SaplingNoDeposit) => "bad-txns-sapling-no-deposit",
+                Err(error) => panic!("{name}: {error}"),
+            };
+            assert_eq!(
+                text(sapling_no_deposit_at(&tx, height, Some(height))),
+                want.as_str().expect("saplingNoDeposit: a reason"),
+                "{name}: saplingNoDeposit"
+            );
+            if valid {
+                assert_eq!(
+                    text(sapling_no_deposit_at(&tx, Height(HEIGHT - 1), Some(height))),
+                    "",
+                    "{name}: below the no-deposit height"
+                );
+            }
+            no_deposit += 1;
+        }
+    }
+    assert_eq!((standard_tx, no_deposit), (1, 8));
+    assert!(standard_valid > 0);
 }
