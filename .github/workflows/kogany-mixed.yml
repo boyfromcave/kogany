@@ -76,11 +76,10 @@ concurrency:
 
 env:
   YCASH6_REPO: boyfromcave/ycash6
-  # The pin: ycash6 upgrade/pqready at the merge of #230 (0517468916: fast-testnet PQREADY heights, the
-  # PQ coinbase rule, and Sapling no-deposit under its old names), unless a dispatch or caller names another
-  # commit. Move it past the rename when switching SAPLING_NO_DEPOSIT_MIXED (below) on. Bump by PR, never a
-  # branch tip. (Moved from d50e3b843 2026-12-14: its node-bin expired.)
-  YCASH6_REV: ${{ inputs.ycash6_rev || '0517468916a80ba0adea035ce3eab4276f487bba' }}
+  # The pin: ycash6 upgrade/pqready at the merge of #284 (cb10a3536a: the beta7 batch, the same commit
+  # kogany-audit.yml pins), unless a dispatch or caller names another commit. Bump by PR, never a
+  # branch tip. (Moved from 0517468916, the #230 merge, 2026-12-26.)
+  YCASH6_REV: ${{ inputs.ycash6_rev || 'cb10a3536a53490a57e3fb34e96ae0a60a31d5ee' }}
   # pq_coinbase_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with the PQ
   # coinbase rule and its review fixes; see the step.
   PQ_COINBASE_MIXED: '0'
