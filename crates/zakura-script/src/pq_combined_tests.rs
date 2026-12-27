@@ -4,7 +4,9 @@
 
 //! Shared signatures, Falcon multisig and Bonsai together: the script verdicts of
 //! `testdata/yellowback/pq_combined_vectors.json` with ycash6's error texts, with the Bonsai flag
-//! and, where a row has `noBonsai`, without it (ycash6 `src/test/pq_combined_tests.cpp`).
+//! and, where a row has `noBonsai`, without it (ycash6 `src/test/pq_combined_tests.cpp`); then one
+//! changed byte in each valid case. The policy columns and the two transaction rows are replayed in
+//! `zakura-consensus` (`pq_shared_standard/tests.rs`).
 //!
 //! Shared signatures are built here through [`PQ_FEATURE_BUILT`]; the Bonsai flag is added as the
 //! network's Bonsai height would add it, since [`PqFeature::is_built`] still says no.
@@ -14,6 +16,11 @@ use std::{path::PathBuf, sync::Arc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use kogany_vault::{
+    act::SetCreateBody,
+    state::{MemberRecord, MemberStatus, SetRecord, SetState},
+    Hash32, PubKeyBytes,
+};
 use zakura_chain::{
     amount::Amount,
     block::Height,
@@ -31,7 +38,7 @@ use zcash_script::{
 };
 
 use super::{pq_share_roles, tests::PQ_FEATURE_BUILT, PqShareRole};
-use crate::{script_error_string, CachedFfiTransaction, ScriptContext};
+use crate::{script_error_string, CachedFfiTransaction, ScriptContext, VaultStateSnapshot};
 
 const HEIGHT: u32 = 10;
 const SCHEME: &str = "OP_CHECKPQSIG scheme unknown or not active";
@@ -134,6 +141,54 @@ fn regtest_without_falcon() -> Network {
     }))
 }
 
+/// Rows whose loose pushes the models leave out of the flipped-byte check (`test_pq_combined.py` LOOSE).
+const LOOSE: [&str; 3] = [
+    "0xc2 runs in the scriptSig and 0xc3 in the output",
+    "a multisig input with an extra push below, beside a group",
+    "4001 signature operations and a multisig input with an extra push",
+];
+
+/// The row's signer sets, current and live at `HEIGHT`; `None` for a row without them, so every
+/// set opcode fails closed (in an empty state every set is unknown, so released).
+#[allow(clippy::unwrap_in_result)]
+fn sets(case: &Value) -> Option<SetState> {
+    let sets = case.get("sets")?.as_array().expect("sets");
+    let mut state = SetState::new();
+    for set in sets {
+        let id: [u8; 32] = hex_field(set, "setId").try_into().expect("32 bytes");
+        let threshold = |key: &str| u8::try_from(set[key].as_u64().expect(key)).expect(key);
+        let members = set["members"].as_array().expect("members");
+        let params = SetCreateBody {
+            seats: u8::try_from(members.len()).expect("seats"),
+            unlock_threshold: threshold("unlockThreshold"),
+            cancel_threshold: threshold("cancelThreshold"),
+            slash_threshold: 1,
+            flags: 0,
+            rate_limit_bps: 0,
+            rate_window: 1,
+            liveness_window: 1000,
+            bond_min: 1,
+            bond_lock_min: 0,
+            maturity: 0,
+            admit_key: PubKeyBytes([2; 33]),
+        };
+        state.sets.insert(Hash32(id), SetRecord::new(params, 0));
+        for member in members {
+            let key: [u8; 33] = hex::decode(member.as_str().expect("a key"))
+                .expect("hex")
+                .try_into()
+                .expect("33 bytes");
+            let record = MemberRecord {
+                last_act: i64::from(HEIGHT),
+                status: MemberStatus::Active,
+                ..Default::default()
+            };
+            state.members.insert((Hash32(id), PubKeyBytes(key)), record);
+        }
+    }
+    Some(state)
+}
+
 /// One row of the file, ready to judge.
 struct Row<'a> {
     name: &'a str,
@@ -141,16 +196,11 @@ struct Row<'a> {
     cached: CachedFfiTransaction,
     transaction: Transaction,
     spent: Vec<transparent::Output>,
+    sets: Option<SetState>,
 }
 
 impl<'a> Row<'a> {
     fn new(case: &'a Value) -> Self {
-        let upgrade = match case["branchId"].as_str().expect("a branch id") {
-            "50515231" => NetworkUpgrade::PqReady,
-            "6d5b7a31" => NetworkUpgrade::Vault,
-            "59474e30" => NetworkUpgrade::Yugen,
-            other => panic!("branch id {other}"),
-        };
         let transaction: Transaction = hex_field(case, "tx")
             .zcash_deserialize_into()
             .expect("the transaction parses");
@@ -163,20 +213,38 @@ impl<'a> Row<'a> {
                 lock_script: transparent::Script::new(&hex_field(coin, "script")),
             })
             .collect();
+        Self::with(case, transaction, spent).expect("a v4 transaction")
+    }
+
+    /// The row's flags and sets over another transaction or other coins; `None` if the
+    /// transaction cannot be prepared.
+    #[allow(clippy::unwrap_in_result)]
+    fn with(
+        case: &'a Value,
+        transaction: Transaction,
+        spent: Vec<transparent::Output>,
+    ) -> Option<Self> {
+        let upgrade = match case["branchId"].as_str().expect("a branch id") {
+            "50515231" => NetworkUpgrade::PqReady,
+            "6d5b7a31" => NetworkUpgrade::Vault,
+            "59474e30" => NetworkUpgrade::Yugen,
+            other => panic!("branch id {other}"),
+        };
         let cached = CachedFfiTransaction::new_on(
             &testnet(true),
             Arc::new(transaction.clone()),
             Arc::new(spent.clone()),
             upgrade,
         )
-        .expect("a v4 transaction");
-        Self {
+        .ok()?;
+        Some(Self {
             name: case["name"].as_str().expect("a name"),
             flags: strings(case, "flags"),
             cached,
             transaction,
             spent,
-        }
+            sets: sets(case),
+        })
     }
 
     fn has(&self, flag: &str) -> bool {
@@ -191,7 +259,8 @@ impl<'a> Row<'a> {
             (true, true, vault) => (testnet(vault), HEIGHT),
             other => panic!("{}: flags {other:?}", self.name),
         };
-        let mut context = ScriptContext::new(network, Height(height), None);
+        let state = self.sets.clone().map(|s| Arc::new(s) as VaultStateSnapshot);
+        let mut context = ScriptContext::new(network, Height(height), state);
         if self.has("STRICTENC") {
             context.policy_flags |= Flags::StrictEnc;
         }
@@ -227,6 +296,9 @@ impl<'a> Row<'a> {
     /// ycashd's `ScriptErrorString` of every input, empty for success.
     fn verdicts(&self, bonsai: bool) -> Vec<&'static str> {
         let context = self.context(bonsai);
+        if self.spent.len() != self.cached.inputs().len() {
+            return vec!["coins"];
+        }
         (0..self.cached.inputs().len())
             .map(|index| {
                 self.cached
@@ -280,10 +352,9 @@ impl<'a> Row<'a> {
     }
 }
 
-/// Every row whose verdict is the scripts': the inputs, the roles, for a script refusal valid,
-/// the `isStandardTx` and `saplingNoDeposit` of the rows that have them, and no scriptSig objection
-/// to a valid row without `isStandardTx`. Rows with a set-signed vault need the chain's signer sets and are left to the vault
-/// tests.
+/// Every row: the inputs, the roles and, unless a transaction rule refuses the row, valid; the
+/// `isStandardTx` and `saplingNoDeposit` of the rows that have them, and no scriptSig objection to
+/// a valid row without `isStandardTx`. A set-signed vault is judged over the row's `sets`.
 #[test]
 fn script_verdicts() {
     let _built = shared_built();
@@ -293,9 +364,6 @@ fn script_verdicts() {
     let (mut judged, mut without_bonsai, mut standard_tx, mut no_deposit) = (0, 0, 0, 0);
     let mut wrong = Vec::new();
     for case in cases {
-        if case.get("sets").is_some() {
-            continue;
-        }
         let row = Row::new(case);
         let got = row.verdicts(true);
         if got != strings(case, "inputs") {
@@ -344,7 +412,7 @@ fn script_verdicts() {
     );
     assert_eq!(
         (judged, without_bonsai, standard_tx, no_deposit),
-        (120, 56, 1, 8)
+        (124, 56, 1, 8)
     );
 }
 
@@ -396,4 +464,106 @@ fn mixed_falcon_and_bonsai() {
     ] {
         assert_eq!(Row::new(row(&vectors, name)).verdicts(true), want, "{name}");
     }
+}
+
+/// A compactSize at `at`: its value and the offset after it.
+fn compact_size(raw: &[u8], at: usize) -> (usize, usize) {
+    let read = |n: usize| {
+        let mut bytes = [0u8; 8];
+        bytes[..n].copy_from_slice(&raw[at + 1..at + 1 + n]);
+        usize::try_from(u64::from_le_bytes(bytes)).expect("a size")
+    };
+    match raw[at] {
+        0xfd => (read(2), at + 3),
+        0xfe => (read(4), at + 5),
+        0xff => (read(8), at + 9),
+        n => (usize::from(n), at + 1),
+    }
+}
+
+/// Where the scriptSigs of an overwintered transaction lie (offset and length), and where the
+/// first output's value begins: header and version group, then the inputs and the outputs.
+fn layout(raw: &[u8]) -> (Vec<(usize, usize)>, Option<usize>) {
+    let (inputs, mut at) = compact_size(raw, 8);
+    let mut scripts = Vec::with_capacity(inputs);
+    for _ in 0..inputs {
+        let (len, start) = compact_size(raw, at + 36);
+        scripts.push((start, len));
+        at = start + len + 4;
+    }
+    let (outputs, at) = compact_size(raw, at);
+    (scripts, (outputs > 0).then_some(at))
+}
+
+/// One changed bit in a valid case: the first, middle and last byte of every scriptSig, the first
+/// output's value, and each spent coin's value and middle script byte. None is accepted (a byte
+/// that leaves no transaction counts as refused).
+#[test]
+fn flipped_byte() {
+    let _built = shared_built();
+    let vectors = vectors();
+    let (mut cases, mut tried) = (0, 0);
+    let mut accepted = Vec::new();
+    for case in vectors["cases"].as_array().expect("cases") {
+        let name = case["name"].as_str().expect("a name");
+        if !case["valid"].as_bool().expect("valid") || LOOSE.contains(&name) {
+            continue;
+        }
+        let row = Row::new(case);
+        assert!(row.verdicts(true).iter().all(|e| e.is_empty()), "{name}");
+        let raw = hex_field(case, "tx");
+        let mut refused = |bytes: &[u8], spent: Vec<transparent::Output>, what: String| {
+            tried += 1;
+            let Ok(transaction) = bytes.zcash_deserialize_into::<Transaction>() else {
+                return;
+            };
+            let Some(bent) = Row::with(case, transaction, spent) else {
+                return;
+            };
+            if bent.verdicts(true).iter().all(|e| e.is_empty()) {
+                accepted.push(format!("{name}: {what}"));
+            }
+        };
+        let (scripts, first_value) = layout(&raw);
+        for (index, &(start, len)) in scripts.iter().enumerate() {
+            if len == 0 {
+                continue;
+            }
+            for offset in [0, len / 2, len - 1] {
+                let mut bent = raw.clone();
+                bent[start + offset] ^= 1;
+                refused(
+                    &bent,
+                    row.spent.clone(),
+                    format!("scriptSig {index} byte {offset}"),
+                );
+            }
+        }
+        if let Some(at) = first_value {
+            let mut bent = raw.clone();
+            bent[at] ^= 1;
+            refused(&bent, row.spent.clone(), "output 0 value".into());
+        }
+        for index in 0..row.spent.len() {
+            let mut spent = row.spent.clone();
+            spent[index].value =
+                Amount::try_from(u64::from(spent[index].value) ^ 1).expect("valid");
+            refused(&raw, spent, format!("coin {index} value"));
+            let mut spent = row.spent.clone();
+            let mut script = spent[index].lock_script.as_raw_bytes().to_vec();
+            let middle = script.len() / 2;
+            script[middle] ^= 1;
+            spent[index].lock_script = transparent::Script::new(&script);
+            refused(&raw, spent, format!("coin {index} script"));
+        }
+        cases += 1;
+    }
+    assert!(
+        accepted.is_empty(),
+        "{} accepted:\n{}",
+        accepted.len(),
+        accepted.join("\n")
+    );
+    assert_eq!(cases, 34);
+    assert!(tried > 500, "{tried}");
 }

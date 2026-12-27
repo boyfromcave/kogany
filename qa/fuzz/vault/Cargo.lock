@@ -720,6 +720,8 @@ dependencies = [
  "sha2",
  "zakura-chain",
  "zakura-consensus",
+ "zakura-script",
+ "zakura-zcash-script",
 ]
 
 [[package]]
