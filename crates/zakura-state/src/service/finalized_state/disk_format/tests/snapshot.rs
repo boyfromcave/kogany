@@ -132,6 +132,17 @@ fn ycash_upstream_row<'a>(cf_name: &str, row: &'a [u8]) -> &'a [u8] {
     row
 }
 
+/// Ycash: a row the `ycash` build adds to an upstream column family, left out of the snapshots:
+/// the marker of the new forms' rows in `pruning_metadata` (`ycash_form_rows`).
+fn ycash_own_row(cf_name: &str, key: &[u8]) -> bool {
+    #[cfg(feature = "ycash")]
+    if cf_name == crate::service::finalized_state::PRUNING_METADATA {
+        return key == b"ycash_pq_form_rows_complete_to";
+    }
+    let _ = (cf_name, key);
+    false
+}
+
 /// Snapshot the data in each column family, using `cargo insta` and RON serialization.
 fn snapshot_raw_rocksdb_column_family_data(db: &DiskDb, original_cf_names: &[String]) {
     let mut new_cf_names = db.list_cf().expect("empty database is valid");
@@ -158,6 +169,7 @@ fn snapshot_raw_rocksdb_column_family_data(db: &DiskDb, original_cf_names: &[Str
         // The default raw data serialization is very verbose, so we hex-encode the bytes.
         let cf_data: Vec<KV> = cf_items
             .iter()
+            .filter(|(key, _)| !ycash_own_row(cf_name, key.raw_bytes()))
             .map(|(key, value)| {
                 KV::new(
                     key.raw_bytes(),

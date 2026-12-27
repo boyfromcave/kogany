@@ -164,7 +164,8 @@ fn vectors() -> Vec<(&'static str, Vec<u8>, PoolClass, u8, bool)> {
     ));
     let mut scheme_3 = pq1.clone();
     scheme_3[33] = OP_3;
-    v.push(("pq scheme OP_3", scheme_3, TransparentEcc, 0, false));
+    // Bonsai is built: scheme 3 is a TX_PQPKH (ycash6 `ClassifyScript` with `pq::BonsaiBuilt()`).
+    v.push(("pq scheme OP_3", scheme_3, TransparentPq, 3, false));
     let mut checksig = pq1;
     checksig[34] = OP_CHECKSIG;
     v.push((
@@ -282,7 +283,9 @@ fn classifier_vectors_shared_with_ycash6() {
 
 /// Every single-byte mutation of a template is either the template of the same class again or
 /// `transparent_ecc`... or, for a tag or parameter byte, the same class with other fields: the
-/// classifier never moves a mutated script to a different template class.
+/// classifier never moves a mutated script to a different template class. The one exception is
+/// the multisig form, built here: `OP_2 OP_CHECKPQSIG` with its last opcode flipped is
+/// `OP_2 OP_CHECKPQMULTISIG`.
 #[test]
 fn classifier_keeps_mutations_in_their_class_or_ecc() {
     for (name, script, class, _, _) in vectors() {
@@ -293,8 +296,12 @@ fn classifier_keeps_mutations_in_their_class_or_ecc() {
             let mut mutated = script.clone();
             mutated[at] ^= 0x01;
             let got = classify(&mutated).class;
+            let multisig_neighbour = class == PoolClass::TransparentPq
+                && at == 34
+                && script[33] == OP_2
+                && got == PoolClass::PqMultisig;
             assert!(
-                got == class || got == PoolClass::TransparentEcc,
+                got == class || got == PoolClass::TransparentEcc || multisig_neighbour,
                 "{name}: byte {at} flipped classifies as {got:?}"
             );
         }
