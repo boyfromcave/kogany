@@ -284,7 +284,8 @@ jobs:
       # (bad-cb-pq-scheme-inactive, the changed-heights guard): YCASH6_REV above (cb10a3536a) has
       # them. A dispatch that passes an older ycash6_rev must set PQ_COINBASE_MIXED to '0'. It signs
       # five SLH-DSA spends in pure Python, hence the timeout. The script reads the shared recorder
-      # and address vectors under testdata/, which the checkout above brings for it.
+      # and address vectors under testdata/, which the checkout above brings for it; koganyd builds
+      # its Sapling coinbases with the parameters fetched above.
       - name: pq_coinbase_mixed.py (the PQ coinbase rule against ycashd)
         id: pq_coinbase
         if: ${{ !cancelled() && matrix.group == 'node' && env.PQ_COINBASE_MIXED == '1' }}
@@ -293,6 +294,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mixed-tests"
           python3 kogany/crates/kogany-rpc/qa/pq_coinbase_mixed.py --koganyd "$KOGANY_BIN" \
             --ycashd "$GITHUB_WORKSPACE/src/ycashd" --ycash6-qa "$GITHUB_WORKSPACE/qa/rpc-tests" \
+            --sapling-output-params "$RUNNER_TEMP/sapling-output.params" \
             --workdir "$RUNNER_TEMP/mixed-tests/pq-coinbase-mixed" \
             --record "$RUNNER_TEMP/mixed-tests/pq-coinbase-mixed.json"
       # Sapling no-deposit against ycashd (ycash6 doc/yugen-node.md "Sapling no-deposit"): the
