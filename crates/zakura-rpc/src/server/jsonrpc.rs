@@ -322,6 +322,18 @@ impl<'a> Notification<'a> {
             params: params.map(Cow::Owned),
         }
     }
+
+    /// Ycash: the call ycashd makes of a request without an ID, answered with a `null` ID
+    /// (`JSONRequest::parse`, `src/rpc/server.cpp`, reads a missing `id` as null).
+    #[cfg(feature = "ycash")]
+    pub(crate) fn into_null_id_call(self) -> Request<'a> {
+        Request {
+            jsonrpc: self.jsonrpc,
+            id: Id::Null,
+            method: self.method,
+            params: self.params,
+        }
+    }
 }
 
 /// The ID of a request that isn't a valid call or notification.

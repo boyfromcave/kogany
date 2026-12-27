@@ -311,10 +311,8 @@ pub(super) fn batch_to_json_rpc_2(body: &[u8]) -> Option<(BatchVersions, Cow<'_,
                     serde_json::to_string(&request.into_2()).expect("valid"),
                 )
             })
-            // Only a member that becomes a 2.0 call is rewritten; the server takes any id that
-            // is present, as ycashd does. One without an id would become a 2.0 notification,
-            // which gets no answer; it is forwarded unchanged instead, and the server answers it
-            // with an invalid request error without running it.
+            // Only a member that becomes a 2.0 call is rewritten; the server takes any id, and a
+            // missing one is written as `null`, as ycashd reads it.
             .filter(|(_, rewritten)| serde_json::from_str::<Request<'_>>(rewritten).is_ok());
         let (version, entry) = match one_point_zero {
             Some((version, rewritten)) => {
@@ -323,13 +321,8 @@ pub(super) fn batch_to_json_rpc_2(body: &[u8]) -> Option<(BatchVersions, Cow<'_,
             }
             None => (JsonRpcVersion::Unknown, Cow::Borrowed(entry.get())),
         };
-        // The server answers every entry except a notification, and classifies them as
-        // `Body::parse` does: a call, else a notification, else an invalid entry.
-        let answered = serde_json::from_str::<Request<'_>>(&entry).is_ok()
-            || serde_json::from_str::<Notification<'_>>(&entry).is_err();
-        if answered {
-            versions.push(version);
-        }
+        // The server answers every entry, a notification too, as ycashd does.
+        versions.push(version);
         rewritten.push(entry);
     }
 
@@ -573,7 +566,7 @@ fn parse_call_as_sent(body: &[u8]) -> Option<(JsonRpcVersion, Body<'_>)> {
 
     let params = call.params.map(Cow::Borrowed);
     // Like the server, a call without an ID, or whose ID is a number that isn't a `u64`, is a
-    // notification. Ycash: only a call without an ID; any other ID is `Id::Other`.
+    // notification. Ycash: none is; any other ID is `Id::Other`, and a missing one is `null`.
     let body = match call.id.map(|id| serde_json::from_str::<Id<'_>>(id.get())) {
         Some(Ok(id)) => Body::Call(Request {
             jsonrpc: TwoPointZero,
@@ -590,6 +583,21 @@ fn parse_call_as_sent(body: &[u8]) -> Option<(JsonRpcVersion, Body<'_>)> {
             // parsing ordinary call IDs twice.
             return None;
         }
+        // Ycash: ycashd answers a request without an ID, with `"id": null`.
+        #[cfg(feature = "ycash")]
+        None => Body::Call(Request {
+            jsonrpc: TwoPointZero,
+            id: Id::Null,
+            method: call.method,
+            params,
+        }),
+        #[cfg(feature = "ycash")]
+        Some(Err(_)) => Body::Notification(Notification {
+            jsonrpc: TwoPointZero,
+            method: call.method,
+            params,
+        }),
+        #[cfg(not(feature = "ycash"))]
         None | Some(Err(_)) => Body::Notification(Notification {
             jsonrpc: TwoPointZero,
             method: call.method,
@@ -673,6 +681,11 @@ impl JsonRpcVersion {
             (Some("1.0"), false, Some(_)) => Self::Lightwalletd,
             #[cfg(feature = "ycash")]
             (None, false, Some(_)) => Self::Bitcoind,
+            // Ycash: ycashd answers a request without an ID, with `"id": null`.
+            #[cfg(feature = "ycash")]
+            (Some("1.0"), _, None) => Self::Lightwalletd,
+            #[cfg(feature = "ycash")]
+            (None, _, None) => Self::Bitcoind,
             _ => Self::Unknown,
         }
     }
@@ -689,23 +702,23 @@ struct JsonRpcRequest {
     #[cfg(not(feature = "ycash"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<serde_json::Value>,
-    /// Ycash: `None` when the field is absent or `null`, else kept as sent, so that a number ID
-    /// is re-encoded with its digits, as ycashd answers with it.
+    /// Ycash: `Some` whenever the field is present, including `null`, kept as sent, so that a
+    /// number ID is re-encoded with its digits, as ycashd answers with it.
     #[cfg(feature = "ycash")]
     #[serde(
         default,
-        deserialize_with = "non_null",
+        deserialize_with = "present_as_sent",
         skip_serializing_if = "Option::is_none"
     )]
     id: Option<Box<RawValue>>,
 }
 
-/// Ycash: deserializes a field as it was sent, or `None` if it is `null`.
+/// Ycash: deserializes a field that is present, even if it is `null`, as `Some`, as it was sent.
 #[cfg(feature = "ycash")]
-fn non_null<'de, D: serde::Deserializer<'de>>(
+fn present_as_sent<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Box<RawValue>>, D::Error> {
-    Box::<RawValue>::deserialize(deserializer).map(|raw| (raw.get() != "null").then_some(raw))
+    Box::<RawValue>::deserialize(deserializer).map(Some)
 }
 
 impl JsonRpcRequest {
@@ -717,13 +730,13 @@ impl JsonRpcRequest {
             | serde_json::Value::Number(_) => IdKind::NullStringOrNumber,
             _ => IdKind::Other,
         });
-        // RawValue is valid JSON; the first byte distinguishes strings and numbers.
+        // RawValue is valid JSON; the first byte distinguishes null, strings and numbers.
         #[cfg(feature = "ycash")]
         let id = self
             .id
             .as_ref()
             .map(|id| match id.get().as_bytes().first() {
-                Some(b'"' | b'-' | b'0'..=b'9') => IdKind::NullStringOrNumber,
+                Some(b'n' | b'"' | b'-' | b'0'..=b'9') => IdKind::NullStringOrNumber,
                 _ => IdKind::Other,
             });
         JsonRpcVersion::of_call(self.jsonrpc.as_deref(), self.params.is_some(), id)
@@ -731,6 +744,11 @@ impl JsonRpcRequest {
 
     fn into_2(mut self) -> Self {
         self.jsonrpc = Some("2.0".into());
+        // Ycash: ycashd answers a request without an ID with `"id": null`.
+        #[cfg(feature = "ycash")]
+        if self.id.is_none() {
+            self.id = Some(RawValue::from_string("null".into()).expect("null is JSON"));
+        }
         self
     }
 }
