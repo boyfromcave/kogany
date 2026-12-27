@@ -461,6 +461,47 @@ async fn ycash_single_requests_get_ycashd_http_status() {
     }
 }
 
+/// Ycash: a request whose id is an array or a boolean is a call, answered with its id, as
+/// ycashd answers it (`JSONRequest::parse` takes any id), in every JSON-RPC version.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn ycash_array_and_boolean_ids_are_answered_as_ycashd_answers_them() {
+    use serde_json::{json, Value};
+
+    for id in ["[1]", "[]", r#"["a",{"b":2}]"#, "true", "false"] {
+        let id_value: Value = serde_json::from_str(id).expect("the id is JSON");
+        let result = echoed("getblockcount", json!([]));
+        for (body, expected) in [
+            (
+                format!(r#"{{"id":{id},"method":"getblockcount","params":[]}}"#),
+                ycashd_entry(id_value.clone(), result.clone(), Value::Null),
+            ),
+            (
+                format!(r#"{{"jsonrpc":"1.0","id":{id},"method":"getblockcount","params":[]}}"#),
+                json!({"jsonrpc": "1.0", "id": id_value, "result": result, "error": null}),
+            ),
+            (
+                format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"getblockcount","params":[]}}"#),
+                json!({"jsonrpc": "2.0", "id": id_value, "result": result}),
+            ),
+        ] {
+            let (status, answer) = answer_with_status(&body, None, None)
+                .await
+                .expect("an answer");
+            assert_eq!(status, hyper::StatusCode::OK, "{body}");
+            assert_eq!(answer, expected, "{body}");
+        }
+
+        let body = format!(r#"{{"id":{id},"method":"nosuchmethod","params":[]}}"#);
+        let (status, answer) = answer_with_status(&body, None, None)
+            .await
+            .expect("an answer");
+        assert_eq!(status, hyper::StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(answer["id"], id_value, "{body}");
+        assert_eq!(answer["error"]["code"], -32601, "{body}");
+    }
+}
+
 /// Ycash (beta3 item 7): the limits hold for 1.0 batches. A batch above the server's entry limit
 /// is refused whole, before any entry runs; an unauthenticated batch is refused; a body above the
 /// size limit is refused.
@@ -536,12 +577,12 @@ async fn ycash_one_point_zero_batch_limits_hold() {
     );
 }
 
-/// Ycash (beta3 item 7, review L1 and L2): a 1.0 member whose id the server does not take
-/// (negative, fractional, above `u64`, a boolean, an object) is not turned into a 2.0
-/// notification, which would get no answer: it is forwarded unchanged and answered with the
-/// server's invalid request error, and no method runs. A 1.0 member with `"id": null` or no id
-/// gets the same error, as a single request of that kind does (ycashd answers both with
-/// `"id": null`; recorded in the parity table).
+/// Ycash (beta3 item 7, review L1 and L2): a 1.0 member whose id is not null, a `u64` or a
+/// string (negative, fractional, above `u64`, a boolean, an object) is not turned into a 2.0
+/// notification, which would get no answer: as ycashd does (`JSONRequest::parse`), its method
+/// runs and it is answered with its id as sent. A 1.0 member with `"id": null` or no id gets the
+/// server's invalid request error, as a single request of that kind does (ycashd answers both
+/// with `"id": null`; recorded in the parity table).
 #[cfg(feature = "ycash")]
 #[tokio::test]
 async fn ycash_one_point_zero_batch_members_with_ids_the_server_does_not_take() {
@@ -564,12 +605,21 @@ async fn ycash_one_point_zero_batch_members_with_ids_the_server_does_not_take() 
         "id": null,
         "error": {"code": -32600, "message": "Invalid request"},
     });
-    let mut expected = vec![invalid; members.len() - 1];
-    expected.push(ycashd_entry(
-        json!(8),
-        echoed("getblockcount", json!([])),
-        Value::Null,
-    ));
+    let id = |json: &str| serde_json::from_str::<Value>(json).expect("the id is JSON");
+    let block_count = || echoed("getblockcount", json!([]));
+    let mut expected = vec![
+        ycashd_entry(id("-1"), block_count(), Value::Null),
+        ycashd_entry(id("1.5"), block_count(), Value::Null),
+        ycashd_entry(id("18446744073709551616"), block_count(), Value::Null),
+        ycashd_entry(
+            id("true"),
+            echoed("sendrawtransaction", json!(["00"])),
+            Value::Null,
+        ),
+        json!({"jsonrpc": "1.0", "id": {}, "result": block_count(), "error": null}),
+    ];
+    expected.extend([invalid.clone(), invalid]);
+    expected.push(ycashd_entry(json!(8), block_count(), Value::Null));
     assert_eq!(answer, Value::Array(expected), "{answer}");
 }
 
@@ -879,15 +929,26 @@ fn calls_parsed_as_sent_match_their_conversion() {
         "TwoPointZero call",
         "TwoPointZero notification",
         "Lightwalletd call",
+        #[cfg(not(feature = "ycash"))]
         "Lightwalletd notification",
         "Bitcoind call",
+        #[cfg(not(feature = "ycash"))]
         "Bitcoind notification",
     ] {
         assert!(parsed.contains_key(expected), "no {expected}: {parsed:?}");
     }
+    // Ycash: a 1.0 request always has an ID, and ycashd answers every ID, so none is a
+    // notification.
+    #[cfg(feature = "ycash")]
+    for unexpected in ["Lightwalletd notification", "Bitcoind notification"] {
+        assert!(!parsed.contains_key(unexpected), "{unexpected}: {parsed:?}");
+    }
 }
 
 /// Legacy requests with unrepresentable numeric IDs retain their parse-error responses.
+///
+/// Ycash: ycashd answers them with their ID as sent (`wire::legacy_overflow_ids_return_parse_errors`).
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn legacy_overflow_ids_keep_parse_errors() {
     for version in ["", r#""jsonrpc":"1.0","#] {

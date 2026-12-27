@@ -207,7 +207,12 @@ impl Serialize for TwoPointZero {
 ///
 /// IDs that are fractional, negative, or larger than a `u64` aren't valid, so requests with them
 /// are notifications.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Ycash: ycashd takes any JSON value as an ID and answers with it as it was sent
+/// (`JSONRequest::parse`, `src/rpc/server.cpp`), so any other ID is [`Id::Other`] and the request
+/// is a call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(not(feature = "ycash"), derive(Deserialize))]
 #[serde(deny_unknown_fields)]
 #[serde(untagged)]
 pub enum Id<'a> {
@@ -218,6 +223,42 @@ pub enum Id<'a> {
     /// A string.
     #[serde(borrow)]
     Str(Cow<'a, str>),
+    /// Ycash: any other JSON value, as its JSON text: an array, a boolean, an object, or a
+    /// number that is not a `u64`, written back as sent (ycashd writes the same value, without
+    /// whitespace inside an array or object).
+    #[cfg(feature = "ycash")]
+    Other(#[serde(serialize_with = "serialize_json_text")] Cow<'a, str>),
+}
+
+/// Ycash: reads an ID as the upstream build does, and any other JSON value as [`Id::Other`].
+#[cfg(feature = "ycash")]
+impl<'de, 'a> Deserialize<'de> for Id<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        let text = raw.get();
+        Ok(if text == "null" {
+            Self::Null
+        } else if let Ok(number) = serde_json::from_str::<u64>(text) {
+            Self::Number(number)
+        } else if let Ok(string) = serde_json::from_str::<String>(text) {
+            Self::Str(Cow::Owned(string))
+        } else {
+            Self::Other(Cow::Owned(String::from(Box::<str>::from(raw))))
+        })
+    }
+}
+
+/// Ycash: writes `json`, which is JSON text, unchanged.
+#[cfg(feature = "ycash")]
+// `serialize_with` passes a reference to the field, which is a `Cow`.
+#[allow(clippy::ptr_arg)]
+fn serialize_json_text<S: Serializer>(
+    json: &Cow<'_, str>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    RawValue::from_string(json.clone().into_owned())
+        .map_err(serde::ser::Error::custom)?
+        .serialize(serializer)
 }
 
 /// A method call.

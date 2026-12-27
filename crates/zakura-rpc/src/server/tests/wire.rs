@@ -257,6 +257,8 @@ fn call(method: &str, params: &str, id: &str) -> String {
     format!(r#"{{"jsonrpc":"2.0","method":"{method}","params":{params},"id":{id}}}"#)
 }
 
+/// Legacy requests with IDs that are numbers too large for an `f64` get a parse error; on Ycash
+/// they are answered with their ID as sent, as ycashd answers them.
 #[tokio::test]
 async fn legacy_overflow_ids_return_parse_errors() {
     let _init_guard = zakura_test::init();
@@ -267,20 +269,25 @@ async fn legacy_overflow_ids_return_parse_errors() {
             let request =
                 format!(r#"{{{version}"method":"getstandardfee","id":{id},"params":[]}}"#);
             let response = send(addr, &Case::post("overflow numeric ID", request), None).await;
-            // Ycash: ycashd answers a parse error with 500 (`JSONErrorReply`).
-            let status = if cfg!(feature = "ycash") {
-                "HTTP/1.1 500 Internal Server Error\n"
-            } else {
-                "HTTP/1.1 200 OK\n"
-            };
-            assert!(response.starts_with(status), "{response}");
+            assert!(response.starts_with("HTTP/1.1 200 OK\n"), "{response}");
             let (_, body) = response
                 .split_once("\n\n")
                 .expect("HTTP response has a body");
-            assert_eq!(
-                body,
-                r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#,
-            );
+            // Ycash: ycashd takes any JSON value as an ID and answers with it as sent.
+            let expected = if cfg!(feature = "ycash") {
+                let member = if version.is_empty() {
+                    ""
+                } else {
+                    r#""jsonrpc":"1.0","#
+                };
+                format!(
+                    r#"{{{member}"id":{id},"result":{{"standard_fee":500,"version":0}},"error":null}}"#
+                )
+            } else {
+                r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#
+                    .to_string()
+            };
+            assert_eq!(body, expected);
         }
     }
 }
