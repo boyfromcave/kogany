@@ -4586,6 +4586,7 @@ dependencies = [
 name = "zakura-script"
 version = "5.0.8"
 dependencies = [
+ "criterion",
  "hex",
  "kogany-pq",
  "kogany-vault",
