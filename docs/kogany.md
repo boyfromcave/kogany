@@ -300,7 +300,7 @@ behaviours follow ycashd's there, each against Zakura's own:
   (`pq_coinbase_step1_height`, `pq_coinbase_step2_height` beside the activation heights, on
   regtest only, as ycashd's `-pqcoinbaseheight` and `-pqcoinbaseonlyheight`; a configured
   testnet refuses them, and a public network's, the fast testnet's included, are compiled into
-  its parameters. No public network has either yet). From step 1 a coinbase output that pays a post-quantum address is
+  its parameters. The fast testnet has both (527,008 and 535,072); mainnet has neither yet). From step 1 a coinbase output that pays a post-quantum address is
   spent without being shielded first, and a coinbase may not pay value to a post-quantum script
   whose signature scheme is not active at the block's height (`bad-cb-pq-scheme-inactive`:
   FN-DSA-512 below the Falcon height, or on a network with none, such as regtest by default);
@@ -415,14 +415,14 @@ behaviours follow ycashd's there, each against Zakura's own:
   - _Checkpoints._ A checkpoint-verified block is not examined; no checkpoint may be added at or
     above W unless ycashd adds the same one.
 - **The post-quantum features of beta7** (shared signatures, Falcon multisig, Bonsai; ycashd
-  `doc/pqready.md`, "The post-quantum features of 6.25.0-beta7"). This release holds their common
-  parameters; no feature is built, so none is active on any network.
+  `doc/pqready.md`, "The post-quantum features of 6.25.0-beta7"). All three are built in this
+  release; a feature is active on a network from its height there.
   - _Heights._ Shared signatures start at the PQREADY height, multisig at the later of PQREADY's
-    and Falcon's, Bonsai at the later of PQREADY's and its own (no public network has one yet).
+    and Falcon's, Bonsai at the later of PQREADY's and its own (510,400 on the fast testnet; mainnet has none).
   - _First use._ One height for all three, H: relay, templates and wallets use a feature from H,
-    blocks may hold it from its own height. Policy, never part of a block's verdict. No public
-    network has one yet; the release that ships the features sets it for the fast testnet
-    (`qa/kogany_vault_params.py release`, R12).
+    blocks may hold it from its own height. Policy, never part of a block's verdict. The fast
+    testnet's is 543,210, compiled in; mainnet has none (`qa/kogany_vault_params.py release`, R12,
+    refuses a release without the fast testnet's).
   - _Peers._ The fast testnet advertises protocol version 270400 (`protocolversion`; 270200
     elsewhere) and will ask it of peers from tip H - 1. Older peers are then disconnected and
     refused, and can connect again after a reorganisation below that tip.
