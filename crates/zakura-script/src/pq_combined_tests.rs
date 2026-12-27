@@ -25,7 +25,10 @@ use zakura_chain::{
     transaction::Transaction,
     transparent,
 };
-use zcash_script::interpreter::Flags;
+use zcash_script::{
+    interpreter::Flags,
+    script::{self, Evaluable as _},
+};
 
 use super::{pq_share_roles, tests::PQ_FEATURE_BUILT, PqShareRole};
 use crate::{script_error_string, CachedFfiTransaction, ScriptContext};
@@ -233,6 +236,37 @@ impl<'a> Row<'a> {
             .collect()
     }
 
+    /// The row's `isStandardTx` as far as the scripts decide it: `scriptsig-not-pushonly` where
+    /// a scriptSig is not push-only, else no objection. The whole of `IsStandardTx` is replayed in
+    /// `zakura-consensus` (`pq_shared_standard/tests.rs`).
+    fn script_sig_standardness(&self) -> Option<&'static str> {
+        self.transaction
+            .inputs()
+            .iter()
+            .any(|input| match input {
+                transparent::Input::PrevOut { unlock_script, .. } => {
+                    !script::Code(unlock_script.as_raw_bytes().to_vec()).is_push_only()
+                }
+                transparent::Input::Coinbase { .. } => false,
+            })
+            .then_some("scriptsig-not-pushonly")
+    }
+
+    /// The row's `saplingNoDeposit` from the height on: refused where the transaction's Sapling
+    /// value balance is negative, so that value enters the Sapling pool.
+    fn sapling_no_deposit(&self) -> &'static str {
+        let balance: i64 = self
+            .transaction
+            .sapling_value_balance()
+            .sapling_amount()
+            .into();
+        if balance < 0 {
+            "bad-txns-sapling-no-deposit"
+        } else {
+            ""
+        }
+    }
+
     fn roles(&self) -> Vec<&'static str> {
         pq_share_roles(&self.transaction, &self.spent)
             .unwrap_or_else(|| vec![PqShareRole::None; self.spent.len()])
@@ -246,8 +280,9 @@ impl<'a> Row<'a> {
     }
 }
 
-/// Every row whose verdict is the scripts': the inputs, the roles and, for a script refusal,
-/// valid. Rows with a set-signed vault need the chain's signer sets and are left to the vault
+/// Every row whose verdict is the scripts': the inputs, the roles, for a script refusal valid,
+/// the `isStandardTx` and `saplingNoDeposit` of the rows that have them, and no scriptSig objection
+/// to a valid row without `isStandardTx`. Rows with a set-signed vault need the chain's signer sets and are left to the vault
 /// tests.
 #[test]
 fn script_verdicts() {
@@ -255,7 +290,7 @@ fn script_verdicts() {
     let vectors = vectors();
     let cases = vectors["cases"].as_array().expect("cases");
     assert_eq!(cases.len(), 124);
-    let (mut judged, mut without_bonsai) = (0, 0);
+    let (mut judged, mut without_bonsai, mut standard_tx, mut no_deposit) = (0, 0, 0, 0);
     let mut wrong = Vec::new();
     for case in cases {
         if case.get("sets").is_some() {
@@ -276,6 +311,23 @@ fn script_verdicts() {
             wrong.push(format!("{}: valid", row.name));
         }
         judged += 1;
+        if let Some(want) = case.get("isStandardTx") {
+            let got = row.script_sig_standardness();
+            if got != Some(want.as_str().expect("isStandardTx: a reason")) {
+                wrong.push(format!("{}: isStandardTx {got:?}", row.name));
+            }
+            standard_tx += 1;
+        } else if case["valid"] == true && row.script_sig_standardness().is_some() {
+            // Without the field `IsStandardTx` has no objection to a valid row.
+            wrong.push(format!("{}: isStandardTx objects", row.name));
+        }
+        if let Some(want) = case.get("saplingNoDeposit") {
+            let got = row.sapling_no_deposit();
+            if got != want.as_str().expect("saplingNoDeposit: a reason") {
+                wrong.push(format!("{}: saplingNoDeposit {got:?}", row.name));
+            }
+            no_deposit += 1;
+        }
         if let Some(no_bonsai) = case.get("noBonsai") {
             let got = row.verdicts(false);
             if got != strings(no_bonsai, "inputs") {
@@ -290,7 +342,10 @@ fn script_verdicts() {
         wrong.len(),
         wrong.join("\n")
     );
-    assert_eq!((judged, without_bonsai), (120, 56));
+    assert_eq!(
+        (judged, without_bonsai, standard_tx, no_deposit),
+        (120, 56, 1, 8)
+    );
 }
 
 /// The ruling in so many words: a scheme-3 group, leader plus member, verifies from the Bonsai
