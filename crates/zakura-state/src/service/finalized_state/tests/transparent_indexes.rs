@@ -1286,7 +1286,10 @@ fn transparent_index_marker_does_not_mark_a_database_pruned() {
         state
             .db
             .raw_column_family_entries_for_test(PRUNING_METADATA)
-            .len(),
+            .iter()
+            // Ycash: the new forms' rows marker (`ycash_form_rows`) is a key of its own.
+            .filter(|(key, _)| key.as_slice() != b"ycash_pq_form_rows_complete_to")
+            .count(),
         1,
         "only the marker is stored"
     );
