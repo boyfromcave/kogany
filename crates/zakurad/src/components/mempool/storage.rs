@@ -23,6 +23,10 @@ use zakura_chain::{
 use zakura_node_services::mempool::TransactionDependencies;
 use zcash_script::solver;
 
+#[cfg(feature = "ycash")]
+use self::verified_set::{
+    YCASHD_ANCESTOR_SIZE_LIMIT, YCASHD_DESCENDANT_LIMIT, YCASHD_DESCENDANT_SIZE_LIMIT,
+};
 use self::{
     eviction_list::EvictionList,
     verified_set::{VerifiedSet, MAX_MEMPOOL_ANCESTORS, MAX_MEMPOOL_PACKAGE_TRANSACTIONS},
@@ -139,6 +143,33 @@ pub enum SameEffectsTipRejectionError {
         would exceed {MAX_MEMPOOL_PACKAGE_TRANSACTIONS} transactions"
     )]
     TooManyPackageTransactions,
+
+    /// Ycash: an in-mempool ancestor would have more than ycashd's `DEFAULT_DESCENDANT_LIMIT`
+    /// transactions with its descendants (ycashd "too many descendants").
+    #[cfg(feature = "ycash")]
+    #[error(
+        "transaction rejected because it would exceed the descendant limit of unconfirmed \
+        transactions in the mempool [limit: {YCASHD_DESCENDANT_LIMIT}]"
+    )]
+    TooManyDescendants,
+
+    /// Ycash: the transaction and its in-mempool ancestors would be larger than ycashd's
+    /// `DEFAULT_ANCESTOR_SIZE_LIMIT` (ycashd "exceeds ancestor size limit").
+    #[cfg(feature = "ycash")]
+    #[error(
+        "transaction rejected because it would exceed the ancestor size limit of unconfirmed \
+        transactions in the mempool [limit: {YCASHD_ANCESTOR_SIZE_LIMIT}]"
+    )]
+    AncestorsTooLarge,
+
+    /// Ycash: an in-mempool ancestor with its descendants would be larger than ycashd's
+    /// `DEFAULT_DESCENDANT_SIZE_LIMIT` (ycashd "exceeds descendant size limit").
+    #[cfg(feature = "ycash")]
+    #[error(
+        "transaction rejected because it would exceed the descendant size limit of unconfirmed \
+        transactions in the mempool [limit: {YCASHD_DESCENDANT_SIZE_LIMIT}]"
+    )]
+    DescendantsTooLarge,
 }
 
 /// Transactions rejected based only on their effects (spends, outputs, transaction header).

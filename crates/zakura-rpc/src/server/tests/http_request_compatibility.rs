@@ -208,13 +208,26 @@ impl crate::server::rpc_service::RpcServiceT for EchoRpc {
 }
 
 /// Ycash: sends `body` through the compatibility middleware and the JSON-RPC server, with
-/// `cookie` if set, returning the response as JSON.
+/// `cookie` if set, returning the response as JSON, which must have status `200`.
 #[cfg(feature = "ycash")]
 async fn batch_answer(
     body: &str,
     cookie: Option<crate::server::cookie::Cookie>,
     authorization: Option<String>,
 ) -> Result<serde_json::Value, BoxError> {
+    let (status, answer) = answer_with_status(body, cookie, authorization).await?;
+    assert_eq!(status, 200, "{body}");
+    Ok(answer)
+}
+
+/// Ycash: sends `body` through the compatibility middleware and the JSON-RPC server, with
+/// `cookie` if set, returning the response status and the response as JSON.
+#[cfg(feature = "ycash")]
+async fn answer_with_status(
+    body: &str,
+    cookie: Option<crate::server::cookie::Cookie>,
+    authorization: Option<String>,
+) -> Result<(hyper::StatusCode, serde_json::Value), BoxError> {
     use http_body_util::BodyExt;
 
     let inner = crate::server::http::JsonRpcHttpService::new(
@@ -233,9 +246,12 @@ async fn batch_answer(
         .expect("valid request");
     let mut middleware = HttpRequestMiddleware::new(inner, cookie, 2_097_152);
     let response = middleware.call(request).await?;
-    assert_eq!(response.status(), 200, "{body}");
+    let status = response.status();
     let bytes = response.into_body().collect().await?.to_bytes();
-    Ok(serde_json::from_slice(&bytes).expect("the response is JSON"))
+    Ok((
+        status,
+        serde_json::from_slice(&bytes).expect("the response is JSON"),
+    ))
 }
 
 /// Ycash: the HTTP status the middleware and the JSON-RPC server answer `body` with.
@@ -349,8 +365,9 @@ async fn ycash_one_point_zero_batch_with_a_failing_entry() {
 /// Ycash (beta3 item 7): a batch that mixes bitcoind-style, lightwalletd-style (`"1.0"`) and 2.0
 /// entries, a 2.0 notification and an invalid entry. Each entry is answered in its own version,
 /// as a single request of that version is: a 2.0 entry in 2.0, a lightwalletd entry with
-/// `"jsonrpc":"1.0"`, a bitcoind entry with ycashd's keys. The notification gets no answer, as
-/// JSON-RPC 2.0 says; an invalid entry keeps the server's 2.0 error.
+/// `"jsonrpc":"1.0"`, a bitcoind entry with ycashd's keys. The notification is answered with
+/// `"id": null`, as ycashd answers a request without an id; an invalid entry keeps the server's
+/// 2.0 error.
 #[cfg(feature = "ycash")]
 #[tokio::test]
 async fn ycash_mixed_one_point_zero_and_two_point_zero_batch() {
@@ -363,6 +380,7 @@ async fn ycash_mixed_one_point_zero_and_two_point_zero_batch() {
         {"jsonrpc": "2.0", "id": 1, "result": echoed("getblockcount", json!([]))},
         ycashd_entry(json!(2), echoed("getblockcount", json!([])), Value::Null),
         {"jsonrpc": "1.0", "id": "lwd", "result": echoed("getblockcount", json!([])), "error": null},
+        {"jsonrpc": "2.0", "id": null, "result": echoed("getblockcount", Value::Null)},
         {"jsonrpc": "1.0", "id": 4, "result": echoed("getinfo", Value::Null), "error": null},
         ycashd_entry(json!(5), Value::Null, not_found.clone()),
         {"jsonrpc": "2.0", "id": 6, "error": not_found},
@@ -393,6 +411,145 @@ async fn ycash_empty_batch_and_two_point_zero_batch() {
         ]),
         "{answer}"
     );
+}
+
+/// Ycash: a single request is answered with ycashd's HTTP status (`JSONErrorReply`,
+/// `src/httprpc.cpp`): `200` for a result, `400` for an invalid request, `404` for an unknown
+/// method, `500` for every other error, a body that is not JSON included. A batch is `200`, with
+/// or without failing entries.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn ycash_single_requests_get_ycashd_http_status() {
+    use hyper::StatusCode;
+
+    for (body, status) in [
+        (
+            r#"{"id":1,"method":"getblockcount","params":[]}"#,
+            StatusCode::OK,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"getblockcount","params":[]}"#,
+            StatusCode::OK,
+        ),
+        (
+            r#"{"id":1,"method":"nosuchmethod","params":[]}"#,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            r#"{"jsonrpc":"1.0","id":"lwd","method":"nosuchmethod","params":[]}"#,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"nosuchmethod","params":[]}"#,
+            StatusCode::NOT_FOUND,
+        ),
+        (r#"{"jsonrpc":"2.0","id":1}"#, StatusCode::BAD_REQUEST),
+        (
+            r#"{"id":1,"method":"getblock","params":["999999999",1]}"#,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (r#"{"id":1,"method":"#, StatusCode::INTERNAL_SERVER_ERROR),
+        ("not json", StatusCode::INTERNAL_SERVER_ERROR),
+        (
+            r#"[{"id":1,"method":"nosuchmethod","params":[]}]"#,
+            StatusCode::OK,
+        ),
+        (
+            r#"[{"jsonrpc":"2.0","id":1,"method":"nosuchmethod","params":[]}]"#,
+            StatusCode::OK,
+        ),
+    ] {
+        assert_eq!(batch_status(body, None, None).await, status, "{body}");
+    }
+}
+
+/// Ycash: a request whose id is an array or a boolean is a call, answered with its id, as
+/// ycashd answers it (`JSONRequest::parse` takes any id), in every JSON-RPC version.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn ycash_array_and_boolean_ids_are_answered_as_ycashd_answers_them() {
+    use serde_json::{json, Value};
+
+    for id in ["[1]", "[]", r#"["a",{"b":2}]"#, "true", "false"] {
+        let id_value: Value = serde_json::from_str(id).expect("the id is JSON");
+        let result = echoed("getblockcount", json!([]));
+        for (body, expected) in [
+            (
+                format!(r#"{{"id":{id},"method":"getblockcount","params":[]}}"#),
+                ycashd_entry(id_value.clone(), result.clone(), Value::Null),
+            ),
+            (
+                format!(r#"{{"jsonrpc":"1.0","id":{id},"method":"getblockcount","params":[]}}"#),
+                json!({"jsonrpc": "1.0", "id": id_value, "result": result, "error": null}),
+            ),
+            (
+                format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"getblockcount","params":[]}}"#),
+                json!({"jsonrpc": "2.0", "id": id_value, "result": result}),
+            ),
+        ] {
+            let (status, answer) = answer_with_status(&body, None, None)
+                .await
+                .expect("an answer");
+            assert_eq!(status, hyper::StatusCode::OK, "{body}");
+            assert_eq!(answer, expected, "{body}");
+        }
+
+        let body = format!(r#"{{"id":{id},"method":"nosuchmethod","params":[]}}"#);
+        let (status, answer) = answer_with_status(&body, None, None)
+            .await
+            .expect("an answer");
+        assert_eq!(status, hyper::StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(answer["id"], id_value, "{body}");
+        assert_eq!(answer["error"]["code"], -32601, "{body}");
+    }
+}
+
+/// Ycash: a request without an id, or with a `null` id, is a call, answered with `"id": null` as
+/// ycashd answers it (`JSONRequest::parse` reads a missing id as null; `JSONRPCReplyObj` writes
+/// `result`, `error` and `id`), in every JSON-RPC version.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn ycash_requests_without_an_id_are_answered() {
+    use serde_json::{json, Value};
+
+    let result = echoed("getblockcount", json!([]));
+    for id in ["", r#","id":null"#] {
+        for (body, expected) in [
+            (
+                format!(r#"{{"method":"getblockcount","params":[]{id}}}"#),
+                ycashd_entry(Value::Null, result.clone(), Value::Null),
+            ),
+            (
+                format!(r#"{{"jsonrpc":"1.0","method":"getblockcount","params":[]{id}}}"#),
+                json!({"jsonrpc": "1.0", "id": null, "result": result, "error": null}),
+            ),
+            (
+                format!(r#"{{"jsonrpc":"2.0","method":"getblockcount","params":[]{id}}}"#),
+                json!({"jsonrpc": "2.0", "id": null, "result": result}),
+            ),
+        ] {
+            let (status, answer) = answer_with_status(&body, None, None)
+                .await
+                .expect("an answer");
+            assert_eq!(status, hyper::StatusCode::OK, "{body}");
+            assert_eq!(answer, expected, "{body}");
+        }
+
+        let body = format!(r#"{{"method":"nosuchmethod","params":[]{id}}}"#);
+        let (status, answer) = answer_with_status(&body, None, None)
+            .await
+            .expect("an answer");
+        assert_eq!(status, hyper::StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(
+            answer,
+            ycashd_entry(
+                Value::Null,
+                Value::Null,
+                json!({"code": -32601, "message": "Method not found"})
+            ),
+            "{body}"
+        );
+    }
 }
 
 /// Ycash (beta3 item 7): the limits hold for 1.0 batches. A batch above the server's entry limit
@@ -426,9 +583,11 @@ async fn ycash_one_point_zero_batch_limits_hold() {
         "[{}]",
         vec![entry; crate::server::MAX_RPC_BATCH_REQUESTS + 1].join(",")
     );
-    let answer = batch_answer(&too_large, None, None)
+    // Refused whole with an error, so the status is ycashd's 500 for an error.
+    let (status, answer) = answer_with_status(&too_large, None, None)
         .await
         .expect("an answer");
+    assert_eq!(status, hyper::StatusCode::INTERNAL_SERVER_ERROR, "{answer}");
     assert_eq!(answer["error"]["code"], -32010, "{answer}");
     assert_eq!(answer["id"], serde_json::Value::Null, "{answer}");
 
@@ -468,12 +627,11 @@ async fn ycash_one_point_zero_batch_limits_hold() {
     );
 }
 
-/// Ycash (beta3 item 7, review L1 and L2): a 1.0 member whose id the server does not take
-/// (negative, fractional, above `u64`, a boolean, an object) is not turned into a 2.0
-/// notification, which would get no answer: it is forwarded unchanged and answered with the
-/// server's invalid request error, and no method runs. A 1.0 member with `"id": null` or no id
-/// gets the same error, as a single request of that kind does (ycashd answers both with
-/// `"id": null`; recorded in the parity table).
+/// Ycash (beta3 item 7, review L1 and L2): a 1.0 member whose id is not a `u64` or a string
+/// (negative, fractional, above `u64`, a boolean, an object, `null`) or that has no id is not
+/// turned into a 2.0 notification, which would get no answer: as ycashd does
+/// (`JSONRequest::parse`), its method runs and it is answered with its id as sent, `null` for a
+/// missing one.
 #[cfg(feature = "ycash")]
 #[tokio::test]
 async fn ycash_one_point_zero_batch_members_with_ids_the_server_does_not_take() {
@@ -491,17 +649,24 @@ async fn ycash_one_point_zero_batch_members_with_ids_the_server_does_not_take() 
     ];
     let body = format!("[{}]", members.join(","));
     let answer = batch_answer(&body, None, None).await.expect("an answer");
-    let invalid = json!({
-        "jsonrpc": "2.0",
-        "id": null,
-        "error": {"code": -32600, "message": "Invalid request"},
-    });
-    let mut expected = vec![invalid; members.len() - 1];
-    expected.push(ycashd_entry(
-        json!(8),
-        echoed("getblockcount", json!([])),
-        Value::Null,
-    ));
+    let id = |json: &str| serde_json::from_str::<Value>(json).expect("the id is JSON");
+    let block_count = || echoed("getblockcount", json!([]));
+    let mut expected = vec![
+        ycashd_entry(id("-1"), block_count(), Value::Null),
+        ycashd_entry(id("1.5"), block_count(), Value::Null),
+        ycashd_entry(id("18446744073709551616"), block_count(), Value::Null),
+        ycashd_entry(
+            id("true"),
+            echoed("sendrawtransaction", json!(["00"])),
+            Value::Null,
+        ),
+        json!({"jsonrpc": "1.0", "id": {}, "result": block_count(), "error": null}),
+    ];
+    expected.extend([
+        ycashd_entry(Value::Null, block_count(), Value::Null),
+        json!({"jsonrpc": "1.0", "id": null, "result": block_count(), "error": null}),
+    ]);
+    expected.push(ycashd_entry(json!(8), block_count(), Value::Null));
     assert_eq!(answer, Value::Array(expected), "{answer}");
 }
 
@@ -809,17 +974,32 @@ fn calls_parsed_as_sent_match_their_conversion() {
     }
     for expected in [
         "TwoPointZero call",
+        #[cfg(not(feature = "ycash"))]
         "TwoPointZero notification",
         "Lightwalletd call",
+        #[cfg(not(feature = "ycash"))]
         "Lightwalletd notification",
         "Bitcoind call",
+        #[cfg(not(feature = "ycash"))]
         "Bitcoind notification",
     ] {
         assert!(parsed.contains_key(expected), "no {expected}: {parsed:?}");
     }
+    // Ycash: ycashd answers every request, one without an ID too, so none is a notification.
+    #[cfg(feature = "ycash")]
+    for unexpected in [
+        "TwoPointZero notification",
+        "Lightwalletd notification",
+        "Bitcoind notification",
+    ] {
+        assert!(!parsed.contains_key(unexpected), "{unexpected}: {parsed:?}");
+    }
 }
 
 /// Legacy requests with unrepresentable numeric IDs retain their parse-error responses.
+///
+/// Ycash: ycashd answers them with their ID as sent (`wire::legacy_overflow_ids_return_parse_errors`).
+#[cfg(not(feature = "ycash"))]
 #[test]
 fn legacy_overflow_ids_keep_parse_errors() {
     for version in ["", r#""jsonrpc":"1.0","#] {
@@ -950,9 +1130,14 @@ fn json_rpc_2_calls_the_server_reads_differently_are_still_re_encoded() {
             r#"{"jsonrpc":"2.0","method":"getinfo","params":[ ],"id":1}"#,
             r#"{"jsonrpc":"2.0","method":"getinfo","params":[],"id":1}"#,
         ),
+        // Ycash: the `null` ID is kept, as ycashd answers with it.
         (
             r#"{"jsonrpc":"2.0","method":"getinfo","params":[],"id":null}"#,
-            r#"{"jsonrpc":"2.0","method":"getinfo","params":[]}"#,
+            if cfg!(feature = "ycash") {
+                r#"{"jsonrpc":"2.0","method":"getinfo","params":[],"id":null}"#
+            } else {
+                r#"{"jsonrpc":"2.0","method":"getinfo","params":[]}"#
+            },
         ),
         (
             r#"{"jsonrpc":"2.0","method":"getinfo","params":["\u0041"],"id":1}"#,
@@ -991,6 +1176,8 @@ fn unknown_bodies_are_unchanged() {
         "[]",
         r#"[{"jsonrpc":"2.0","method":"getinfo","id":1}]"#,
         r#"{"jsonrpc":"1.1","method":"getinfo","params":[],"id":1}"#,
+        // Ycash: a bitcoind-style request without an ID is a call (`ycash_requests_without_an_id_are_answered`).
+        #[cfg(not(feature = "ycash"))]
         r#"{"method":"getinfo","params":[]}"#,
     ] {
         assert_eq!(

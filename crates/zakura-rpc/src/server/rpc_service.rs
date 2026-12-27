@@ -127,19 +127,30 @@ pub(crate) async fn handle_parsed_body<S: RpcServiceT>(
 ) -> MethodResponse {
     match body {
         Body::Call(request) => service.call(request).await,
+        #[cfg(not(feature = "ycash"))]
         Body::Notification(notification) => service.notification(notification).await,
+        // Ycash: ycashd answers a request without an ID.
+        #[cfg(feature = "ycash")]
+        Body::Notification(notification) => service.call(notification.into_null_id_call()).await,
         Body::Error(response) => response,
         Body::Batch(entries) => {
             let mut batch_response = BatchResponseBuilder::new(max_response_body_size);
+            #[cfg_attr(feature = "ycash", allow(unused_mut))]
             let mut got_notification = false;
 
             for entry in entries {
                 let response = match entry {
                     BatchEntry::Call(request) => service.call(request).await,
+                    #[cfg(not(feature = "ycash"))]
                     BatchEntry::Notification(notification) => {
                         got_notification = true;
                         service.notification(notification).await;
                         continue;
+                    }
+                    // Ycash: ycashd answers every entry of a batch, one without an ID too.
+                    #[cfg(feature = "ycash")]
+                    BatchEntry::Notification(notification) => {
+                        service.call(notification.into_null_id_call()).await
                     }
                     BatchEntry::Invalid(id) => {
                         MethodResponse::error(id, ErrorCode::InvalidRequest.into())

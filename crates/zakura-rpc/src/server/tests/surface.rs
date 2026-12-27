@@ -228,7 +228,16 @@ async fn assert_segmented_listener_access(allow_unauthenticated_admin: bool) {
         let (status, response) = post(primary_addr, &body, None)
             .await
             .expect("unauthenticated admin request should complete");
-        assert!(status.is_success());
+        // Ycash: an error is answered with ycashd's HTTP status (404 for an unknown method,
+        // 500 for the others); upstream answers every error with 200.
+        let expected_status = if !cfg!(feature = "ycash") {
+            hyper::StatusCode::OK
+        } else if allow_unauthenticated_admin {
+            hyper::StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            hyper::StatusCode::NOT_FOUND
+        };
+        assert_eq!(status, expected_status);
         let response: serde_json::Value =
             serde_json::from_str(&response).expect("admin response should be JSON");
         assert_eq!(response["error"]["code"], expected_admin_error);
@@ -251,6 +260,14 @@ async fn assert_segmented_listener_access(allow_unauthenticated_admin: bool) {
             status,
             hyper::StatusCode::FORBIDDEN,
             "a listener with unauthenticated admin methods must reject browser requests"
+        );
+    } else if cfg!(feature = "ycash") {
+        // Ycash: the call reaches the handler, which answers this test's empty state with an
+        // error, so the status is ycashd's 500 for it.
+        assert_eq!(
+            status,
+            hyper::StatusCode::INTERNAL_SERVER_ERROR,
+            "the restricted listener keeps its existing browser behavior"
         );
     } else {
         assert!(
