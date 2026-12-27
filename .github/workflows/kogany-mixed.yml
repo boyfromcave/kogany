@@ -76,15 +76,15 @@ concurrency:
 
 env:
   YCASH6_REPO: boyfromcave/ycash6
-  # The pin: ycash6 upgrade/pqready at the merge of #284 (cb10a3536a: the beta7 batch, the same commit
+  # The pin: ycash6 upgrade/pqready at the merge of #304 (8389491c58: the beta7 batch, the same commit
   # kogany-audit.yml pins), unless a dispatch or caller names another commit. Bump by PR, never a
   # branch tip. (Moved from 0517468916, the #230 merge, 2026-12-26.)
-  YCASH6_REV: ${{ inputs.ycash6_rev || 'cb10a3536a53490a57e3fb34e96ae0a60a31d5ee' }}
+  YCASH6_REV: ${{ inputs.ycash6_rev || '8389491c5804e42c931bf035bee074387288492d' }}
   # pq_coinbase_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with the PQ
-  # coinbase rule and its review fixes (cb10a3536a has them); see the step.
+  # coinbase rule and its review fixes (8389491c58 has them); see the step.
   PQ_COINBASE_MIXED: '1'
   # sapling_no_deposit_mixed.py (the node group): '1' only when YCASH6_REV is a ycash6 commit with
-  # Sapling no-deposit under that name (cb10a3536a has it, and its node-bin holds src/yugen-leafverify);
+  # Sapling no-deposit under that name (8389491c58 has it, and its node-bin holds src/yugen-leafverify);
   # it runs against the `koganyd-yugen` job's `--features yugen` build; see the step.
   SAPLING_NO_DEPOSIT_MIXED: '1'
 
@@ -281,7 +281,7 @@ jobs:
             --ycash6-bin "$GITHUB_WORKSPACE/src" --workdir "$RUNNER_TEMP/mixed-tests/insight-inputs-parity"
       # The PQ coinbase rule on one chain given to a ycashd and a koganyd (pqready plan PQ-D4, PQ-D5;
       # reviews A S-2, B). It needs a ycashd with the rule and its review fixes
-      # (bad-cb-pq-scheme-inactive, the changed-heights guard): YCASH6_REV above (cb10a3536a) has
+      # (bad-cb-pq-scheme-inactive, the changed-heights guard): YCASH6_REV above (8389491c58) has
       # them. A dispatch that passes an older ycash6_rev must set PQ_COINBASE_MIXED to '0'. It signs
       # five SLH-DSA spends in pure Python, hence the timeout. The script reads the shared recorder
       # and address vectors under testdata/, which the checkout above brings for it; koganyd builds
@@ -302,7 +302,7 @@ jobs:
       # descendant, a reorg across W, getblockchaininfo.saplingNoDeposit and the changed-height
       # guard, with zero disagreements required. The rule needs Yugen at or below W, so it needs
       # (1) YCASH6_REV at a ycash6 commit with the rule under this name, whose node-bin also holds
-      # src/yugen-leafverify (ycashd refuses to start Yugen without its verifier helper): cb10a3536a;
+      # src/yugen-leafverify (ycashd refuses to start Yugen without its verifier helper): 8389491c58;
       # and (2) a koganyd built with `--features yugen`: the koganyd-yugen job, unpacked above as
       # KOGANY_YUGEN_BIN.
       - name: sapling_no_deposit_mixed.py (Sapling no-deposit against ycashd)
