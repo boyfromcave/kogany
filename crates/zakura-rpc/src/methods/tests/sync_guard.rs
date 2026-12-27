@@ -9,7 +9,7 @@ use tower::buffer::Buffer;
 
 use zakura_chain::{
     amount::Amount,
-    block::{Block, YugenProofEntry, YugenSidecar},
+    block::{Block, YugenProofEntry, YugenSidecar, MAX_BLOCK_BYTES},
     chain_tip::NoChainTip,
     parameters::Network,
     serialization::{ZcashDeserializeInto, ZcashSerialize},
@@ -147,8 +147,8 @@ fn block_of_size(size: usize) -> Block {
     block
 }
 
-/// `submitblock` hands the verifier the block with its proof sidecar. The 2,000,000-byte limit is
-/// for the block alone.
+/// `submitblock` hands the verifier the block with its proof sidecar. The
+/// [`MAX_BLOCK_BYTES`] limit is for the block alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn sync_guard_submitblock_keeps_the_sidecar_and_limits_the_block() {
     let _init_guard = zakura_test::init();
@@ -158,15 +158,18 @@ async fn sync_guard_submitblock_keeps_the_sidecar_and_limits_the_block() {
             proofs: vec![vec![1; 1_000_000], vec![2; 1_000_000]],
         }],
     };
+    let max: usize = MAX_BLOCK_BYTES
+        .try_into()
+        .expect("the block limit fits in memory");
     let mut cases = vec![
-        (2_000_000, YugenSidecar::default(), true),
-        (2_000_001, YugenSidecar::default(), false),
+        (max, YugenSidecar::default(), true),
+        (max + 1, YugenSidecar::default(), false),
     ];
     // Without the feature a block has no sidecar, and the bytes after it are ignored.
     if cfg!(feature = "yugen") {
         cases.push((1_100_000, sidecar.clone(), true));
-        cases.push((2_000_000, sidecar.clone(), true));
-        cases.push((2_000_001, sidecar, false));
+        cases.push((max, sidecar.clone(), true));
+        cases.push((max + 1, sidecar, false));
     }
     for (size, yugen_proofs, accepted) in cases {
         let mut block = block_of_size(size);
