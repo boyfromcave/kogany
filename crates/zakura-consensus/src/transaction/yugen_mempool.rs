@@ -939,8 +939,8 @@ mod tests {
         }
 
         // A Bonsai payee, with Bonsai built: refused until the first-use height (ycashd
-        // `IsPQCoinbaseSchemeUnusable`), also where the scheme is active. Not built: an
-        // ordinary script, which the grace period takes.
+        // `IsPQCoinbaseSchemeUnusable`), also where the scheme is active. This build has Bonsai
+        // (ycash6 `pq::BonsaiBuilt()`), so the plain call gives the same.
         let all: fn(PqFeature) -> bool = |_| true;
         let network = Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
             vault: Some(16),
@@ -963,7 +963,11 @@ mod tests {
                 (next < 48).then_some("yugen-bundle-payee-scheme-inactive"),
                 "{next}"
             );
-            assert_eq!(payee_policy_refusal(&bonsai, &network, Height(next)), None);
+            assert_eq!(
+                payee_policy_refusal(&bonsai, &network, Height(next)),
+                (next < 48).then_some("yugen-bundle-payee-scheme-inactive"),
+                "{next}"
+            );
         }
     }
 
