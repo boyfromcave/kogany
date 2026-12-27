@@ -138,10 +138,10 @@ pub mod testnet {
     /// testnet have none.
     pub const PQ_BONSAI_FAST: Option<Height> = Some(Height(510_400));
     /// The first-use height of the post-quantum features on the `fast` testnet profile (ycash6
-    /// `CTestNetFastParams` `nPQFeaturesUseHeight`; policy). Set at the release cut, above
-    /// [`SAPLING_NO_DEPOSIT_FAST`]; the release guard (`qa/kogany_vault_params.py`, R12) refuses
-    /// a tree without it.
-    pub const PQ_FEATURES_USE_HEIGHT_FAST: Option<Height> = None;
+    /// `CTestNetFastParams` `nPQFeaturesUseHeight`; policy): 543,210, set at the v1.9.0-ycash.beta7
+    /// cut (the Yellowback lead architect, 2026-12-26), above [`SAPLING_NO_DEPOSIT_FAST`]; the release
+    /// guard (`qa/kogany_vault_params.py`, R12) refuses a tree without it.
+    pub const PQ_FEATURES_USE_HEIGHT_FAST: Option<Height> = Some(Height(543_210));
     /// The peer protocol version of those features on the `fast` testnet profile (ycash6
     /// `PQ_FEATURES_PROTOCOL_VERSION`): advertised at once, asked of peers from tip
     /// [`PQ_FEATURES_USE_HEIGHT_FAST`] - 1. The wire format is that of 270200.
