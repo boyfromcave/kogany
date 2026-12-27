@@ -22,11 +22,14 @@ const RECORDED: &[(&str, &str)] = &[
     ("PQMultisig", include_str!("../verdicts/PQMultisig.tsv")),
 ];
 
+/// Every recorded input's ycash6 verdicts, by `(format, verdict)`, keyed by the input bytes.
+pub type Recorded = BTreeMap<Vec<u8>, Vec<(&'static str, String)>>;
+
 /// The recorded ycash6 verdicts of an input, by `(format, verdict)`, keyed by the input bytes.
-pub fn recorded() -> &'static BTreeMap<Vec<u8>, Vec<(&'static str, String)>> {
-    static MAP: OnceLock<BTreeMap<Vec<u8>, Vec<(&'static str, String)>>> = OnceLock::new();
+pub fn recorded() -> &'static Recorded {
+    static MAP: OnceLock<Recorded> = OnceLock::new();
     MAP.get_or_init(|| {
-        let mut map: BTreeMap<Vec<u8>, Vec<(&'static str, String)>> = BTreeMap::new();
+        let mut map = Recorded::new();
         for (corpus, text) in RECORDED {
             let format = verdict::CORPORA
                 .iter()
