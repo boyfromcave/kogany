@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "kogany"
-version = "1.9.0-ycash.beta6"
+version = "1.9.0-ycash.beta7"
 dependencies = [
  "bytes",
  "chrono",
