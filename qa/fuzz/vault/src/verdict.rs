@@ -34,6 +34,8 @@ pub const CORPORA: &[(&str, &str)] = &[
     ("YellowbackTag", "YellowbackTag"),
     ("PQVectors", "YellowbackScript"),
     ("PQPKH", "YellowbackScript"),
+    ("PQTransaction", "PQTransaction"),
+    ("PQMultisig", "PQTransaction"),
 ];
 
 /// The verdict of `data` in `format`; `None` for an unknown format.
@@ -43,6 +45,7 @@ pub fn verdict(format: &str, data: &[u8]) -> Option<String> {
         "YellowbackScript" => yellowback_script(data),
         "YellowbackPayload" => yellowback_payload(data),
         "YellowbackTag" => yellowback_tag(data),
+        "PQTransaction" => pq_transaction(data),
         _ => return None,
     })
 }
@@ -281,4 +284,178 @@ pub fn parse_verdicts(text: &str) -> Result<Vec<Row>, String> {
         });
     }
     Ok(rows)
+}
+
+// ---- PQTransaction (ycash6 src/test/pq_tx_fuzz_harness.h `Verdict`) ----------------------------
+
+mod pq_tx {
+    use std::{collections::BTreeMap, io::Cursor, sync::Arc, sync::OnceLock};
+
+    use zakura_chain::{
+        amount::{Amount, MAX_MONEY},
+        block::Height,
+        parameters::{
+            testnet::{self, ConfiguredActivationHeights, RegtestParameters},
+            Network, NetworkUpgrade,
+        },
+        serialization::ZcashDeserialize,
+        transaction::Transaction,
+        transparent,
+    };
+    use zakura_script::{
+        pq_share_roles, script_error_string, CachedFfiTransaction, PqShareRole, ScriptContext,
+    };
+    use zcash_script::interpreter::Flags;
+
+    const HEIGHT: u32 = 10;
+
+    /// ycash6 `ReadCompactSize`: canonical, at most 0x02000000.
+    fn compact(b: &[u8], i: &mut usize) -> Option<u64> {
+        let first = *b.get(*i)?;
+        *i += 1;
+        let (len, min) = match first {
+            0xfd => (2, 0xfd),
+            0xfe => (4, 0x1_0000),
+            0xff => (8, 0x1_0000_0000),
+            n => return Some(u64::from(n)),
+        };
+        let bytes = b.get(*i..*i + len)?;
+        *i += len;
+        let v = bytes.iter().rev().fold(0u64, |a, &x| a << 8 | u64::from(x));
+        (v >= min && v <= 0x0200_0000).then_some(v)
+    }
+
+    /// A testnet with PQREADY at `HEIGHT` (Falcon follows it), and a regtest without Falcon.
+    fn networks() -> &'static (Network, Network) {
+        static N: OnceLock<(Network, Network)> = OnceLock::new();
+        N.get_or_init(|| {
+            let testnet = testnet::Parameters::build()
+                .with_activation_heights(ConfiguredActivationHeights {
+                    before_overwinter: Some(1),
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    pqready: Some(HEIGHT),
+                    ..Default::default()
+                })
+                .expect("a valid schedule")
+                .clear_funding_streams()
+                .to_network()
+                .expect("a valid configured testnet");
+            let regtest =
+                Network::new_regtest(RegtestParameters::from(ConfiguredActivationHeights {
+                    overwinter: Some(1),
+                    sapling: Some(1),
+                    blossom: Some(1),
+                    heartwood: Some(1),
+                    canopy: Some(1),
+                    pqready: Some(HEIGHT),
+                    ..Default::default()
+                }));
+            (testnet, regtest)
+        })
+    }
+
+    /// `None` where ycash6's harness skips the input (its `Decode`).
+    fn decode(data: &[u8]) -> Option<(u8, Vec<transparent::Output>, Transaction)> {
+        let c = *data.first()?;
+        let b = &data[1..];
+        let mut i = 0;
+        let n = compact(b, &mut i)?;
+        if n == 0 || n > 64 {
+            return None;
+        }
+        let mut spent = Vec::new();
+        for _ in 0..n {
+            let value = i64::from_le_bytes(b.get(i..i + 8)?.try_into().ok()?);
+            i += 8;
+            if !(0..=MAX_MONEY).contains(&value) {
+                return None;
+            }
+            let len = usize::try_from(compact(b, &mut i)?).ok()?;
+            let script = b.get(i..i + len)?;
+            i += len;
+            spent.push(transparent::Output {
+                value: Amount::try_from(value).ok()?,
+                lock_script: transparent::Script::new(script),
+            });
+        }
+        let rest = &b[i..];
+        let mut cursor = Cursor::new(rest);
+        let tx = Transaction::zcash_deserialize(&mut cursor).ok()?;
+        if usize::try_from(cursor.position()).ok()? != rest.len()
+            || tx.is_coinbase()
+            || tx.inputs().len() != spent.len()
+        {
+            return None;
+        }
+        let mut seen = BTreeMap::new();
+        for (input, coin) in tx.inputs().iter().zip(&spent) {
+            let outpoint = input.outpoint()?;
+            if outpoint.index > 1000
+                || **seen
+                    .entry((outpoint.hash.0, outpoint.index))
+                    .or_insert(coin)
+                    != *coin
+            {
+                return None;
+            }
+        }
+        Some((c, spent, tx))
+    }
+
+    /// `roles=<L|M|N each>;in=<e_0>|<e_1>..`, e_i ycashd's ScriptErrorString, empty for a valid input; `skip`.
+    pub fn verdict(data: &[u8]) -> String {
+        let Some((c, spent, tx)) = decode(data) else {
+            return "skip".to_owned();
+        };
+        let upgrade = match (c >> 4) & 3 {
+            1 => NetworkUpgrade::Vault,
+            2 => NetworkUpgrade::Yugen,
+            _ => NetworkUpgrade::PqReady,
+        };
+        let (testnet, regtest) = networks();
+        let (network, height) = match c & 3 {
+            0 => (testnet, HEIGHT - 1),
+            1 => (regtest, HEIGHT),
+            _ => (testnet, HEIGHT),
+        };
+        let mut context = ScriptContext::new(network.clone(), Height(height), None);
+        if c & 4 != 0 {
+            context.policy_flags |= Flags::StrictEnc;
+        }
+        if c & 8 != 0 && c & 3 != 0 {
+            context.policy_flags |= Flags::PqBonsai;
+        }
+        let roles: String = pq_share_roles(&tx, &spent)
+            .unwrap_or_else(|| vec![PqShareRole::None; spent.len()])
+            .into_iter()
+            .map(|r| match r {
+                PqShareRole::Leader => 'L',
+                PqShareRole::Member => 'M',
+                PqShareRole::None => 'N',
+            })
+            .collect();
+        let n = spent.len();
+        let inputs =
+            match CachedFfiTransaction::new_on(network, Arc::new(tx), Arc::new(spent), upgrade) {
+                Ok(cached) => (0..n)
+                    .map(|i| {
+                        cached
+                            .is_valid_in(i, &context)
+                            .map_or_else(|e| script_error_string(&e), |()| "")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("|"),
+                Err(e) => format!("unjudged:{e}"),
+            };
+        format!("roles={roles};in={inputs}")
+    }
+}
+
+/// A whole transaction (ycash6 `pq_tx_fuzz::Verdict`): byte 0, the spent coins, the transaction.
+pub fn pq_transaction(data: &[u8]) -> String {
+    pq_tx::verdict(data)
 }

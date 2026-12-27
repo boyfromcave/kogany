@@ -2,7 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://www.opensource.org/licenses/mit-license.php .
 
-//! Every input through kogany's vault, Yellowback and TX_PQPKH parsers in all four verdict
+//! Every input through kogany's vault, Yellowback and TX_PQPKH parsers in all five verdict
 //! formats (each must be total), the round-trip properties ycash6's fuzz targets check, and, for
 //! an input ycash6's verdicts were recorded for, the verdict equality the replay test asserts.
 
@@ -16,8 +16,17 @@ use zakura_chain::transparent::{Destination, Script};
 
 fuzz_target!(|data: &[u8]| {
     let mut ours = Vec::new();
-    for format in ["Vault", "YellowbackScript", "YellowbackPayload", "YellowbackTag"] {
-        ours.push((format, verdict::verdict(format, data).expect("known format")));
+    for format in [
+        "Vault",
+        "YellowbackScript",
+        "YellowbackPayload",
+        "YellowbackTag",
+        "PQTransaction",
+    ] {
+        ours.push((
+            format,
+            verdict::verdict(format, data).expect("known format"),
+        ));
     }
     if let Some(expected) = recorded().get(data) {
         for (format, v) in expected {

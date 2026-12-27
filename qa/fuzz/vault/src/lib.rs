@@ -18,6 +18,8 @@ const RECORDED: &[(&str, &str)] = &[
     ("YellowbackTag", include_str!("../verdicts/YellowbackTag.tsv")),
     ("PQVectors", include_str!("../verdicts/PQVectors.tsv")),
     ("PQPKH", include_str!("../verdicts/PQPKH.tsv")),
+    ("PQTransaction", include_str!("../verdicts/PQTransaction.tsv")),
+    ("PQMultisig", include_str!("../verdicts/PQMultisig.tsv")),
 ];
 
 /// The recorded ycash6 verdicts of an input, by `(format, verdict)`, keyed by the input bytes.
