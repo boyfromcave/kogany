@@ -72,7 +72,7 @@ content-length: 63
 POST content-type=Some("application/json")
 {"jsonrpc":"3.0","method":"getstandardfee","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 400 Bad Request
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 76
@@ -83,7 +83,7 @@ content-length: 76
 POST content-type=Some("application/json")
 {"method":"getblockcount","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 73
@@ -94,7 +94,7 @@ content-length: 73
 POST content-type=Some("application/json")
 {"jsonrpc":"1.0","method":"getblockcount","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 89
@@ -259,7 +259,7 @@ null
 POST content-type=Some("application/json")
 {"method":"getstandardfee","params":[]}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -270,7 +270,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"nosuchmethod","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 404 Not Found
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 77
@@ -281,7 +281,7 @@ content-length: 77
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 404 Not Found
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 77
@@ -303,7 +303,7 @@ content-length: 66
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"GetStandardFee","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 404 Not Found
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 77
@@ -314,7 +314,7 @@ content-length: 77
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":1,"params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 400 Bad Request
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 76
@@ -325,7 +325,7 @@ content-length: 76
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 400 Bad Request
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 76
@@ -347,7 +347,7 @@ content-length: 66
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getstandardfee","method":"getblockcount","id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 400 Bad Request
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 76
@@ -358,7 +358,7 @@ content-length: 76
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblockcount","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -479,7 +479,7 @@ content-length: 51
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":{"raw_address":"abc"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -512,7 +512,7 @@ content-length: 51
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -523,7 +523,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -534,7 +534,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":null,"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -545,7 +545,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":[1],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -556,7 +556,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":[null],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -578,7 +578,7 @@ content-length: 51
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":"abc","id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -589,7 +589,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":5,"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -600,7 +600,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":{},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -622,7 +622,7 @@ content-length: 51
 POST content-type=Some("application/json")
 {"method":"getblocksubsidy","params":[ ],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 73
@@ -633,7 +633,7 @@ content-length: 73
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":[ ],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -655,7 +655,7 @@ null
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -666,7 +666,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":[null],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -688,7 +688,7 @@ content-length: 138
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":["1"],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -699,7 +699,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":[-1],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -710,7 +710,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":{},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -732,7 +732,7 @@ content-length: 138
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblocksubsidy","params":{"height":null},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -743,7 +743,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"z_listunifiedreceivers","params":["abc"],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 86
@@ -754,7 +754,7 @@ content-length: 86
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getnetworksolps","params":[1, "x"],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -765,7 +765,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getaddresstxids","params":{"request":{"addresses":[]}},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -776,7 +776,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"validateaddress","params":{"Address":"abc"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -787,7 +787,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getnetworksolps","params":{"numBlocks":"x"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -798,7 +798,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getnetworksolps","params":{"num_blocks":"x"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -809,7 +809,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getnetworksolps","params":{"numblocks":"x","height":"y"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -820,7 +820,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getnetworksolps","params":{"num_blocks":1,"numBlocks":2},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -831,7 +831,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"sendrawtransaction","params":{"raw_transaction_hex":"zz","_allow_high_fees":"bad"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -842,7 +842,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"sendrawtransaction","params":{"rawTransactionHex":"zz","allow_high_fees":"bad"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -853,7 +853,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"sendrawtransaction","params":{"raw_transaction_hex":"zz","allowHighFees":"bad"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -864,7 +864,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getnetworksolps","params":{"num\u0042locks":"x"},"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -875,7 +875,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblock","params":["1", "x"],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 71
@@ -886,7 +886,7 @@ content-length: 71
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getblock","params":["1", 1 x],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -985,7 +985,7 @@ content-length: 67001
 POST content-type=Some("application/json")
 <2003 bytes>
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 131
@@ -996,7 +996,7 @@ content-length: 131
 POST content-type=Some("application/json")
 
 ---
-HTTP/1.1 400 Bad Request
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1008,7 +1008,7 @@ POST content-type=Some("application/json")
   
  
 ---
-HTTP/1.1 400 Bad Request
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1019,7 +1019,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0"
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1030,7 +1030,7 @@ content-length: 75
 POST content-type=Some("application/json")
 [1,
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1041,7 +1041,7 @@ content-length: 75
 POST content-type=Some("application/json")
 abc
 ---
-HTTP/1.1 400 Bad Request
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1052,7 +1052,7 @@ content-length: 75
 POST content-type=Some("application/json")
 "abc"
 ---
-HTTP/1.1 400 Bad Request
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1063,7 +1063,7 @@ content-length: 75
 POST content-type=Some("application/json")
 null
 ---
-HTTP/1.1 400 Bad Request
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1096,7 +1096,7 @@ content-length: 66
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getstandardfee","params":[],"id":1} x
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1107,7 +1107,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"jsonrpc":"2.0","method":"getstandardfee","params":[],"id":1}{"jsonrpc":"2.0","method":"getstandardfee","params":[],"id":1}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1118,7 +1118,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75
@@ -1129,7 +1129,7 @@ content-length: 75
 POST content-type=Some("application/json")
 {"id":7}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 400 Bad Request
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 76
@@ -1140,7 +1140,7 @@ content-length: 76
 POST content-type=Some("application/json")
 {"id":"x","method":5}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 400 Bad Request
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 78
@@ -1151,7 +1151,7 @@ content-length: 78
 POST content-type=Some("application/json")
 {"id":{},"method":5}
 ---
-HTTP/1.1 200 OK
+HTTP/1.1 500 Internal Server Error
 content-type: application/json; charset=utf-8
 connection: close
 content-length: 75

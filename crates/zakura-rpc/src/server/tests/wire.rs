@@ -267,7 +267,13 @@ async fn legacy_overflow_ids_return_parse_errors() {
             let request =
                 format!(r#"{{{version}"method":"getstandardfee","id":{id},"params":[]}}"#);
             let response = send(addr, &Case::post("overflow numeric ID", request), None).await;
-            assert!(response.starts_with("HTTP/1.1 200 OK\n"), "{response}");
+            // Ycash: ycashd answers a parse error with 500 (`JSONErrorReply`).
+            let status = if cfg!(feature = "ycash") {
+                "HTTP/1.1 500 Internal Server Error\n"
+            } else {
+                "HTTP/1.1 200 OK\n"
+            };
+            assert!(response.starts_with(status), "{response}");
             let (_, body) = response
                 .split_once("\n\n")
                 .expect("HTTP response has a body");

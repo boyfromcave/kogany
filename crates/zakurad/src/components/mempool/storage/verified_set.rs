@@ -24,7 +24,17 @@ use super::{super::SameEffectsTipRejectionError, eviction_cost::EvictionCost};
 /// Counting parents, children, and siblings bounds both package width and depth.
 /// Three transactions have at most three dependency edges, so package scores can
 /// be recomputed directly without cached ancestor totals.
+#[cfg(not(feature = "ycash"))]
 pub(super) const MAX_MEMPOOL_PACKAGE_TRANSACTIONS: usize = 3;
+
+/// The most transactions in a connected group of unconfirmed dependencies.
+///
+/// Ycash: ycashd's `DEFAULT_ANCESTOR_LIMIT` (`src/main.h`), so a wallet can chain 100
+/// unconfirmed transactions, as on ycashd (`-limitancestorcount`, `CalculateMemPoolAncestors`).
+/// The whole connected group is bounded, so a group wider than a chain stops at 100 too,
+/// where ycashd allows up to 1000 descendants of one ancestor.
+#[cfg(feature = "ycash")]
+pub(super) const MAX_MEMPOOL_PACKAGE_TRANSACTIONS: usize = 100;
 
 /// The most ancestors of a transaction in a bounded dependency group.
 pub(super) const MAX_MEMPOOL_ANCESTORS: usize = MAX_MEMPOOL_PACKAGE_TRANSACTIONS - 1;

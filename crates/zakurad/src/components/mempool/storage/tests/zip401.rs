@@ -8,7 +8,8 @@ use zakura_chain::{
 };
 
 use crate::components::mempool::storage::{
-    config, fixtures::TxFactory, ExactTipRejectionError, Storage,
+    config, fixtures::TxFactory, verified_set::MAX_MEMPOOL_PACKAGE_TRANSACTIONS,
+    ExactTipRejectionError, SameEffectsTipRejectionError, Storage,
 };
 
 /// The ZIP-401 cost of every transaction that [`TxFactory`] builds without padding.
@@ -136,4 +137,35 @@ fn sync_guard_zip401_a_low_fee_weighs_more() {
         })
         .count();
     assert!(low_left > ROUNDS * 2 / 3, "{low_left} of {ROUNDS}");
+}
+
+/// Ycash: a chain of 100 unconfirmed transactions is accepted and the 101st is refused, as on
+/// ycashd (`DEFAULT_ANCESTOR_LIMIT` 100, `CalculateMemPoolAncestors`).
+#[test]
+fn ycash_chain_limit_matches_ycashd() {
+    const YCASHD_ANCESTOR_LIMIT: usize = 100;
+    let _init_guard = zakura_test::init();
+    assert_eq!(MAX_MEMPOOL_PACKAGE_TRANSACTIONS, YCASHD_ANCESTOR_LIMIT);
+
+    let mut factory = TxFactory::new();
+    let mut storage = storage_for(1_000);
+
+    let mut tail: Option<VerifiedUnminedTx> = None;
+    for _ in 0..YCASHD_ANCESTOR_LIMIT {
+        let tx = factory.tx_with(10_000, 1, 0);
+        let spent = tail.iter().map(first_output).collect();
+        insert(&mut storage, &tx, spent);
+        tail = Some(tx);
+    }
+    let tail = tail.expect("the chain is not empty");
+    assert_eq!(storage.transaction_count(), YCASHD_ANCESTOR_LIMIT);
+    storage.verified.assert_dependency_groups_are_bounded();
+    let before = ids(&storage);
+
+    let past_limit = factory.tx_with(10_000, 1, 0);
+    assert_eq!(
+        storage.insert(past_limit, vec![first_output(&tail)], None),
+        Err(SameEffectsTipRejectionError::TooManyAncestors.into())
+    );
+    assert_eq!(ids(&storage), before);
 }

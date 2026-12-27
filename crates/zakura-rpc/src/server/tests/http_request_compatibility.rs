@@ -208,13 +208,26 @@ impl crate::server::rpc_service::RpcServiceT for EchoRpc {
 }
 
 /// Ycash: sends `body` through the compatibility middleware and the JSON-RPC server, with
-/// `cookie` if set, returning the response as JSON.
+/// `cookie` if set, returning the response as JSON, which must have status `200`.
 #[cfg(feature = "ycash")]
 async fn batch_answer(
     body: &str,
     cookie: Option<crate::server::cookie::Cookie>,
     authorization: Option<String>,
 ) -> Result<serde_json::Value, BoxError> {
+    let (status, answer) = answer_with_status(body, cookie, authorization).await?;
+    assert_eq!(status, 200, "{body}");
+    Ok(answer)
+}
+
+/// Ycash: sends `body` through the compatibility middleware and the JSON-RPC server, with
+/// `cookie` if set, returning the response status and the response as JSON.
+#[cfg(feature = "ycash")]
+async fn answer_with_status(
+    body: &str,
+    cookie: Option<crate::server::cookie::Cookie>,
+    authorization: Option<String>,
+) -> Result<(hyper::StatusCode, serde_json::Value), BoxError> {
     use http_body_util::BodyExt;
 
     let inner = crate::server::http::JsonRpcHttpService::new(
@@ -233,9 +246,12 @@ async fn batch_answer(
         .expect("valid request");
     let mut middleware = HttpRequestMiddleware::new(inner, cookie, 2_097_152);
     let response = middleware.call(request).await?;
-    assert_eq!(response.status(), 200, "{body}");
+    let status = response.status();
     let bytes = response.into_body().collect().await?.to_bytes();
-    Ok(serde_json::from_slice(&bytes).expect("the response is JSON"))
+    Ok((
+        status,
+        serde_json::from_slice(&bytes).expect("the response is JSON"),
+    ))
 }
 
 /// Ycash: the HTTP status the middleware and the JSON-RPC server answer `body` with.
@@ -395,6 +411,56 @@ async fn ycash_empty_batch_and_two_point_zero_batch() {
     );
 }
 
+/// Ycash: a single request is answered with ycashd's HTTP status (`JSONErrorReply`,
+/// `src/httprpc.cpp`): `200` for a result, `400` for an invalid request, `404` for an unknown
+/// method, `500` for every other error, a body that is not JSON included. A batch is `200`, with
+/// or without failing entries.
+#[cfg(feature = "ycash")]
+#[tokio::test]
+async fn ycash_single_requests_get_ycashd_http_status() {
+    use hyper::StatusCode;
+
+    for (body, status) in [
+        (
+            r#"{"id":1,"method":"getblockcount","params":[]}"#,
+            StatusCode::OK,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"getblockcount","params":[]}"#,
+            StatusCode::OK,
+        ),
+        (
+            r#"{"id":1,"method":"nosuchmethod","params":[]}"#,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            r#"{"jsonrpc":"1.0","id":"lwd","method":"nosuchmethod","params":[]}"#,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"nosuchmethod","params":[]}"#,
+            StatusCode::NOT_FOUND,
+        ),
+        (r#"{"jsonrpc":"2.0","id":1}"#, StatusCode::BAD_REQUEST),
+        (
+            r#"{"id":1,"method":"getblock","params":["999999999",1]}"#,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (r#"{"id":1,"method":"#, StatusCode::INTERNAL_SERVER_ERROR),
+        ("not json", StatusCode::INTERNAL_SERVER_ERROR),
+        (
+            r#"[{"id":1,"method":"nosuchmethod","params":[]}]"#,
+            StatusCode::OK,
+        ),
+        (
+            r#"[{"jsonrpc":"2.0","id":1,"method":"nosuchmethod","params":[]}]"#,
+            StatusCode::OK,
+        ),
+    ] {
+        assert_eq!(batch_status(body, None, None).await, status, "{body}");
+    }
+}
+
 /// Ycash (beta3 item 7): the limits hold for 1.0 batches. A batch above the server's entry limit
 /// is refused whole, before any entry runs; an unauthenticated batch is refused; a body above the
 /// size limit is refused.
@@ -426,9 +492,11 @@ async fn ycash_one_point_zero_batch_limits_hold() {
         "[{}]",
         vec![entry; crate::server::MAX_RPC_BATCH_REQUESTS + 1].join(",")
     );
-    let answer = batch_answer(&too_large, None, None)
+    // Refused whole with an error, so the status is ycashd's 500 for an error.
+    let (status, answer) = answer_with_status(&too_large, None, None)
         .await
         .expect("an answer");
+    assert_eq!(status, hyper::StatusCode::INTERNAL_SERVER_ERROR, "{answer}");
     assert_eq!(answer["error"]["code"], -32010, "{answer}");
     assert_eq!(answer["id"], serde_json::Value::Null, "{answer}");
 
