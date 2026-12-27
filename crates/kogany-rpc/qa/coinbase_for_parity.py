@@ -90,11 +90,13 @@ BAD_TEMPLATE = 'template must be an object with exactly the keys previousblockha
 STALE_TIP = 'template-stale: previousblockhash is not the tip'
 NOT_LOADED = 'coinbase construction failed: Sapling output parameters are not loaded'
 
-# Phase 9: OP_0 OP_IF <OP_CHECKPQSIG x 199> OP_ENDIF OP_1, a redeem script that needs no signature
-# and costs 199 * 20 = 3,980 policy sigops (at most MAX_STANDARD_TX_SIGOPS, 4,000), none for
-# block validity; six spends of it exceed MAX_BLOCK_SIGOPS (20,000) by the policy count only.
+# Phase 9: OP_0 OP_IF <OP_1 OP_CHECKPQSIG x 199> OP_ENDIF OP_1, a redeem script that needs no
+# signature and costs 199 * 20 = 3,980 policy sigops (at most MAX_STANDARD_TX_SIGOPS, 4,000), none
+# for block validity; six spends of it exceed MAX_BLOCK_SIGOPS (20,000) by the policy count only.
+# Each OP_CHECKPQSIG follows OP_1 (a registered scheme): one after any other opcode is a Bonsai
+# form, which both lines refuse with pq-bonsai-not-yet below the Bonsai height.
 PQ_OPS_PER_SPEND, PQ_HEAVY_SPENDS = 199, 6
-PQ_HEAVY_REDEEM = b'\x00\x63' + b'\xc2' * PQ_OPS_PER_SPEND + b'\x68\x51'
+PQ_HEAVY_REDEEM = b'\x00\x63' + b'\x51\xc2' * PQ_OPS_PER_SPEND + b'\x68\x51'
 SAPLING_GROUP = 0x892F2085
 
 
@@ -129,7 +131,13 @@ def paired_block(t, coinbase_hex, solver, nonce_seed):
 def p2sh_spend(txid, n, redeem, value, script):
     """A v4 transaction spending the P2SH output (txid, n) with the scriptSig <redeem> (no
     signature) to one output of `value` zatoshis locked by `script`, no expiry."""
-    script_sig = (bytes([len(redeem)]) if len(redeem) < 0x4c else b'\x4c' + bytes([len(redeem)])) + redeem
+    if len(redeem) < 0x4c:
+        push = bytes([len(redeem)])
+    elif len(redeem) <= 0xff:
+        push = b'\x4c' + bytes([len(redeem)])
+    else:
+        push = b'\x4d' + len(redeem).to_bytes(2, 'little')
+    script_sig = push + redeem
     b = (0x80000004).to_bytes(4, 'little') + SAPLING_GROUP.to_bytes(4, 'little')
     b += compact_size(1) + bytes.fromhex(txid)[::-1] + n.to_bytes(4, 'little')
     b += compact_size(len(script_sig)) + script_sig + (0xffffffff).to_bytes(4, 'little')
