@@ -89,7 +89,7 @@ jobs:
       contents: read
     env:
       LWD_REPO: https://github.com/boyfromcave/lightwalletd.git
-      LWD_REV: 562c5bfc850ae89cdad3a55feacf529e887858b4        # lightwalletd-dd upgrade/pqready (beta7 CI-5; re-bump at the freeze)
+      LWD_REV: 0ae6a6a0347948584576d8d2da9481f1669d6f9e        # lightwalletd-dd upgrade/pqready (accepts rpcversion 9 to 15)
       YCASH6_REPO: boyfromcave/ycash6
       YCASH6_BRANCH: upgrade/pqready
     steps:
@@ -176,7 +176,7 @@ jobs:
       contents: read
     env:
       CHAINVIZ_REPO: https://github.com/boyfromcave/chain-viz.git
-      CHAINVIZ_REV: 700951a6caad8b53c48579a191239632a5f685be   # chain-viz upgrade/pqready (beta7 CI-5; re-bump at the freeze)
+      CHAINVIZ_REV: 703c1ed3345b06bb4583a7e2c7b1823911f70599   # chain-viz upgrade/pqready (models rpcversion 9 to 15)
       YCASH6_REPO: boyfromcave/ycash6
       YCASH6_BRANCH: upgrade/pqready
     steps:
@@ -267,9 +267,9 @@ jobs:
       contents: read
     env:
       YOLO_REPO: boyfromcave/yolo
-      YOLO_REV: b99dd67071e83b895e3ed43671bfa4e1da8ca577      # yolo upgrade/pqready (beta7 CI-5; re-bump at the freeze)
+      YOLO_REV: d5c44680cbf482bc9a7b2a69f65110952d18275c      # yolo upgrade/pqready (#35; kogany mode since W8-c)
       YCASH6_REPO: boyfromcave/ycash6
-      YCASH6_REV: cb10a3536a53490a57e3fb34e96ae0a60a31d5ee    # ycash6 upgrade/pqready (#284 merge), as kogany-mixed.yml
+      YCASH6_REV: 8389491c5804e42c931bf035bee074387288492d    # ycash6 upgrade/pqready (#304 merge), as kogany-mixed.yml
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
