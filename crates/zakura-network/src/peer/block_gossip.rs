@@ -11,6 +11,9 @@
 //! Peers that announced the block are skipped unless this connection's upload registry already
 //! determines the outcome: a broadcast still tracking the upload, or an advert already delivered.
 //! An announcement cannot replace either outcome.
+//!
+//! kogany (`ycash` feature): a skipped announcer is still sent one untracked `inv` for the block,
+//! see [`BlockGossipPeer::echo_to_announcer`].
 
 use std::{
     collections::HashMap,
@@ -165,6 +168,9 @@ const SUCCESSFUL_ADVERT_LIMIT: usize = 128;
 struct UploadRegistry {
     active: HashMap<block::Hash, Weak<watch::Sender<UploadState>>>,
     successful: indexmap::IndexMap<block::Hash, Instant>,
+    /// kogany: the untracked `inv`s queued for announcers, each with its pending write result.
+    #[cfg(feature = "ycash")]
+    echoed: indexmap::IndexMap<block::Hash, oneshot::Receiver<Result<(), BlockAdvertError>>>,
 }
 
 /// Tracks active uploads and remembers recent successful announcements for this connection.
@@ -188,6 +194,35 @@ impl BlockUploads {
                 .get(&hash)
                 // `register` applies the same bound when it prunes the history.
                 .is_some_and(|completed| completed.elapsed() < SUCCESSFUL_ADVERT_RETENTION)
+    }
+
+    /// kogany: queues at most one announcer echo per block with `queue`, which returns the
+    /// advert's result receiver, or `None` if the connection's queue did not take it.
+    ///
+    /// The receiver is kept, never awaited: the connection drops an advert whose receiver is
+    /// gone. An echo whose write failed, or that was dropped unwritten, can be queued again.
+    #[cfg(feature = "ycash")]
+    fn echo_once(
+        &self,
+        hash: block::Hash,
+        queue: impl FnOnce() -> Option<oneshot::Receiver<Result<(), BlockAdvertError>>>,
+    ) -> bool {
+        use oneshot::error::TryRecvError;
+        let mut uploads = self.0.lock().expect("block upload mutex is never poisoned");
+        if let Some(written) = uploads.echoed.get_mut(&hash) {
+            if matches!(written.try_recv(), Ok(Ok(())) | Err(TryRecvError::Empty)) {
+                return false;
+            }
+        }
+        let Some(written) = queue() else {
+            return false;
+        };
+        uploads.echoed.shift_remove(&hash);
+        if uploads.echoed.len() == SUCCESSFUL_ADVERT_LIMIT {
+            uploads.echoed.shift_remove_index(0);
+        }
+        uploads.echoed.insert(hash, written);
+        true
     }
 
     fn register(&self, hash: block::Hash) -> (watch::Receiver<UploadState>, Option<UploadClaim>) {
@@ -299,6 +334,8 @@ impl BlockUploads {
     pub(crate) fn disconnected(&self) {
         let mut uploads = self.0.lock().expect("block upload mutex is never poisoned");
         uploads.successful.clear();
+        #[cfg(feature = "ycash")]
+        uploads.echoed.clear();
         for upload in uploads.active.values().filter_map(Weak::upgrade) {
             upload.send_if_modified(|state| {
                 if matches!(state, UploadState::Finished(_) | UploadState::Revoked) {
@@ -348,6 +385,34 @@ impl BlockGossipPeer {
         self.announced.announced(hash) && !self.uploads.determines_outcome(hash)
     }
 
+    /// kogany: tells a skipped announcer that this node has the block, with one untracked `inv`.
+    ///
+    /// Upstream (zakura #2103, `d58a32a3b`) writes nothing to a peer that announced the block:
+    /// such a peer never sends `getdata`, so its advert held a place in the initial group for
+    /// the whole request wait. A Ycash peer is usually ycashd, which learns the blocks a peer
+    /// has only from that peer's `inv` and `headers` (`UpdateBlockAvailability`), and itself
+    /// sends a block `inv` to every peer, announcers included. With no `inv` back, ycashd's
+    /// `getpeerinfo` (`synced_headers`, `synced_blocks`) and the explorers that read it show
+    /// this node behind its real tip.
+    ///
+    /// The echo keeps what #2103 gained: it is written outside the fan-out (no place in the
+    /// initial group or among the random positions), takes no upload claim, waits for no
+    /// `getdata`, and leaves the broadcast's outcome `Skipped`. It is best effort: a full advert
+    /// queue drops it, and the next block's echo carries the tip.
+    #[cfg(feature = "ycash")]
+    fn echo_to_announcer(&self, hash: block::Hash) {
+        let queued = self.uploads.echo_once(hash, || {
+            let (result, written) = oneshot::channel();
+            self.sender
+                .try_send(BlockAdvert { hash, result })
+                .ok()
+                .map(|()| written)
+        });
+        if queued {
+            metrics::counter!("peer.block_gossip.announcer_echo").increment(1);
+        }
+    }
+
     pub(crate) fn rtt(&self) -> Option<Duration> {
         self.registry.as_ref().and_then(PeerRegistryUpdater::rtt)
     }
@@ -369,6 +434,8 @@ impl BlockGossipPeer {
     async fn advertise_outcome(self, hash: block::Hash) -> AdvertOutcome {
         if self.can_skip_advert(hash) {
             metrics::counter!("peer.block_gossip.advert_skipped", "when" => "fan_out").increment(1);
+            #[cfg(feature = "ycash")]
+            self.echo_to_announcer(hash);
             return AdvertOutcome::Skipped;
         }
         let mut retried = false;
@@ -648,9 +715,10 @@ fn select_peers(
     rng: &mut impl rand_10::Rng,
 ) -> (Vec<BlockGossipPeer>, usize) {
     use rand_10::{seq::SliceRandom, RngExt};
-    let skipped = peers
-        .extract_if(.., |peer| peer.can_skip_advert(hash))
-        .count();
+    let announcers = peers.extract_if(.., |peer| peer.can_skip_advert(hash));
+    #[cfg(feature = "ycash")]
+    let announcers = announcers.inspect(|peer| peer.echo_to_announcer(hash));
+    let skipped = announcers.count();
     // Snapshot RTT once: heartbeat updates must not change comparisons during sorting.
     let mut peers: Vec<_> = peers
         .into_iter()
@@ -706,6 +774,37 @@ mod tests {
         assert_eq!(advert.hash, hash);
         advert.result.send(Ok(())).unwrap();
         tokio::task::yield_now().await;
+    }
+
+    /// Upstream writes nothing to a peer that announced the block. A `ycash` build queues it
+    /// exactly one untracked `inv` (`echo_to_announcer`).
+    macro_rules! assert_announcer_inventory {
+        ($receiver:expr, $hash:expr) => {
+            if cfg!(feature = "ycash") {
+                let echo = $receiver
+                    .try_recv()
+                    .expect("a ycash build echoes the block");
+                assert_eq!(echo.hash, $hash);
+            }
+            assert!(
+                $receiver.try_recv().is_err(),
+                "the announcer received tracked or duplicate inventory"
+            );
+        };
+    }
+
+    /// The next write to a peer outside `announcers`. A `ycash` build also writes each
+    /// announcer its untracked echo, in no fixed order with the tracked adverts.
+    async fn next_tracked_write(
+        writes: &mut mpsc::UnboundedReceiver<(usize, block::Hash)>,
+        announcers: &[usize],
+    ) -> (usize, block::Hash) {
+        loop {
+            let write = writes.recv().await.expect("a peer needs the block");
+            if !(cfg!(feature = "ycash") && announcers.contains(&write.0)) {
+                return write;
+            }
+        }
     }
 
     /// Builds `count` peers whose connections write every queued advert at once, marking it
@@ -2251,17 +2350,11 @@ mod tests {
         let (peers, mut writes) = connected_peers(2);
         peers[0].announced.record([hash]);
         let broadcast = tokio::spawn(broadcast_block(peers, hash, TEST_WINDOW, Instant::now()));
-        assert_eq!(
-            writes
-                .recv()
-                .await
-                .expect("the other peer is advertised to"),
-            (1, hash)
-        );
+        assert_eq!(next_tracked_write(&mut writes, &[0]).await, (1, hash));
         tokio::time::advance(BLOCK_REQUEST_WAIT).await;
         assert!(broadcast.await.unwrap().is_ok());
         assert!(
-            writes.try_recv().is_err(),
+            cfg!(feature = "ycash") || writes.try_recv().is_err(),
             "the peer that announced the block got an advert"
         );
     }
@@ -2278,7 +2371,7 @@ mod tests {
         assert!(broadcast_block(peers, hash, TEST_WINDOW, Instant::now())
             .await
             .is_ok());
-        assert!(writes.try_recv().is_err());
+        assert!(cfg!(feature = "ycash") || writes.try_recv().is_err());
     }
 
     /// A broadcast with no peers at all still fails, so the advertiser waits for one.
@@ -2304,10 +2397,7 @@ mod tests {
         peers[1].announced.record([hash]);
         let started = Instant::now();
         let broadcast = tokio::spawn(broadcast_block(peers, hash, 1, Instant::now()));
-        assert_eq!(
-            writes.recv().await.expect("the last peer needs it"),
-            (2, hash)
-        );
+        assert_eq!(next_tracked_write(&mut writes, &[0, 1]).await, (2, hash));
         assert_eq!(
             started.elapsed(),
             Duration::ZERO,
@@ -2327,7 +2417,7 @@ mod tests {
         let advert = peer.clone().advertise_outcome(hash);
         peer.announced.record([hash]);
         assert!(matches!(advert.await, AdvertOutcome::Skipped));
-        assert!(receiver.try_recv().is_err());
+        assert_announcer_inventory!(receiver, hash);
     }
 
     /// Overlapping broadcasts of a skipped peer both succeed, instead of reporting failure.
@@ -2343,7 +2433,7 @@ mod tests {
         );
         assert!(early.is_ok());
         assert!(committed.is_ok());
-        assert!(writes.try_recv().is_err());
+        assert!(cfg!(feature = "ycash") || writes.try_recv().is_err());
     }
 
     /// Both broadcasts are running when the second peer announces the block. At the delayed
@@ -2384,10 +2474,7 @@ mod tests {
                 first_rx.try_recv().is_err(),
                 "the joined broadcast wrote a duplicate"
             );
-            assert!(
-                later_rx.try_recv().is_err(),
-                "the late announcer received inventory"
-            );
+            assert_announcer_inventory!(later_rx, hash);
             assert!(
                 later
                     .uploads
@@ -2442,7 +2529,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert!(receiver.try_recv().is_err());
+        assert_announcer_inventory!(receiver, hash);
     }
 
     #[tokio::test(start_paused = true)]
@@ -2480,9 +2567,113 @@ mod tests {
                     .await
                     .expect_err("a skipped peer cannot hide a failed send");
                 assert_eq!(error.is::<RevokedCandidates>(), revoked);
-                assert!(later_rx.try_recv().is_err());
+                assert_announcer_inventory!(later_rx, hash);
             }
         }
+    }
+
+    /// kogany: a peer that announced the block is still sent its `inv`, once, outside the
+    /// fan-out: no place in the initial group, no upload claim, no wait for `getdata`.
+    #[cfg(feature = "ycash")]
+    #[tokio::test(start_paused = true)]
+    async fn sync_guard_an_announcer_gets_one_untracked_inv() {
+        let registry = PeerRegistry::default();
+        let mut guards = Vec::new();
+        // The announcer has the lowest RTT: it would take the one place in the initial group.
+        let mut peers = measured_peers(&registry, &mut guards, [Some(1), Some(2), Some(3)]);
+        let (announcer_tx, mut announcer_rx) = mpsc::channel(BLOCK_ADVERT_QUEUE);
+        let (second_tx, mut second_rx) = mpsc::channel(BLOCK_ADVERT_QUEUE);
+        let (third_tx, mut third_rx) = mpsc::channel(BLOCK_ADVERT_QUEUE);
+        peers[0].sender = announcer_tx;
+        peers[1].sender = second_tx;
+        peers[2].sender = third_tx;
+        let announcer = peers[0].clone();
+        let hash = block::Hash([43; 32]);
+        announcer.announced.record([hash]);
+
+        let started = Instant::now();
+        let delayed_at = started + Duration::from_millis(500);
+        let mut early = broadcast_block(peers.clone(), hash, 1, delayed_at);
+        assert!((&mut early).now_or_never().is_none());
+        let echo = announcer_rx.try_recv().expect("the announcer is told");
+        assert_eq!(echo.hash, hash);
+        assert!(!echo.result.is_closed(), "the connection would drop it");
+        // The initial group's one place went to the fastest peer that needs the block.
+        accept(&mut second_rx, hash).await;
+        assert!(third_rx.try_recv().is_err());
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        {
+            let uploads = announcer.uploads.0.lock().unwrap();
+            assert!(uploads.active.is_empty(), "the echo took an upload claim");
+            assert!(uploads.successful.is_empty());
+        }
+
+        // The echo is never answered, and no `getdata` follows it: the broadcast ends on the
+        // other peers' request waits alone, as it does upstream.
+        let mut committed = broadcast_block(peers, hash, 1, delayed_at);
+        assert!((&mut committed).now_or_never().is_none());
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert!((&mut early).now_or_never().is_none());
+        accept(&mut third_rx, hash).await;
+        tokio::time::advance(BLOCK_REQUEST_WAIT).await;
+        let (early, committed) = tokio::join!(early, committed);
+        assert!(early.is_ok());
+        assert!(committed.is_ok());
+        assert!(
+            announcer_rx.try_recv().is_err(),
+            "the second broadcast repeated the echo"
+        );
+        assert!(second_rx.try_recv().is_err());
+        assert!(third_rx.try_recv().is_err());
+        assert!(announcer.uploads.0.lock().unwrap().active.is_empty());
+    }
+
+    /// kogany: the echo is best effort. A full advert queue drops it, a written echo is not
+    /// repeated, and one that failed or was dropped unwritten is queued again.
+    #[cfg(feature = "ycash")]
+    #[tokio::test(start_paused = true)]
+    async fn sync_guard_an_echo_is_repeated_only_after_it_failed() {
+        let hash = block::Hash([44; 32]);
+        let (peer, mut receiver) = peer();
+        peer.announced.record([hash]);
+        let skipped = |peer: &BlockGossipPeer| peer.clone().advertise_outcome(hash);
+
+        // A full queue: nothing waits, nothing is recorded.
+        let fillers: Vec<_> = (0..BLOCK_ADVERT_QUEUE)
+            .map(|filler| {
+                let (result, written) = oneshot::channel();
+                let hash = block::Hash([filler as u8; 32]);
+                peer.sender.try_send(BlockAdvert { hash, result }).unwrap();
+                written
+            })
+            .collect();
+        assert!(matches!(skipped(&peer).await, AdvertOutcome::Skipped));
+        for _ in &fillers {
+            assert_ne!(receiver.try_recv().unwrap().hash, hash);
+        }
+        assert!(receiver.try_recv().is_err());
+
+        // Queued and pending: not queued twice.
+        assert!(matches!(skipped(&peer).await, AdvertOutcome::Skipped));
+        assert!(matches!(skipped(&peer).await, AdvertOutcome::Skipped));
+        let echo = receiver.try_recv().expect("the queue has room now");
+        assert!(receiver.try_recv().is_err());
+
+        // The write failed: the next broadcast queues it again.
+        let error = SharedPeerError::from(crate::peer::PeerError::ConnectionClosed);
+        echo.result.send(Err(error.into())).unwrap();
+        assert!(matches!(skipped(&peer).await, AdvertOutcome::Skipped));
+        let echo = receiver.try_recv().expect("a failed echo is repeated");
+
+        // Dropped unwritten: again.
+        drop(echo);
+        assert!(matches!(skipped(&peer).await, AdvertOutcome::Skipped));
+        let echo = receiver.try_recv().expect("a dropped echo is repeated");
+
+        // Written: never again.
+        echo.result.send(Ok(())).unwrap();
+        assert!(matches!(skipped(&peer).await, AdvertOutcome::Skipped));
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]
