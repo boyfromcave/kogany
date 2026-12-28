@@ -437,6 +437,8 @@ zakura-network ycash+yugen zakura_network::config::tests::vectors::regtest_pq_fe
 zakura-network yugen zakura_network::config::tests::vectors::regtest_sapling_no_deposit_parses_refuses_and_is_regtest_only
 zakura-network yugen zakura_network::config::tests::vectors::regtest_yugen_test_value_cap_parses_and_is_regtest_only
 zakura-network yugen zakura_network::config::tests::vectors::the_old_name_of_the_no_deposit_height_is_an_unknown_field
+zakura-network ycash+yugen zakura_network::peer::block_gossip::tests::sync_guard_an_announcer_gets_one_untracked_inv
+zakura-network ycash+yugen zakura_network::peer::block_gossip::tests::sync_guard_an_echo_is_repeated_only_after_it_failed
 zakura-network ycash+yugen zakura_network::peer::connection::tests::vectors::interleaved_transaction_keeps_transaction_request_pending
 zakura-network ycash+yugen zakura_network::peer::connection::tests::vectors::relayed_proofs_are_charged_to_the_budget
 zakura-network ycash+yugen zakura_network::peer::handshake::tests::the_registry_closes_a_connection_of_the_handshake
